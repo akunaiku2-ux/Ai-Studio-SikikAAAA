@@ -12,6 +12,7 @@ import android.media.MediaRecorder
 import android.media.audiofx.NoiseSuppressor
 import androidx.annotation.RequiresPermission
 import androidx.camera.core.CameraSelector
+import androidx.camera.core.ExperimentalGetImage
 import androidx.camera.core.ImageCapture
 import androidx.camera.core.ImageCaptureException
 import androidx.camera.core.ImageProxy
@@ -133,6 +134,7 @@ class LiveRepositoryImpl(
     }
 
     /** Satu frame JPEG via ImageCapture; null bila gagal (sesi tetap berjalan). */
+    @OptIn(ExperimentalGetImage::class)
     private suspend fun captureJpeg(capture: ImageCapture): ByteArray? =
         suspendCancellableCoroutine { continuation ->
             capture.takePicture(
