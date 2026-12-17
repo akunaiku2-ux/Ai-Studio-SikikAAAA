@@ -42,6 +42,9 @@ on:
 
 permissions:
   contents: read
+  # Hanya untuk step diagnostik yang memposting ringkasan kegagalan sebagai
+  # komentar PR; job build tidak menulis apa pun ke repo selain itu.
+  pull-requests: write
 
 concurrency:
   group: ${{ github.workflow }}-${{ github.ref }}
@@ -335,7 +338,7 @@ jobs:
               payload = {"title": "CI failure diagnostics " + os.environ.get("GITHUB_RUN_ID", ""), "body": body}
               pathlib.Path("/tmp/comment-payload.json").write_text(json.dumps(payload))
           result = subprocess.run(
-              ["curl", "-sS", "-X", "POST", url,
+              ["curl", "-fsS", "-X", "POST", url,
                "-H", f"Authorization: Bearer {os.environ['GH_TOKEN']}",
                "-H", "Accept: application/vnd.github+json",
                "-H", "Content-Type: application/json",
