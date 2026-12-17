@@ -227,7 +227,9 @@ jobs:
             tail -n 60 "$log"
             if [ "$log" = "/tmp/gradle-assemble.log" ]; then
               tail -n 45 "$log" | while IFS= read -r line; do echo "::error::TAIL $log: $line"; done
-              find app/build -maxdepth 4 -type f | head -n 60 | while IFS= read -r line; do echo "::error::FILE $line"; done
+              find app/build -maxdepth 4 -type f 2>/dev/null | head -n 60 | while IFS= read -r line; do echo "::error::FILE $line"; done
+              ls -la | head -n 40 | while IFS= read -r line; do echo "::error::LS $line"; done
+              find . -maxdepth 3 -name build -type d 2>/dev/null | head -n 30 | while IFS= read -r line; do echo "::error::BUILDDIR $line"; done
             fi
           done
           if [ -f /tmp/apk-listing.txt ]; then
