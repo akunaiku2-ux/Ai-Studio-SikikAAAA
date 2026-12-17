@@ -291,6 +291,27 @@ jobs:
               hits = [l for l in p.read_text(errors="replace").splitlines() if needle in l]
               return "\n".join(hits[:limit]) if hits else "(tidak ditemukan)"
 
+          def test_summaries():
+              import xml.etree.ElementTree as ET
+              out = []
+              for xml_path in sorted(pathlib.Path(".").rglob("build/test-results/**/*.xml")):
+                  try:
+                      root = ET.parse(xml_path).getroot()
+                  except Exception:
+                      continue
+                  failures = root.get("failures")
+                  errors = root.get("errors")
+                  if failures in (None, "0") and errors in (None, "0"):
+                      continue
+                  out.append(f"## {xml_path} tests={root.get('tests')} failures={failures} errors={errors}")
+                  for tc in root.iter("testcase"):
+                      for child in list(tc):
+                          if child.tag in ("failure", "error"):
+                              msg = (child.get("message") or "")[:400].replace("\n", " ")
+                              out.append(f"- {tc.get('classname')}.{tc.get('name')}: {msg}")
+                              break
+              return "\n".join(out) if out else "(tidak ada suite gagal di XML / tak ada XML)"
+
           body = "\n".join([
               "### Diagnostik CI (otomatis dari workflow)",
               "",
@@ -309,6 +330,11 @@ jobs:
               "#### Ekor test log (80 baris)",
               "```",
               tail("/tmp/gradle-test.log", 80),
+              "```",
+              "",
+              "#### Suite tes unit yang gagal (XML)",
+              "```",
+              test_summaries(),
               "```",
               "",
               "#### Baris task :app: (assemble log)",
