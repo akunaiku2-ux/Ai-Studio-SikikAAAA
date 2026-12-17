@@ -21,8 +21,11 @@ import app.aistudio.mobile.contract.ThinkingConfig
 import app.aistudio.mobile.contract.ThinkingLevel
 import app.aistudio.mobile.contract.ToolsConfig
 import app.aistudio.mobile.contract.UploadEvent
+import kotlinx.coroutines.Job
 import kotlinx.coroutines.async
 import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.yield
 import kotlinx.coroutines.flow.take
 import kotlinx.coroutines.flow.toList
 import kotlinx.coroutines.test.runTest
@@ -249,6 +252,38 @@ class RustCoreGatewayTest {
         ch.sendText("hi")
         ch.close()
         assertEquals("hi", sentText)
+        assertTrue(closed)
+    }
+
+    @Test
+    fun liveChannelBuffersEarlyEventsAndClosesWhenCancelled() = runTest {
+        var closed = false
+        var emitter: ((FfiLiveEvent) -> Unit)? = null
+        val fake = FakeNativeBridge(
+            onLiveConnect = { _, _, onEvent ->
+                emitter = onEvent
+                object : NativeLiveChannel {
+                    override suspend fun sendAudio(pcm16k: ByteArray) {}
+                    override suspend fun sendVideoFrame(jpeg: ByteArray) {}
+                    override suspend fun sendText(text: String) {}
+                    override suspend fun close() {
+                        yield()
+                        closed = true
+                    }
+                }
+            },
+        )
+        val gw = RustCoreGateway(fake)
+        val ch = gw.liveConnect(AuthContext(apiKey = "k"), LiveConfig("gemini-3.8-live"))
+        emitter?.invoke(FfiLiveEvent.Failed(CoreException.Network("ws close 1008: policy")))
+        val received = ch.events.first()
+        assertTrue(received is LiveEvent.Failed)
+
+        val job = launch {
+            coroutineContext[Job]?.cancel()
+            ch.close()
+        }
+        job.join()
         assertTrue(closed)
     }
 

@@ -17,14 +17,16 @@ import app.aistudio.mobile.contract.StreamEvent
 import app.aistudio.mobile.contract.StudioPrompt
 import app.aistudio.mobile.contract.TokenCount
 import app.aistudio.mobile.contract.UploadEvent
+import kotlinx.coroutines.NonCancellable
 import kotlinx.coroutines.channels.BufferOverflow
 import kotlinx.coroutines.channels.Channel
 import kotlinx.coroutines.channels.awaitClose
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableSharedFlow
-import kotlinx.coroutines.flow.asSharedFlow
 import kotlinx.coroutines.flow.buffer
 import kotlinx.coroutines.flow.callbackFlow
+import kotlinx.coroutines.flow.onSubscription
+import kotlinx.coroutines.withContext
 
 internal class RustCoreGateway(private val bridge: NativeBridge) : CoreGateway {
 
@@ -85,18 +87,43 @@ internal class RustCoreGateway(private val bridge: NativeBridge) : CoreGateway {
     }.buffer(Channel.UNLIMITED)
 
     override suspend fun liveConnect(auth: AuthContext, config: LiveConfig): LiveChannel {
+        val lock = Any()
+        val pending = ArrayDeque<LiveEvent>()
+        var subscribed = false
         val shared = MutableSharedFlow<LiveEvent>(
             replay = 0,
-            extraBufferCapacity = 256,
+            extraBufferCapacity = LIVE_EVENT_BUFFER,
             onBufferOverflow = BufferOverflow.DROP_OLDEST,
         )
         val native = mapErrors {
             bridge.liveConnect(auth.toFfi(), config.toFfi()) { ev ->
-                shared.tryEmit(ev.toContract())
+                val mapped = ev.toContract()
+                synchronized(lock) {
+                    if (subscribed) {
+                        shared.tryEmit(mapped)
+                    } else {
+                        if (pending.size >= LIVE_EVENT_BUFFER) {
+                            pending.removeFirst()
+                        }
+                        pending.addLast(mapped)
+                    }
+                }
             }
         }
         return object : LiveChannel {
-            override val events: Flow<LiveEvent> = shared.asSharedFlow()
+            override val events: Flow<LiveEvent> = shared.onSubscription {
+                val drained = synchronized(lock) {
+                    subscribed = true
+                    if (pending.isEmpty()) {
+                        emptyList()
+                    } else {
+                        pending.toList().also { pending.clear() }
+                    }
+                }
+                for (event in drained) {
+                    emit(event)
+                }
+            }
 
             override suspend fun sendAudio(pcm16k: ByteArray) =
                 mapErrors { native.sendAudio(pcm16k) }
@@ -107,8 +134,9 @@ internal class RustCoreGateway(private val bridge: NativeBridge) : CoreGateway {
             override suspend fun sendText(text: String) =
                 mapErrors { native.sendText(text) }
 
-            override suspend fun close() =
+            override suspend fun close() = withContext(NonCancellable) {
                 mapErrors { native.close() }
+            }
         }
     }
 
@@ -187,4 +215,8 @@ internal class RustCoreGateway(private val bridge: NativeBridge) : CoreGateway {
 
     override fun sha256Hex(data: ByteArray): String =
         mapErrors { bridge.sha256Hex(data) }
+
+    private companion object {
+        private const val LIVE_EVENT_BUFFER = 256
+    }
 }

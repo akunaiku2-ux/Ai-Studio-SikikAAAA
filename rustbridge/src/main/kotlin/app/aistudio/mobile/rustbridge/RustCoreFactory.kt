@@ -12,7 +12,9 @@ object RustCoreFactory {
         // Keep context reference unused beyond contract compatibility; TLS uses bundled webpki-roots.
         context.applicationContext
         return cached ?: synchronized(this) {
-            cached ?: RustCoreGateway(UniffiNativeBridge(FfiCoreBridge())).also { cached = it }
+            cached ?: RustCoreGateway(mapErrors { UniffiNativeBridge(FfiCoreBridge()) }).also {
+                cached = it
+            }
         }
     }
 }

@@ -95,13 +95,21 @@ impl GeminiClient {
         let mut partial_text = String::new();
         let mut finished = false;
 
+        let chunk_timeout = self
+            .cfg
+            .request_timeout
+            .saturating_mul(2)
+            .max(std::time::Duration::from_secs(1));
+
         loop {
             let next = tokio::select! {
                 biased;
                 () = cancel.cancelled() => {
                     return Err(CoreError::Cancelled { partial_text });
                 }
-                chunk = resp.chunk() => chunk,
+                chunk = tokio::time::timeout(chunk_timeout, resp.chunk()) => {
+                    chunk.map_err(|_| CoreError::Timeout)?
+                }
             };
 
             let maybe_bytes = next.map_err(CoreError::from_reqwest)?;
@@ -110,6 +118,9 @@ impl GeminiClient {
             };
 
             for sse in parser.push(&bytes)? {
+                if cancel.is_cancelled() {
+                    return Err(CoreError::Cancelled { partial_text });
+                }
                 let data = sse.data.trim();
                 if data.is_empty() || data == "[DONE]" {
                     continue;
@@ -118,6 +129,9 @@ impl GeminiClient {
                     detail: format!("invalid JSON in Gemini SSE chunk: {e}"),
                 })?;
                 for ev in wire::parse_stream_chunk(&val, &mut seen_citations) {
+                    if cancel.is_cancelled() {
+                        return Err(CoreError::Cancelled { partial_text });
+                    }
                     if let FfiStreamEvent::TextDelta { ref text } = ev {
                         partial_text.push_str(text);
                     }
@@ -270,15 +284,17 @@ impl GeminiClient {
             biased;
             () = cancel.cancelled() => Err(CoreError::Cancelled { partial_text: String::new() }),
             res = with_retry(&self.cfg, || async {
-                let resp = self
+                let send_fut = self
                     .http
                     .post(url)
                     .header(API_KEY_HEADER, api_key)
                     .header(reqwest::header::ACCEPT, "text/event-stream")
                     .query(&[("alt", "sse")])
                     .json(body)
-                    .send()
+                    .send();
+                let resp = tokio::time::timeout(self.cfg.request_timeout, send_fut)
                     .await
+                    .map_err(|_| CoreError::Timeout)?
                     .map_err(CoreError::from_reqwest)?;
                 let status = resp.status();
                 if !status.is_success() {

@@ -17,6 +17,7 @@ use crate::types::{FfiAuthContext, FfiDriveFileMeta, FfiDriveListPage, FfiStudio
 
 const STUDIO_FOLDER_NAME: &str = "Google AI Studio";
 const FOLDER_MIME: &str = "application/vnd.google-apps.folder";
+const PROMPT_MIME: &str = "application/vnd.google-makersuite.prompt";
 const JSON_MIME: &str = "application/json";
 
 #[derive(Debug, Clone)]
@@ -76,8 +77,10 @@ impl DriveClient {
         let token = Self::require_token(auth)?;
         let url = format!("{}/drive/v3/files", self.cfg.drive_base_url);
         let query = format!(
-            "'{}' in parents and trashed = false",
-            escape_query_literal(folder_id)
+            "'{}' in parents and trashed = false and (mimeType = '{}' or mimeType = '{}')",
+            escape_query_literal(folder_id),
+            PROMPT_MIME,
+            JSON_MIME
         );
         let mut params = vec![
             ("q", query.as_str()),
@@ -138,7 +141,35 @@ impl DriveClient {
         })
         .await?;
 
-        codec::parse_prompt_json(&text)
+        let mut prompt = codec::parse_prompt_json(&text)?;
+        if prompt.title.trim().is_empty() {
+            if let Some(name) = self.fetch_file_name(token, &url).await {
+                prompt.title = strip_json_extension(&name).to_owned();
+            }
+        }
+        Ok(prompt)
+    }
+
+    async fn fetch_file_name(&self, token: &str, file_url: &str) -> Option<String> {
+        let resp = self
+            .http
+            .get(file_url)
+            .bearer_auth(token)
+            .timeout(self.cfg.request_timeout)
+            .query(&[("fields", "name")])
+            .send()
+            .await
+            .ok()?;
+        if !resp.status().is_success() {
+            return None;
+        }
+        let meta: DriveFileWire = resp.json().await.ok()?;
+        let trimmed = meta.name.trim();
+        if trimmed.is_empty() {
+            None
+        } else {
+            Some(trimmed.to_owned())
+        }
     }
 
     pub async fn write_prompt(
@@ -153,7 +184,8 @@ impl DriveClient {
         let payload_json = codec::serialize_prompt_json(prompt)?;
         let target_id = file_id.filter(|s| !s.is_empty());
         let metadata: Value = if target_id.is_some() {
-            json!({ "name": name, "mimeType": JSON_MIME })
+            // Preserve the existing file's mimeType (e.g. Google AI Studio's prompt MIME).
+            json!({ "name": name })
         } else {
             json!({ "name": name, "parents": [folder_id], "mimeType": JSON_MIME })
         };
@@ -275,6 +307,16 @@ impl DriveClient {
         })
         .await
     }
+}
+
+fn strip_json_extension(name: &str) -> &str {
+    let trimmed = name.trim();
+    if let Some((stem, ext)) = trimmed.rsplit_once('.') {
+        if !stem.is_empty() && ext.eq_ignore_ascii_case("json") {
+            return stem;
+        }
+    }
+    trimmed
 }
 
 fn escape_query_literal(input: &str) -> String {
@@ -467,5 +509,74 @@ mod tests {
             .mount(&server)
             .await;
         client.delete(&auth(), "f2").await.unwrap();
+    }
+
+    #[tokio::test]
+    async fn drive_filters_prompt_mimes_preserves_patch_mime_and_fills_title() {
+        use wiremock::matchers::body_string_contains;
+
+        let server = MockServer::start().await;
+        let client = test_client(&server.uri());
+
+        let expected_q = concat!(
+            "'folder-9' in parents and trashed = false and ",
+            "(mimeType = 'application/vnd.google-makersuite.prompt' or ",
+            "mimeType = 'application/json')"
+        );
+        Mock::given(method("GET"))
+            .and(path("/drive/v3/files"))
+            .and(query_param("q", expected_q))
+            .respond_with(ResponseTemplate::new(200).set_body_json(json!({ "files": [] })))
+            .mount(&server)
+            .await;
+        let page = client.list(&auth(), "folder-9", None).await.unwrap();
+        assert!(page.files.is_empty());
+
+        Mock::given(method("GET"))
+            .and(path("/drive/v3/files/p1"))
+            .and(query_param("alt", "media"))
+            .respond_with(ResponseTemplate::new(200).set_body_json(json!({
+                "chunkedPrompt": {"chunks": [{"role": "user", "text": "hello"}]}
+            })))
+            .mount(&server)
+            .await;
+        Mock::given(method("GET"))
+            .and(path("/drive/v3/files/p1"))
+            .and(query_param("fields", "name"))
+            .respond_with(
+                ResponseTemplate::new(200).set_body_json(json!({ "name": "My Chat.json" })),
+            )
+            .mount(&server)
+            .await;
+        let prompt = client.read_prompt(&auth(), "p1").await.unwrap();
+        assert_eq!(prompt.title, "My Chat");
+        assert_eq!(strip_json_extension("日本語"), "日本語");
+        assert_eq!(strip_json_extension(".json"), ".json");
+
+        Mock::given(method("PATCH"))
+            .and(path("/upload/drive/v3/files/p1"))
+            .and(query_param("uploadType", "multipart"))
+            .and(body_string_contains("{\"name\":\"Updated\"}"))
+            .respond_with(ResponseTemplate::new(200).set_body_json(json!({
+                "id": "p1",
+                "name": "Updated",
+                "modifiedTime": "2026-12-17T02:00:00Z",
+                "mimeType": "application/vnd.google-makersuite.prompt"
+            })))
+            .mount(&server)
+            .await;
+        let updated = client
+            .write_prompt(&auth(), Some("p1"), "folder-9", "Updated", &prompt)
+            .await
+            .unwrap();
+        assert_eq!(
+            updated.mime_type,
+            "application/vnd.google-makersuite.prompt"
+        );
+        let received = server.received_requests().await.unwrap();
+        let patch_req = received.last().unwrap();
+        let patch_body = String::from_utf8_lossy(&patch_req.body);
+        let first_part = patch_body.split("\r\n--aistudio_").next().unwrap_or("");
+        assert!(!first_part.contains("mimeType"));
     }
 }

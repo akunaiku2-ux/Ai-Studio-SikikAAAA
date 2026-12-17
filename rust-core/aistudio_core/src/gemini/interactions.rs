@@ -118,18 +118,25 @@ where
     let mut pending_calls: BTreeMap<i64, (String, String)> = BTreeMap::new();
     let mut seen_citations: HashSet<String> = HashSet::new();
 
+    let chunk_timeout = client
+        .cfg
+        .request_timeout
+        .saturating_mul(2)
+        .max(std::time::Duration::from_secs(1));
+
     loop {
         let next = tokio::select! {
             biased;
             () = cancel.cancelled() => {
                 return Err(CoreError::Cancelled { partial_text });
             }
-            chunk = resp.chunk() => chunk,
+            chunk = tokio::time::timeout(chunk_timeout, resp.chunk()) => chunk,
         };
         let bytes = match next {
-            Ok(Some(b)) => b,
-            Ok(None) => break,
-            Err(err) => {
+            Ok(Ok(Some(b))) => b,
+            Ok(Ok(None)) => break,
+            Err(_) => return Err(CoreError::Timeout),
+            Ok(Err(err)) => {
                 if !resumed_once {
                     if let (Some(ref id), Some(last_id)) = (
                         &interaction_id,
@@ -141,7 +148,7 @@ where
                             client.cfg.gemini_base_url,
                             encode_path_segment(id)
                         );
-                        if let Ok(r) = client
+                        let resume_fut = client
                             .http
                             .get(&resume_url)
                             .header(crate::gemini::API_KEY_HEADER, api_key)
@@ -151,9 +158,15 @@ where
                                 ("alt", "sse"),
                                 ("last_event_id", last_id.as_str()),
                             ])
-                            .send()
-                            .await
-                        {
+                            .send();
+                        let resumed = tokio::select! {
+                            biased;
+                            () = cancel.cancelled() => {
+                                return Err(CoreError::Cancelled { partial_text });
+                            }
+                            r = tokio::time::timeout(client.cfg.request_timeout, resume_fut) => r,
+                        };
+                        if let Ok(Ok(r)) = resumed {
                             if r.status().is_success() {
                                 resp = r;
                                 parser = SseParser::new();
@@ -166,6 +179,9 @@ where
             }
         };
         for sse in parser.push(&bytes)? {
+            if cancel.is_cancelled() {
+                return Err(CoreError::Cancelled { partial_text });
+            }
             let data = sse.data.trim();
             if data.is_empty() || data == "[DONE]" {
                 continue;
@@ -565,7 +581,15 @@ fn build_interaction_tools(tools: &crate::types::FfiToolsConfig) -> CoreResult<V
                     out.push(wrap_function_tool(item));
                 }
             }
-            Value::Object(_) => out.push(wrap_function_tool(val)),
+            Value::Object(mut obj) => {
+                if let Some(Value::Array(arr)) = obj.remove("functionDeclarations") {
+                    for item in arr {
+                        out.push(wrap_function_tool(item));
+                    }
+                } else {
+                    out.push(wrap_function_tool(Value::Object(obj)));
+                }
+            }
             _ => {
                 return Err(CoreError::BadRequest {
                     detail: "functionDeclarationsJson must be a JSON array or object".to_owned(),
@@ -901,5 +925,20 @@ mod tests {
         assert!(events
             .iter()
             .any(|e| matches!(e, FfiStreamEvent::Finished { .. })));
+    }
+
+    #[test]
+    fn build_interaction_tools_unwraps_function_declarations() {
+        let tools = crate::types::FfiToolsConfig {
+            function_declarations_json: Some(
+                r#"{"functionDeclarations":[{"name":"get_weather","description":"Weather"}]}"#
+                    .to_owned(),
+            ),
+            ..Default::default()
+        };
+        let built = build_interaction_tools(&tools).unwrap();
+        assert_eq!(built.len(), 1);
+        assert_eq!(built[0]["type"], "function");
+        assert_eq!(built[0]["name"], "get_weather");
     }
 }

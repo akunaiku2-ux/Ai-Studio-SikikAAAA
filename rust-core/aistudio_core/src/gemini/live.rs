@@ -3,7 +3,6 @@
     deny(clippy::unwrap_used, clippy::expect_used, clippy::panic)
 )]
 
-use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::Arc;
 
 use base64::engine::general_purpose::STANDARD as BASE64;
@@ -21,9 +20,9 @@ use tokio_tungstenite::{connect_async, MaybeTlsStream, WebSocketStream};
 
 use crate::error::{sanitize_error_text, CoreError, CoreResult};
 use crate::gemini::wire::{normalize_model_path, strip_model_prefix};
-use crate::gemini::{GeminiClient, API_KEY_HEADER};
+use crate::gemini::{sleep_or_cancel, GeminiClient, API_KEY_HEADER};
 use crate::runtime::{install_crypto_provider, RuntimeConfig};
-use crate::types::{FfiAuthContext, FfiLiveConfig, FfiLiveEvent};
+use crate::types::{CancelToken, FfiAuthContext, FfiLiveConfig, FfiLiveEvent};
 
 const OUTBOUND_CHANNEL_CAPACITY: usize = 64;
 const LIVE_WS_PATH: &str =
@@ -40,7 +39,7 @@ enum LiveCommand {
 #[derive(Debug)]
 pub struct LiveSessionHandle {
     tx: mpsc::Sender<LiveCommand>,
-    closed: Arc<AtomicBool>,
+    cancel: Arc<CancelToken>,
 }
 
 impl LiveSessionHandle {
@@ -74,13 +73,13 @@ impl LiveSessionHandle {
     }
 
     pub async fn close(&self) -> CoreResult<()> {
-        self.closed.store(true, Ordering::SeqCst);
-        let _ = self.tx.send(LiveCommand::Close).await;
+        self.cancel.cancel();
+        let _ = self.tx.try_send(LiveCommand::Close);
         Ok(())
     }
 
     async fn send_json(&self, val: Value) -> CoreResult<()> {
-        if self.closed.load(Ordering::SeqCst) {
+        if self.cancel.is_cancelled() {
             return Err(CoreError::Network {
                 detail: "live session is closed".to_owned(),
             });
@@ -88,12 +87,15 @@ impl LiveSessionHandle {
         let text = serde_json::to_string(&val).map_err(|e| CoreError::Parse {
             detail: format!("failed to encode live message: {e}"),
         })?;
-        self.tx
-            .send(LiveCommand::Json(text))
-            .await
-            .map_err(|_| CoreError::Network {
+        tokio::select! {
+            biased;
+            () = self.cancel.cancelled() => Err(CoreError::Network {
+                detail: "live session is closed".to_owned(),
+            }),
+            res = self.tx.send(LiveCommand::Json(text)) => res.map_err(|_| CoreError::Network {
                 detail: "live session channel closed".to_owned(),
-            })
+            }),
+        }
     }
 }
 
@@ -109,14 +111,14 @@ where
     let api_key = GeminiClient::require_api_key(auth)?.to_owned();
     let ws = dial_and_setup(&cfg, &api_key, &live_cfg, None).await?;
     let (tx, rx) = mpsc::channel(OUTBOUND_CHANNEL_CAPACITY);
-    let closed = Arc::new(AtomicBool::new(false));
-    let closed_loop = Arc::clone(&closed);
+    let cancel = CancelToken::new();
+    let cancel_loop = Arc::clone(&cancel);
 
     tokio::spawn(async move {
-        run_session_loop(ws, cfg, api_key, live_cfg, rx, closed_loop, on_event).await;
+        run_session_loop(ws, cfg, api_key, live_cfg, rx, cancel_loop, on_event).await;
     });
 
-    Ok(LiveSessionHandle { tx, closed })
+    Ok(LiveSessionHandle { tx, cancel })
 }
 
 async fn dial_and_setup(
@@ -169,10 +171,20 @@ async fn dial_and_setup(
                 Message::Ping(payload) => {
                     let _ = ws.send(Message::Pong(payload)).await;
                 }
-                Message::Close(_) => {
-                    return Err(CoreError::Network {
-                        detail: "server closed live connection during setup".to_owned(),
-                    });
+                Message::Close(frame) => {
+                    let detail = match frame {
+                        Some(f) => {
+                            let code = u16::from(f.code);
+                            let reason = sanitize_error_text(f.reason.as_str());
+                            if reason.is_empty() {
+                                format!("live setup closed (ws close {code})")
+                            } else {
+                                format!("live setup closed (ws close {code}: {reason})")
+                            }
+                        }
+                        None => "server closed live connection during setup".to_owned(),
+                    };
+                    return Err(CoreError::Network { detail });
                 }
                 _ => {}
             }
@@ -248,7 +260,7 @@ async fn run_session_loop<F>(
     api_key: String,
     live_cfg: FfiLiveConfig,
     mut rx: mpsc::Receiver<LiveCommand>,
-    closed: Arc<AtomicBool>,
+    cancel: Arc<CancelToken>,
     on_event: F,
 ) where
     F: Fn(FfiLiveEvent) + Send + Sync + 'static,
@@ -265,16 +277,25 @@ async fn run_session_loop<F>(
         loop {
             tokio::select! {
                 biased;
+                () = cancel.cancelled() => {
+                    let _ = ws.send(Message::Close(Some(CloseFrame {
+                        code: CloseCode::Normal,
+                        reason: "client closed".into(),
+                    }))).await;
+                    let _ = ws.close(None).await;
+                    return;
+                }
                 cmd = rx.recv() => {
                     match cmd {
                         Some(LiveCommand::Json(txt)) => {
                             if let Err(e) = ws.send(Message::Text(txt.into())).await {
                                 last_error = Some(map_ws_error(e));
+                                wants_reconnect = true;
                                 break;
                             }
                         }
                         Some(LiveCommand::Close) | None => {
-                            closed.store(true, Ordering::SeqCst);
+                            cancel.cancel();
                             let _ = ws.send(Message::Close(Some(CloseFrame {
                                 code: CloseCode::Normal,
                                 reason: "client closed".into(),
@@ -287,6 +308,7 @@ async fn run_session_loop<F>(
                 _ = ping_interval.tick() => {
                     if let Err(e) = ws.send(Message::Ping(Bytes::new())).await {
                         last_error = Some(map_ws_error(e));
+                        wants_reconnect = true;
                         break;
                     }
                 }
@@ -320,19 +342,19 @@ async fn run_session_loop<F>(
                             let _ = ws.send(Message::Pong(payload)).await;
                         }
                         Some(Ok(Message::Close(frame))) => {
-                            if closed.load(Ordering::SeqCst) {
+                            if cancel.is_cancelled() {
                                 return;
                             }
                             let code = frame.as_ref().map(|f| u16::from(f.code)).unwrap_or(1000);
                             if code == 1000 && !wants_reconnect {
-                                closed.store(true, Ordering::SeqCst);
+                                cancel.cancel();
                                 return;
                             }
                             let reason = frame
                                 .map(|f| format!("ws close {code}: {}", f.reason))
                                 .unwrap_or_else(|| format!("ws close {code}"));
                             last_error = Some(CoreError::Network { detail: reason });
-                            if matches!(code, 1006 | 1011 | 1012 | 1013) {
+                            if matches!(code, 1001 | 1006 | 1011 | 1012 | 1013) {
                                 wants_reconnect = true;
                             }
                             break;
@@ -343,7 +365,7 @@ async fn run_session_loop<F>(
                             break;
                         }
                         None => {
-                            if closed.load(Ordering::SeqCst) {
+                            if cancel.is_cancelled() {
                                 return;
                             }
                             last_error = Some(CoreError::Network {
@@ -358,11 +380,11 @@ async fn run_session_loop<F>(
             }
         }
 
-        if closed.load(Ordering::SeqCst) {
+        if cancel.is_cancelled() {
             return;
         }
         if !wants_reconnect || reconnects >= cfg.ws_max_reconnects {
-            closed.store(true, Ordering::SeqCst);
+            cancel.cancel();
             if let Some(err) = last_error {
                 on_event(FfiLiveEvent::Failed { error: err });
             }
@@ -371,7 +393,7 @@ async fn run_session_loop<F>(
 
         let _ = ws.close(None).await;
         let reconnected = loop {
-            if closed.load(Ordering::SeqCst) {
+            if cancel.is_cancelled() {
                 return;
             }
             if reconnects >= cfg.ws_max_reconnects {
@@ -379,11 +401,15 @@ async fn run_session_loop<F>(
             }
             reconnects += 1;
             let backoff = cfg.retry_base_delay.saturating_mul(reconnects as u32);
-            tokio::time::sleep(backoff).await;
-            if closed.load(Ordering::SeqCst) {
+            if sleep_or_cancel(backoff, &cancel).await.is_err() {
                 return;
             }
-            match dial_and_setup(&cfg, &api_key, &live_cfg, resume_handle.as_deref()).await {
+            let dial_res = tokio::select! {
+                biased;
+                () = cancel.cancelled() => return,
+                res = dial_and_setup(&cfg, &api_key, &live_cfg, resume_handle.as_deref()) => res,
+            };
+            match dial_res {
                 Ok(new_ws) => break Some(new_ws),
                 Err(err) => last_error = Some(err),
             }
@@ -394,7 +420,7 @@ async fn run_session_loop<F>(
                 reconnects = 0;
             }
             None => {
-                closed.store(true, Ordering::SeqCst);
+                cancel.cancel();
                 if let Some(err) = last_error {
                     on_event(FfiLiveEvent::Failed { error: err });
                 }
@@ -448,9 +474,15 @@ fn handle_server_json<F: Fn(FfiLiveEvent)>(
         {
             for part in parts {
                 if let Some(inline) = part.get("inlineData").and_then(Value::as_object) {
-                    if let Some(b64) = inline.get("data").and_then(Value::as_str) {
-                        if let Ok(bytes) = BASE64.decode(b64.trim()) {
-                            on_event(FfiLiveEvent::AudioChunk { pcm24k: bytes });
+                    let is_audio = inline
+                        .get("mimeType")
+                        .and_then(Value::as_str)
+                        .is_none_or(|m| m.to_ascii_lowercase().starts_with("audio/"));
+                    if is_audio {
+                        if let Some(b64) = inline.get("data").and_then(Value::as_str) {
+                            if let Ok(bytes) = BASE64.decode(b64.trim()) {
+                                on_event(FfiLiveEvent::AudioChunk { pcm24k: bytes });
+                            }
                         }
                     }
                 } else if !live_cfg.response_audio
@@ -656,6 +688,69 @@ mod tests {
             text: "resumed".to_owned(),
             from_user: false
         }));
+    }
+
+    #[tokio::test]
+    async fn close_succeeds_even_when_outbound_channel_is_full() {
+        let (tx, _rx) = mpsc::channel(1);
+        tx.send(LiveCommand::Json("{}".to_owned())).await.unwrap();
+        let handle = LiveSessionHandle {
+            tx,
+            cancel: CancelToken::new(),
+        };
+        tokio::time::timeout(Duration::from_millis(200), handle.close())
+            .await
+            .expect("close must not block when outbound channel is full")
+            .unwrap();
+        assert!(handle.send_text("after".to_owned()).await.is_err());
+    }
+
+    #[tokio::test]
+    async fn dial_surfaces_close_frame_reason() {
+        let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
+        let addr = listener.local_addr().unwrap();
+        tokio::spawn(async move {
+            let (stream, _) = listener.accept().await.unwrap();
+            let mut ws = accept_async(stream).await.unwrap();
+            let _ = ws.next().await;
+            let _ = ws
+                .send(Message::Close(Some(CloseFrame {
+                    code: CloseCode::Policy,
+                    reason: "unsupported model".into(),
+                })))
+                .await;
+        });
+        let cfg = Arc::new(RuntimeConfig {
+            gemini_ws_base_url: format!("ws://{addr}"),
+            connect_timeout: Duration::from_secs(2),
+            ..Default::default()
+        });
+        let err = connect(
+            cfg,
+            &FfiAuthContext {
+                api_key: Some("k".to_owned()),
+                drive_access_token: None,
+            },
+            FfiLiveConfig {
+                model: "bad-model".to_owned(),
+                voice_name: "Puck".to_owned(),
+                response_audio: true,
+                system_instruction: None,
+                affective_dialog: false,
+                proactive_audio: false,
+                with_video: false,
+            },
+            |_| {},
+        )
+        .await
+        .unwrap_err();
+        match err {
+            CoreError::Network { detail } => {
+                assert!(detail.contains("1008"), "detail={detail}");
+                assert!(detail.contains("unsupported model"), "detail={detail}");
+            }
+            other => panic!("unexpected error: {other:?}"),
+        }
     }
 
     #[test]
