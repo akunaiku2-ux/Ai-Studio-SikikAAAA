@@ -160,3 +160,14 @@ aman". Keduanya dicoba nyata di PR #19, bukan disimpulkan dari dugaan:
   tangkap `val skipRustBuild = providers.gradleProperty("skipRustBuild").isPresent`
   saat konfigurasi, lalu `onlyIf { !skipRustBuild }`. Setelah RUST
   menerapkannya, platform mengaktifkan CC lagi lewat satu baris properties.
+
+## D18 — Configuration-cache diaktifkan setelah RUST memperbaiki #22 (PR #23)
+
+RUST menerapkan persis patch yang diusulkan Issue #22
+(`val skip = providers.gradleProperty("skipRustBuild").isPresent` +
+`onlyIf { !skip }`, commit `613903f`, merge PR #23). Penghalang yang
+terbukti di D17 hilang. Platform mengaktifkan kembali
+`org.gradle.configuration-cache=true` dan memverifikasi di CI PR ini
+(build penuh + kedua invocation CC store/reuse dalam satu run:
+unit tests, lint, assemble). Bila CI menemukan masalah CC baru, keputusan
+ini di-revert dengan bukti yang sama seperti D17.
