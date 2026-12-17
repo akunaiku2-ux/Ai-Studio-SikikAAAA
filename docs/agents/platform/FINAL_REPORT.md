@@ -1,0 +1,115 @@
+# FINAL REPORT — Agen Platform (Master Prompt 2)
+
+Tanggal: 17 Desember 2026 · Branch sesi: `arena/841a93e6-ai-studio-sikikaaaa`
+PR: #2 `[platform] Scaffold awal (B.3a) + implementasi platform penuh & CI APK`
+— **MERGED** ke `main` (merge commit `c7962c4`), CI push-to-main hijau penuh,
+skema Room ter-commit otomatis (`bd85e96`).
+
+## Ringkasan eksekutif
+
+Seluruh lingkup Agen Platform selesai dan terverifikasi dari GitHub Actions:
+modul `:platform` mengimplementasikan seluruh kontrak B.5 (Room offline-first,
+Keystore per-akun, Credential Manager One-Tap, Drive OAuth + sync dua arah,
+chat streaming tahan-batal, Live audio/kamera, media/artefak/diagnostik),
+modul `:app` merakitnya dengan Hilt di atas `RustCoreFactory` RUST sungguhan,
+dan CI membuktikan APK debug (PR) maupun release+R8 (main) yang **hanya
+berisi `lib/arm64-v8a/`**.
+
+Karena scaffold RUST menang duluan (PR #5, Treaty B.3a), branch platform
+di-rebase ke atas scaffold `main` dan katalog versi disatukan (union) —
+keputusan D14. Satu-satunya sentuhan di luar wilayah platform adalah
+`testImplementation(libs.junit)` pada `contract/build.gradle.kts` agar
+`ContractCompileTest` ter-compile (aditif, bukan perubahan API B.5) dan
+dicatat terbuka sebagai Issue #11 untuk RUST.
+
+## Bukti CI (B.8.6 — sandbox tanpa JDK/Android SDK)
+
+PR #2, head `1ec06c8` — semua hijau:
+
+| Pemeriksaan | Hasil |
+|---|---|
+| `testDebugUnitTest` (semua modul, incl. bindings UniFFI + `.so` RUST) | ✅ |
+| `lintDebug` | ✅ |
+| `assembleDebug` + verifikasi arm64-only + artefak `app-debug.apk` | ✅ |
+| Ownership Guard (label `scaffold`) | ✅ |
+| Rust Core CI (workflow RUST di branch ini) | ✅ |
+
+Push ke `main` (run `50086446762`): `assembleRelease` + verifikasi R8 ✅,
+verifikasi arm64-only ✅, artefak `app-release.apk` ✅, langkah
+`Commit Room schemas` ✅ → commit `bd85e96 [ci] Skema Room ter-generate`
+berisi `platform/schemas/app.aistudio.mobile.platform.data.db.AiStudioDatabase/1.json`.
+Rust Core CI di `main` ✅. Satu kegagalan sesaat tercatat: unduhan artefak
+Robolectric dari Maven (flake jaringan, bukan kode) — rerun hijau.
+
+## Kepatuhan Treaty (hasil audit)
+
+- APK hanya `lib/arm64-v8a/`: `abiFilters` + `packaging.jniLibs.excludes` ABI
+  lain di `:app`, struktur `jniLibs` dijaga `scripts/build-rust.sh` RUST
+  (16 KB page alignment), CI menggagalkan build bila ABI lain muncul.
+- Hanya API resmi Google (Gemini Developer API via Rust, Drive REST v3 via
+  Rust, Credential Manager, AuthorizationClient). Nol scraping cookie/RPC
+  tertutup; nol WebView sebagai UI (tidak ada `WebView` di kode).
+- Nol `material-icons-extended` (grep bersih di seluruh modul).
+- Zero secret leak: API key hanya di Keystore terenkripsi per-akun;
+  `GOOGLE_WEB_CLIENT_ID` berantai dari property/`local.properties`/env,
+  tidak pernah di Git (placeholder contoh di README adalah format contoh);
+  `keystore.properties` masuk `.gitignore`.
+- Izin runtime hanya saat fitur dipakai (mikrofon/kamera diperiksa di
+  `start()`/`bindCameraPreview`; deklarasi manifest tetap ada sesuai
+  kebutuhan sistem).
+- Kepemilikan file B.2 dihormati: PR #2 hanya mengubah wilayah platform +
+  label `scaffold` B.3a; `rust-core/**`, `rustbridge/**`, `ui/**`,
+  `designsystem/**`, workflow agen lain tidak disentuh (scaffold RUST
+  diambil apa adanya dari `main` saat rebase).
+- Kontrak B.5 tidak diubah satu signature pun (amandemen hanya via B.6).
+
+## Dua putaran audit diri (C.11)
+
+**Putaran 1 — kepatuhan & kebocoran:** grep `material-icons-extended`,
+`WebView`, pola secret (`AIza…`, `apps.googleusercontent.com` berisi nilai),
+`TODO/FIXME` (bersih), `applicationId`/`namespace` root
+(`app.aistudio.mobile`), cache CI (hanya `setup-gradle@v4` untuk Gradle +
+`rust-cache` kondisional; `actions/cache` hanya untuk biner cargo-ndk),
+diff PR per wilayah. Temuan: placeholder Client ID contoh di README
+(aman, bukan secret), satu baris junit di `contract` (tercatat Issue #11).
+
+**Putaran 2 — konsistensi & integrasi:** pengakuan jujur atas kegagalan yang
+sempat tertutup pipeline `tee` tanpa `pipefail` (diagnostik kini memposting
+error kompilasi/lint + suite tes gagal dari XML sebagai komentar PR),
+verifikasi signature kontrak RUST di `main` cocok dengan pemakaian platform,
+skema Room commit-back bekerja di push pertama, dokumentasi
+(README/SETUP GCP) cocok dengan perilaku onboarding. Temuan lanjutan yang
+sudah diperbaiki di sesi yang sama: package Google ID Credential Manager,
+`ImageCapture` pengganti format JPEG `ImageAnalysis`, Hilt aggregating
+task (D15), FileProvider milik `:platform`, dependensi WorkManager `:app`.
+
+## Keputusan penting (indeks DECISIONS.md D1–D15)
+
+D1 pin AGP 8.13 (AGP 9 terkoordinasi nanti) · D2 Hilt hanya di `:app` ·
+D3 Keystore AES-GCM langsung · D4 codec Room Base64URL · D5
+configuration-cache off · D9 `useInteractionsApi` berantai · D10 sync
+library + salinan konflik · D11 Rust kondisional di CI · D12 release tanpa
+secret = kunci debug khusus verifikasi R8 · D13 minSdk (direvisi D14) ·
+D14 rebase ke scaffold RUST + katalog union + minSdk 28 · D15 Hilt
+aggregating task dimatikan.
+
+## Yang tersisa (bukan milik platform)
+
+1. **Agen UI** — layar Compose penuh di atas `UiDependencies` (Issue #12,
+   label `for:ui`). `AiStudioAppRoot` masih stub kosong; designsystem kosong.
+2. **Agen RUST** — Issue #11: tinjau baris junit di `contract`; hindari
+   eksekusi ganda `build-rust.sh` (usul `-PskipRustBuild`/up-to-date).
+3. **Pemilik proyek** — `GOOGLE_WEB_CLIENT_ID` + SHA-1 (B-1) dan keystore
+   release (B-2) mengikuti `README_SETUP_GCP.md`; tanpa itu aplikasi tetap
+   ter-build dan onboarding menampilkan petunjuk.
+4. Pemeliharaan terjadwal: migrasi AGP 9.5 + Gradle 9.6 terkoordinasi,
+   Room 2.8.5, CameraX 1.7.x, tes instrumentasi/emulator.
+
+## Cara memverifikasi ulang
+
+```bash
+./gradlew testDebugUnitTest lintDebug assembleDebug   # PR-check setara
+./gradlew assembleRelease                             # push ke main (R8)
+# APK harus hanya berisi lib/arm64-v8a/:
+unzip -l app/build/outputs/apk/release/app-release.apk | grep '\.so'
+```

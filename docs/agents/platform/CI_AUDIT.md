@@ -47,3 +47,16 @@ pernah diedit oleh platform.
 - Label GitHub `scaffold`, `treaty-amendment`, `for:rust`, `for:ui` harus
   ada di repo agar guard dan alur Issue bekerja; pembuatan label adalah
   tindakan repo satu kali (platform membuatnya lewat `gh label create`).
+
+## Audit akhir sesi (17 Des 2026, menyertai FINAL_REPORT.md)
+
+- Push-to-main `android-build.yml` (run 50086446762) **hijau penuh**:
+  unit tests, lint, `assembleRelease`+R8, verifikasi arm64-only,
+  commit-back skema Room, upload APK release. Rust Core CI di `main` hijau.
+- Satu flake jaringan (unduhan android-all Robolectric) sempat menggagalkan
+  unit tests di PR; rerun hijau — dicatat agar tidak disalahartikan regresi.
+- `permissions` job build kini `contents: write` (hanya untuk commit-back
+  skema pada push ke `main`) + `pull-requests: write` (komentar diagnostik);
+  tidak ada kredensial lain di job ini.
+- Komentar diagnostik PR kini memuat baris error kompilasi, error lint,
+  suite tes gagal dari XML, dan ekor log — kegagalan tidak lagi senyap.
