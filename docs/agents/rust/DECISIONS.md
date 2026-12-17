@@ -10,7 +10,7 @@
 - **Konteks**: C.2.1 melarang `openssl`/`openssl-sys`/`native-tls`. Di `reqwest 0.13`, default TLS adalah `aws-lc-rs` + `rustls-platform-verifier`.
 - **Opsi**: (a) `reqwest` 0.13 default (`aws-lc-rs` + `rustls-platform-verifier`), (b) `reqwest` 0.13 `rustls-no-provider` + `rustls` (`ring`) + `webpki-roots 0.26` via `tls_backend_preconfigured`, (c) bertahan di `reqwest` 0.12.
 - **Keputusan**: (b).
-- **Alasan**: `rustls-platform-verifier` di Android mewajibkan inisialisasi JNI (`init_hosted`) dan artefak AAR Maven khusus serta pernah menolak sertifikat tanpa OCSP responder. `aws-lc-sys` mengompilasi kode C besar dan rawan bentrok simbol `OPENSSL_free`/`sdallocx` di Android. Dengan `ring` + `webpki-roots 0.26`, `reqwest` dan `tokio-tungstenite 0.30` berbagi satu provider kripto dan satu tabel root CA (versi `0.26` yang sama persis dengan `tokio-tungstenite 0.30`, sehingga LTO membuang kode tak terpakai) tanpa inisialisasi JNI dan tanpa OpenSSL.
+- **Alasan**: `rustls-platform-verifier` di Android mewajibkan inisialisasi JNI (`init_hosted`) dan artefak AAR Maven khusus serta pernah menolak sertifikat tanpa OCSP responder. `aws-lc-sys` mengompilasi kode C besar dan rawan bentrok simbol `OPENSSL_free`/`sdallocx` di Android. Dengan `ring` + `webpki-roots 0.26`, `reqwest` dan `tokio-tungstenite 0.30` berbagi satu provider kripto dan satu tabel root CA (versi `0.26` yang sama persis dengan `tokio-tungstenite 0.30`) tanpa inisialisasi JNI dan tanpa OpenSSL. Catatan: fitur `rustls-no-provider` milik `reqwest 0.13` tetap mencantumkan `dep:rustls-platform-verifier` secara transitif di graf dependensi Cargo (`rustls-platform-verifier 0.7.1`, yang di target host menarik `rustls-native-certs`/`openssl-probe`), namun sepenuhnya dilewati saat runtime lewat `tls_backend_preconfigured` dan dieliminasi oleh LTO saat build release. Pemeriksaan CI memastikan `openssl`, `openssl-sys`, `native-tls`, dan `aws-lc-sys` tidak ada di pohon dependensi `aistudio_core`.
 
 ## ADR-003: Satu Runtime Tokio Terbatas via `OnceLock` (Tanpa `uniffi/tokio`)
 - **Konteks**: C.2.5 mewajibkan satu runtime multi-thread kecil via `OnceLock` dengan jumlah thread terbatas demi baterai dan RAM.
@@ -22,7 +22,7 @@
 
 ## ADR-005: Pembatalan Stream Kooperatif untuk Menjaga `partialText`
 - **Konteks**: B.5 & C.4.1 mewajibkan pembatalan `streamGenerate` mengembalikan `CoreError.Cancelled(partialText)` dengan teks parsial utuh.
-- **Keputusan**: `FfiTaskHandle` menyimpan `CancelToken` (`AtomicBool` + `tokio::sync::Notify`) selain `AbortHandle` (hanya dipakai saat drop/shutdown paksa). Loop stream `tokio::select!` pada notifikasi pembatalan, lalu mengirim `CoreError::Cancelled { partial_text }` melalui callback sebelum menutup stream HTTP.
+- **Keputusan**: `FfiTaskHandle` menyimpan `Arc<CancelToken>` (`AtomicBool` + `tokio::sync::Notify`). Loop stream `tokio::select!` pada notifikasi pembatalan, lalu mengirim `CoreError::Cancelled { partial_text }` melalui callback sebelum menutup stream HTTP.
 
 ## ADR-006: Envelope `extraJson` Multi-Level pada Codec Drive AI Studio
 - **Konteks**: B.5 membekukan `StudioPrompt` dengan satu field `extraJson: String`, sedangkan C.4.2 mewajibkan field tak dikenal dipertahankan utuh di setiap level (`root`, `runSettings`, `systemInstruction`, `chunkedPrompt`, `chunks[i]`).
@@ -60,3 +60,11 @@
 ## ADR-011: Isolasi Branch Sesi
 - **Konteks**: Lingkungan repositori mengunci sesi aktif pada satu branch (`arena/d8e9e39f-ai-studio-sikikaaaa`) dan melarang perpindahan/pembuatan branch lain, sedangkan Treaty B.4 menyarankan awalan `rust/`.
 - **Keputusan**: Seluruh pekerjaan tetap dilakukan pada branch sesi aktif dan digabungkan ke `main` melalui Pull Request (`[rust] ...`).
+
+## ADR-012: Penamaan `FfiLiveChannel::close_session` & Ketangguhan `scripts/build-rust.sh`
+- **Konteks**: Saat audit dan uji CI release ditemukan tiga kendala konkret: (1) objek UniFFI 0.33.0 di Kotlin mengimplementasikan `java.lang.AutoCloseable`, sehingga metode Rust bernama `close` bentrok dengan `AutoCloseable.close()`; (2) `cargo-ndk v4.1.2` melewati penyalinan `.so` ketika fungsi `is_fresh` menganggap file tujuan di `jniLibs/` masih baru (mis. setelah `llvm-strip` in-place atau perpindahan `debug` ↔ `release`); (3) pada Android NDK 27 (`27.3.13750724`), `toolchains/llvm/prebuilt/linux-x86_64/bin/llvm-strip` berupa *symlink* ke `llvm-objcopy` sehingga `find -type f` melewatkannya.
+- **Keputusan**:
+  1. Ganti nama metode FFI penutupan sesi WebSocket menjadi `FfiLiveChannel::close_session`, yang di-map kembali ke `suspend fun close()` pada adapter Kotlin `LiveChannel` di `NativeBridge.kt` (tanpa mengubah kontrak B.5).
+  2. Hapus `SO_PATH` lama (`rm -f "$SO_PATH"`) sebelum `cargo ndk` berjalan dan arahkan `uniffi-bindgen generate` ke salinan belum di-strip di `target/aarch64-linux-android/<profile>/libaistudio_core.so` bila ada.
+  3. Cari `llvm-strip` dengan `\( -type f -o -type l \)` disertai fallback `command -v llvm-strip`.
+

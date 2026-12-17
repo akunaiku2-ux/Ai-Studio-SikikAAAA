@@ -15,7 +15,7 @@
 - [x] **T-13**: Jembatan UniFFI (`ffi.rs`, `bin/uniffi_bindgen.rs`) mengekspos seluruh `CoreGateway`.
 - [x] **T-14**: Skrip `scripts/build-rust.sh <debug|release>` + modul Gradle `:rustbridge` (`RustCoreFactory`, `RustCoreGateway`, `NativeBridge`, `Mappers`, `consumer-rules.pro`, task `buildRust` → `preBuild`) + unit test JVM dengan fake binding.
 - [x] **T-15**: Workflow CI `.github/workflows/rust-core.yml` sesuai Treaty B.7 & C.6 + validasi YAML.
-- [ ] **T-16**: Dorong ke GitHub, buka PR, verifikasi seluruh check CI hijau (fmt, clippy, test, bebas OpenSSL, build `.so`, `:rustbridge` compile + unit test, scaffold compile), perbaiki bila ada gagal.
-- [ ] **T-17**: Merge PR ke `main`, pantau run CI `push` ke `main` (build `release` `.so`), catat ukuran `.so` di `SIZE.md`.
-- [ ] **T-18**: Audit diri Putaran 1 & Putaran 2 (Treaty B.8.4) sampai dua putaran berturut-turut tanpa temuan baru.
-- [ ] **T-19**: Tulis `FINAL_REPORT.md` lengkap berbasis bukti, pastikan CI `main` hijau, kirim ringkasan akhir.
+- [x] **T-16**: Dorong ke GitHub, buka PR (`#5`, `#6`), verifikasi seluruh check CI hijau (fmt, clippy, test, bebas OpenSSL, build `.so`, `:rustbridge` compile + unit test, scaffold compile), perbaiki semua kegagalan CI.
+- [x] **T-17**: Merge PR ke `main` (`23c0309`, `9054ee3`), pantau run CI `push` ke `main` (`#50067057473`, build `release` `.so` hijau), catat ukuran `.so` (4.288.288 byte / 4,09 MiB; 2.137.748 byte ZIP) di `SIZE.md`.
+- [x] **T-18**: Audit diri bertahap (Putaran 1–4, Treaty B.8.4) sampai dua putaran berturut-turut (Putaran 3 & 4 pada `9054ee3`) tanpa temuan baru.
+- [x] **T-19**: Tulis `FINAL_REPORT.md` lengkap berbasis bukti, pastikan CI `main` hijau, kirim ringkasan akhir.
