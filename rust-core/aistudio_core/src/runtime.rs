@@ -84,9 +84,7 @@ pub fn handle() -> CoreResult<Handle> {
     if let Some(rt) = RUNTIME.get() {
         return Ok(rt.handle().clone());
     }
-    let _guard = RUNTIME_INIT_LOCK
-        .lock()
-        .unwrap_or_else(|e| e.into_inner());
+    let _guard = RUNTIME_INIT_LOCK.lock().unwrap_or_else(|e| e.into_inner());
     if let Some(rt) = RUNTIME.get() {
         return Ok(rt.handle().clone());
     }

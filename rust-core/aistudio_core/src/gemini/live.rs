@@ -156,10 +156,13 @@ async fn dial_and_setup(
     let setup_str = serde_json::to_string(&setup_payload).map_err(|e| CoreError::Parse {
         detail: format!("failed to encode live setup: {e}"),
     })?;
-    tokio::time::timeout(cfg.connect_timeout, ws.send(Message::Text(setup_str.into())))
-        .await
-        .map_err(|_| CoreError::Timeout)?
-        .map_err(map_ws_error)?;
+    tokio::time::timeout(
+        cfg.connect_timeout,
+        ws.send(Message::Text(setup_str.into())),
+    )
+    .await
+    .map_err(|_| CoreError::Timeout)?
+    .map_err(map_ws_error)?;
 
     // Wait for `setupComplete` before resolving `liveConnect`.
     tokio::time::timeout(cfg.connect_timeout, async {

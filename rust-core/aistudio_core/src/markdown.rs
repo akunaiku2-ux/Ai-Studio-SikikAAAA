@@ -310,7 +310,11 @@ fn ends_with_unclosed_code_block(blocks: &[FfiMdBlock]) -> bool {
 }
 
 fn fenced_block_is_closed(src: &str, range: &Range<usize>) -> bool {
-    let slice = src.get(range.start..range.end).unwrap_or_default();
+    let line_start = src
+        .get(..range.start)
+        .and_then(|s| s.rfind('\n'))
+        .map_or(0, |i| i + 1);
+    let slice = src.get(line_start..range.end).unwrap_or_default();
     let trimmed_end = slice.trim_end_matches(['\r', '\n']);
     let mut lines = trimmed_end.lines();
     let Some(first_raw) = lines.next() else {

@@ -147,10 +147,9 @@ impl DriveClient {
                     else {
                         return Err(CoreError::from_http(status, &headers, ""));
                     };
-                    let base =
-                        url::Url::parse(&current_url).map_err(|e| CoreError::Network {
-                            detail: format!("invalid redirect base URL: {e}"),
-                        })?;
+                    let base = url::Url::parse(&current_url).map_err(|e| CoreError::Network {
+                        detail: format!("invalid redirect base URL: {e}"),
+                    })?;
                     let next = base.join(loc).map_err(|e| CoreError::Network {
                         detail: format!("invalid redirect Location URL: {e}"),
                     })?;

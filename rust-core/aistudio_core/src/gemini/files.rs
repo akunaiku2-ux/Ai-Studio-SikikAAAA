@@ -600,9 +600,7 @@ mod tests {
         let server = MockServer::start().await;
         Mock::given(method("POST"))
             .and(path("/upload/v1beta/files"))
-            .respond_with(
-                ResponseTemplate::new(200).set_delay(std::time::Duration::from_secs(10)),
-            )
+            .respond_with(ResponseTemplate::new(200).set_delay(std::time::Duration::from_secs(10)))
             .mount(&server)
             .await;
         let tmp = NamedTempFile::new().unwrap();
