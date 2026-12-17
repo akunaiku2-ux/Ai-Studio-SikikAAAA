@@ -193,3 +193,28 @@ CI oleh `assembleDebug` (KSP main). Dependensi `hilt-android-testing`
 dibuang lagi agar tak ada dependensi mati. Hipotesis yang belum teruji
 bila framework ingin dicoba lagi: prosesor perlu di `kspTest`
 secara eksplisit.
+
+## D20 — AGP 9.5 ditunda-terdefinisi (treaty); tes instrumentasi = blocker ABI terdefinisi (B-7)
+
+Dua butir backlog lama ditutup dengan keputusan eksplisit, bukan dibiarkan
+menggantung (B.8: putuskan ambiguitas sendiri dan catat):
+
+1. **AGP 9.5 + Gradle 9.6: DITUNDA secara terdefinisi.** Migrasi ini bukan
+   sekadar naik versi: mulai AGP 9.0 plugin `org.jetbrains.kotlin.android`
+   dihapus (Kotlin bawaan AGP), sehingga skrip build **semua** agen berubah,
+   wrapper Gradle naik ke ≥9.6.0, dan KSP/Compose-compiler harus
+   diselaraskan ulang. Itu pekerjaan treaty terkoordinasi (seperti D1),
+   tidak bisa dikerjakan platform sepihak tanpa melanggar wilayah file.
+   AGP 8.13.2 saat ini terdukung penuh dan seluruh CI hijau. Butir ini
+   dilacak sebagai Issue berlabel `treaty-amendment` dengan pemicu yang
+   jelas (jadwal bersama semua agen), bukan sebagai tunggakan platform.
+2. **Tes instrumentasi/emulator: BLOCKER terdefinisi (BLOCKERS B-7).**
+   Aplikasi wajib arm64-only (Treaty), sedangkan emulator CI standar
+   adalah x86_64 — APK `.so` arm64 tidak ter-install di sana
+   (`INSTALL_FAILED_NO_MATCHING_ABIS`). Alternatif yang dinilai:
+   (a) emulator arm64-v8a di runner x86_64 = emulasi qemu murni,
+   boot lazimnya >10 menit dan rapuh — tidak layak sebagai gerbang CI;
+   (b) target Rust x86_64 untuk emulator = wilayah RUST + perubahan
+   treaty (D11 `build-rust.sh`); (c) device farm arm64 = infrastruktur
+   pemilik proyek. Tes C.7 yang bisa dijalankan di JVM sudah dipenuhi:
+   unit Robolectric :platform/:app, graf :app nyata, retry 401 Drive.

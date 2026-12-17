@@ -62,3 +62,19 @@ setiap run (task `buildRust` RUST). Catatan lama di bawah ini hanya riwayat:
   izin masih berlaku; setelah kedaluwarsa penuh, aplikasi meminta pengguna
   menekan "hubungkan Drive" lagi. Solusi permanen adalah verifikasi
   aplikasi OAuth (di luar kendali kode) — dicatat di README_SETUP_GCP.md.
+
+## B-7. Tes instrumentasi/emulator terhalang ABI arm64-only (keputusan D20)
+
+- Status: blocker terdefinisi; bukan kegagalan platform. C.7 dipenuhi
+  jalur Robolectric/JVM (unit :platform + :contract + :rustbridge,
+  `AppModuleGraphTest` :app, `DriveSync401RetryTest`).
+- Akar masalah: aplikasi wajib **arm64-only** (Treaty, diverifikasi CI
+  tiap run), sedangkan emulator CI standar (x86_64) menolak APK berisi
+  hanya `lib/arm64-v8a/*.so` (`INSTALL_FAILED_NO_MATCHING_ABIS`).
+- Jalan keluar yang dinilai: (a) image emulator arm64-v8a di runner
+  x86_64 = emulasi qemu murni, boot >10 menit dan rapuh sebagai gerbang
+  CI; (b) `.so` x86_64 untuk emulator = target & skrip milik RUST +
+  perubahan treaty; (c) device farm arm64 fisik = infrastruktur pemilik
+  proyek. Salah satu dari ini dipilih pemilik treaty/RUST di luar
+  wilayah platform; platform siap menambah job `connectedDebugAndroidTest`
+  begitu jalurnya tersedia.
