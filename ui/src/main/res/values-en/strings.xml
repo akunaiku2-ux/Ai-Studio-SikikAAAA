@@ -1,0 +1,12 @@
+<resources>
+    <string name="appearance">Appearance</string>
+    <string name="no_active_account">No active account</string>
+    <string name="theme_system">Use system settings</string>
+    <string name="theme_light">Light</string>
+    <string name="theme_dark">Dark</string>
+    <string name="theme_dusk">Dusk</string>
+    <string name="theme_oled">Pure OLED</string>
+    <string name="dynamic_color">Dynamic color</string>
+    <string name="reduce_motion">Reduce motion</string>
+    <string name="preference_error">Could not save the setting. Try again.</string>
+</resources>

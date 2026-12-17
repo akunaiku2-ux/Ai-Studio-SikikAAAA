@@ -1,0 +1,90 @@
+package app.aistudio.mobile.ui
+
+import androidx.compose.foundation.layout.*
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.selection.toggleable
+import androidx.compose.foundation.verticalScroll
+import androidx.compose.material3.*
+import androidx.compose.runtime.*
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.unit.dp
+import app.aistudio.mobile.contract.ThemeMode
+import app.aistudio.mobile.contract.UiDependencies
+import app.aistudio.mobile.contract.UiPreferences
+import app.aistudio.mobile.designsystem.AiStudioTheme
+import app.aistudio.mobile.designsystem.SegmentedGroup
+import app.aistudio.mobile.designsystem.StudioPalette
+import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.launch
+
+@Composable
+public fun AiStudioAppRoot(deps: UiDependencies) {
+    val prefs by deps.preferences.ui.collectAsState(UiPreferences())
+    val account by deps.accounts.active.collectAsState(null)
+    val scope = rememberCoroutineScope()
+    var failed by remember(deps) { mutableStateOf(false) }
+    val update: ((UiPreferences) -> UiPreferences) -> Unit = { transform ->
+        scope.launch {
+            failed = false
+            try {
+                deps.preferences.update(transform)
+            } catch (cancelled: CancellationException) {
+                throw cancelled
+            } catch (_: Exception) {
+                failed = true
+            }
+        }
+    }
+    AiStudioTheme(prefs.themeMode.palette(), prefs.dynamicColor, prefs.accentId, prefs.reduceAnimations) {
+        Surface(Modifier.fillMaxSize()) {
+            Column(
+                Modifier.safeDrawingPadding().verticalScroll(rememberScrollState()).padding(24.dp),
+                verticalArrangement = Arrangement.spacedBy(12.dp),
+            ) {
+                Text("AI Studio Mobile", style = MaterialTheme.typography.headlineMedium)
+                Text(account?.displayName ?: stringResource(R.string.no_active_account))
+                Text(stringResource(R.string.appearance), style = MaterialTheme.typography.titleLarge)
+                SegmentedGroup(ThemeMode.entries, prefs.themeMode, { stringResource(it.label()) },
+                    { mode -> update { it.copy(themeMode = mode) } })
+                PreferenceSwitch(stringResource(R.string.dynamic_color), prefs.dynamicColor) { enabled ->
+                    update { it.copy(dynamicColor = enabled) }
+                }
+                PreferenceSwitch(stringResource(R.string.reduce_motion), prefs.reduceAnimations) { enabled ->
+                    update { it.copy(reduceAnimations = enabled) }
+                }
+                if (failed) Text(stringResource(R.string.preference_error), color = MaterialTheme.colorScheme.error)
+            }
+        }
+    }
+}
+
+@Composable
+private fun PreferenceSwitch(label: String, value: Boolean, onChange: (Boolean) -> Unit) {
+    Row(
+        Modifier.fillMaxWidth().heightIn(min = 48.dp).toggleable(value, role = Role.Switch, onValueChange = onChange),
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(12.dp),
+    ) {
+        Text(label, Modifier.weight(1f))
+        Switch(value, onCheckedChange = null)
+    }
+}
+
+private fun ThemeMode.palette(): StudioPalette = when (this) {
+    ThemeMode.LIGHT -> StudioPalette.LIGHT
+    ThemeMode.DARK -> StudioPalette.DARK
+    ThemeMode.DUSK -> StudioPalette.DUSK
+    ThemeMode.PURE_OLED -> StudioPalette.OLED
+    ThemeMode.SYSTEM -> StudioPalette.SYSTEM
+}
+
+private fun ThemeMode.label(): Int = when (this) {
+    ThemeMode.LIGHT -> R.string.theme_light
+    ThemeMode.DARK -> R.string.theme_dark
+    ThemeMode.DUSK -> R.string.theme_dusk
+    ThemeMode.PURE_OLED -> R.string.theme_oled
+    ThemeMode.SYSTEM -> R.string.theme_system
+}

@@ -1,0 +1,18 @@
+[versions]
+agp = "9.5.3"
+kotlin = "2.5.0"
+coroutines = "1.11.0"
+lifecycle = "2.11.1"
+camera = "1.5.0"
+activity = "1.13.0"
+
+[plugins]
+android-library = { id = "com.android.library", version.ref = "agp" }
+android-application = { id = "com.android.application", version.ref = "agp" }
+compose = { id = "org.jetbrains.kotlin.plugin.compose", version.ref = "kotlin" }
+
+[libraries]
+coroutines-core = { module = "org.jetbrains.kotlinx:kotlinx-coroutines-core", version.ref = "coroutines" }
+lifecycle-common = { module = "androidx.lifecycle:lifecycle-common", version.ref = "lifecycle" }
+camera-core = { module = "androidx.camera:camera-core", version.ref = "camera" }
+activity-compose = { module = "androidx.activity:activity-compose", version.ref = "activity" }

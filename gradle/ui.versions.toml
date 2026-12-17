@@ -1,0 +1,7 @@
+[versions]
+compose = "2026.12.00"
+
+[libraries]
+bom = { module = "androidx.compose:compose-bom", version.ref = "compose" }
+material = { module = "androidx.compose.material3:material3" }
+junit = { module = "junit:junit", version = "4.13.2" }

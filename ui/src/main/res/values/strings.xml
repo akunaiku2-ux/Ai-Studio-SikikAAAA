@@ -1,0 +1,12 @@
+<resources>
+    <string name="appearance">Tampilan</string>
+    <string name="no_active_account">Tidak ada akun aktif</string>
+    <string name="theme_system">Ikuti sistem</string>
+    <string name="theme_light">Terang</string>
+    <string name="theme_dark">Gelap</string>
+    <string name="theme_dusk">Senja</string>
+    <string name="theme_oled">OLED murni</string>
+    <string name="dynamic_color">Warna dinamis</string>
+    <string name="reduce_motion">Kurangi animasi</string>
+    <string name="preference_error">Pengaturan tidak dapat disimpan. Coba lagi.</string>
+</resources>
