@@ -138,7 +138,7 @@ terpisah yang diverifikasi CI penuh sebelum merge:
 - Migrasi AGP 9.5 tetap menunggu koordinasi antar-agen (D1) karena
   menyentuh build file semua modul.
 
-## D17 — Build-cache aktif; configuration-cache terbukti terblokir di wilayah RUST (Issue #20)
+## D17 — Build-cache aktif; configuration-cache terbukti terblokir di wilayah RUST (Issue #22)
 
 Konteks: C.4 mewajibkan "aktifkan configuration-cache dan build-cache yang
 aman". Keduanya dicoba nyata di PR #19, bukan disimpulkan dari dugaan:
@@ -156,7 +156,7 @@ aman". Keduanya dicoba nyata di PR #19, bukan disimpulkan dari dugaan:
   Workaround `configuration-cache.problems=warn` tidak memberi nilai:
   entry selalu dibuang untuk build yang menyentuh `:rustbridge`, sehingga
   cache tak pernah terpakai ulang.
-- Perbaikan yang benar milik RUST, diusulkan persis di Issue #20:
+- Perbaikan yang benar milik RUST, diusulkan persis di Issue #22:
   tangkap `val skipRustBuild = providers.gradleProperty("skipRustBuild").isPresent`
   saat konfigurasi, lalu `onlyIf { !skipRustBuild }`. Setelah RUST
   menerapkannya, platform mengaktifkan CC lagi lewat satu baris properties.

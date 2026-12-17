@@ -66,7 +66,7 @@ kosong bila semua butir Definition of Done (C.11) hijau.
       flag `--no-build-cache` dibuang dari workflow (PR lanjutan, D17).
 - [x] Configuration-cache: dicoba nyata (PR #19) dan **terbukti terblokir**
       oleh `onlyIf { project.hasProperty }` di `rustbridge/build.gradle.kts:76`
-      (wilayah RUST) — Issue #20 + DECISIONS D17. Build-cache sudah aktif.
+      (wilayah RUST) — Issue #22 + DECISIONS D17. Build-cache sudah aktif.
 - [ ] Tes instrumentasi/emulator (membutuhkan emulator; sandbox sesi ini
       tidak memilikinya — CI hanya menjalankan unit test JVM + Robolectric).
 
