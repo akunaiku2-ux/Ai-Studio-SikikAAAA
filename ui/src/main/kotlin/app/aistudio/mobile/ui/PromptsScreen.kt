@@ -26,7 +26,8 @@ import kotlinx.coroutines.launch
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
-internal fun PromptsScreen(deps: UiDependencies, openAppearance: () -> Unit) {
+internal fun PromptsScreen(deps: UiDependencies, appliedSession: String?, onAppliedSession: () -> Unit,
+    openAppearance: () -> Unit, openTemplates: () -> Unit) {
     val account by deps.accounts.active.collectAsState(null)
     val accountId = account?.id
     // Never reuse remembered session/composer state across accounts.
@@ -36,19 +37,23 @@ internal fun PromptsScreen(deps: UiDependencies, openAppearance: () -> Unit) {
                 Text(stringResource(R.string.no_active_account))
                 TextButton(onClick = openAppearance) { Text(stringResource(R.string.appearance)) }
             }
-        } else AccountPrompts(deps, accountId, openAppearance)
+        } else AccountPrompts(deps, accountId, appliedSession, onAppliedSession, openAppearance, openTemplates)
     }
 }
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
-private fun AccountPrompts(deps: UiDependencies, accountId: String, openAppearance: () -> Unit) {
+private fun AccountPrompts(deps: UiDependencies, accountId: String, appliedSession: String?, onAppliedSession: () -> Unit,
+    openAppearance: () -> Unit, openTemplates: () -> Unit) {
     val accounts by deps.accounts.accounts.collectAsState(emptyList())
     val activeAccount = accounts.firstOrNull { it.id == accountId }
     var switching by rememberSaveable { mutableStateOf(false) }
     val models by deps.models.models.collectAsState(emptyList())
     var selectedModel by rememberSaveable { mutableStateOf<String?>(null) }
     var sessionId by rememberSaveable { mutableStateOf<String?>(null) }
+    LaunchedEffect(appliedSession) {
+        if (appliedSession != null) { sessionId = appliedSession; onAppliedSession() }
+    }
     var search by rememberSaveable { mutableStateOf("") }
     var picker by rememberSaveable { mutableStateOf(false) }
     var settingsOpen by rememberSaveable { mutableStateOf(false) }
@@ -87,6 +92,9 @@ private fun AccountPrompts(deps: UiDependencies, accountId: String, openAppearan
                     NavigationDrawerItem(label = { Text(session.title) }, selected = session.id == sessionId,
                         onClick = { sessionId = session.id; scope.launch { drawer.close() } })
                 }
+            }
+            TextButton(onClick = { scope.launch { drawer.close(); openTemplates() } }) {
+                Text(stringResource(R.string.templates_title))
             }
             TextButton(onClick = { scope.launch { drawer.close(); openAppearance() } }) {
                 Text(stringResource(R.string.appearance))

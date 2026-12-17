@@ -42,11 +42,17 @@ public fun AiStudioAppRoot(deps: UiDependencies) {
         }
     }
     var appearance by rememberSaveable { mutableStateOf(false) }
+    var templates by rememberSaveable(account?.id) { mutableStateOf(false) }
+    var appliedSession by rememberSaveable(account?.id) { mutableStateOf<String?>(null) }
     val holder = rememberSaveableStateHolder()
-    BackHandler(enabled = appearance) { appearance = false }
+    BackHandler(enabled = appearance || templates) { appearance = false; templates = false }
     AiStudioTheme(prefs.themeMode.palette(), prefs.dynamicColor, prefs.accentId, prefs.reduceAnimations) {
-        if (!appearance) holder.SaveableStateProvider("prompts") {
-            PromptsScreen(deps) { appearance = true }
+        if (templates && account != null) PromptTemplatesScreen(deps, onBack = { templates = false }, openChat = {
+            appliedSession = it
+            templates = false
+        }) else if (!appearance) holder.SaveableStateProvider("prompts") {
+            PromptsScreen(deps, appliedSession, onAppliedSession = { appliedSession = null },
+                openAppearance = { appearance = true }, openTemplates = { templates = true })
         } else Surface(Modifier.fillMaxSize()) {
             Column(
                 Modifier.safeDrawingPadding().verticalScroll(rememberScrollState()).padding(24.dp),

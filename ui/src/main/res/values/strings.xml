@@ -77,4 +77,14 @@
     <string name="edit_rerun">Edit dan jalankan lagi</string>
     <string name="token_details">Detail token</string>
     <string name="token_breakdown">Prompt: %1$d\nKeluaran: %2$d\nPemikiran: %3$d\nTotal: %4$d</string>
+    <string name="templates_title">Templat prompt</string>
+    <string name="templates_search">Cari templat</string>
+    <string name="templates_new">Templat baru</string>
+    <string name="templates_failure">Operasi templat gagal. Coba lagi.</string>
+    <string name="templates_empty">Tidak ada templat yang sesuai.</string>
+    <string name="templates_apply">Terapkan</string>
+    <string name="templates_edit">Edit</string>
+    <string name="templates_confirm_delete">Hapus templat ini?</string>
+    <string name="templates_name">Nama templat</string>
+    <string name="templates_category">Kategori</string>
 </resources>

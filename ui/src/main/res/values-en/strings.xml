@@ -77,4 +77,14 @@
     <string name="edit_rerun">Edit and rerun</string>
     <string name="token_details">Token details</string>
     <string name="token_breakdown">Prompt: %1$d\nOutput: %2$d\nThinking: %3$d\nTotal: %4$d</string>
+    <string name="templates_title">Prompt templates</string>
+    <string name="templates_search">Search templates</string>
+    <string name="templates_new">New template</string>
+    <string name="templates_failure">Template operation failed. Try again.</string>
+    <string name="templates_empty">No matching templates.</string>
+    <string name="templates_apply">Apply</string>
+    <string name="templates_edit">Edit</string>
+    <string name="templates_confirm_delete">Delete this template?</string>
+    <string name="templates_name">Template name</string>
+    <string name="templates_category">Category</string>
 </resources>
