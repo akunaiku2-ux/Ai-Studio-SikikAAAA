@@ -122,22 +122,54 @@ impl DriveClient {
         let url = format!("{}/drive/v3/files/{encoded_id}", self.cfg.drive_base_url);
 
         let text = with_retry(&self.cfg, || async {
-            let resp = self
-                .http
-                .get(&url)
-                .bearer_auth(token)
-                .timeout(self.cfg.request_timeout)
-                .query(&[("alt", "media")])
-                .send()
-                .await
-                .map_err(CoreError::from_reqwest)?;
-            let status = resp.status();
-            let headers = resp.headers().clone();
-            let body = resp.text().await.map_err(CoreError::from_reqwest)?;
-            if !status.is_success() {
-                return Err(CoreError::from_http(status, &headers, &body));
+            let mut current_url = url.clone();
+            let mut attach_token = true;
+            let mut first_hop = true;
+            for _ in 0..4 {
+                let mut rb = self
+                    .http
+                    .get(&current_url)
+                    .timeout(self.cfg.request_timeout);
+                if attach_token {
+                    rb = rb.bearer_auth(token);
+                }
+                if first_hop {
+                    rb = rb.query(&[("alt", "media")]);
+                    first_hop = false;
+                }
+                let resp = rb.send().await.map_err(CoreError::from_reqwest)?;
+                let status = resp.status();
+                let headers = resp.headers().clone();
+                if status.is_redirection() {
+                    let Some(loc) = headers
+                        .get(reqwest::header::LOCATION)
+                        .and_then(|v| v.to_str().ok())
+                    else {
+                        return Err(CoreError::from_http(status, &headers, ""));
+                    };
+                    let base =
+                        url::Url::parse(&current_url).map_err(|e| CoreError::Network {
+                            detail: format!("invalid redirect base URL: {e}"),
+                        })?;
+                    let next = base.join(loc).map_err(|e| CoreError::Network {
+                        detail: format!("invalid redirect Location URL: {e}"),
+                    })?;
+                    attach_token = crate::gemini::media::is_same_origin_host(
+                        &self.cfg.drive_base_url,
+                        next.as_str(),
+                    );
+                    current_url = next.into();
+                    continue;
+                }
+                let body = resp.text().await.map_err(CoreError::from_reqwest)?;
+                if !status.is_success() {
+                    return Err(CoreError::from_http(status, &headers, &body));
+                }
+                return Ok(body);
             }
-            Ok(body)
+            Err(CoreError::Network {
+                detail: "too many redirects reading Drive file".to_owned(),
+            })
         })
         .await?;
 
@@ -193,10 +225,13 @@ impl DriveClient {
             detail: format!("failed to serialize Drive metadata: {e}"),
         })?;
 
-        let boundary = format!(
+        let mut boundary = format!(
             "aistudio_{}",
             &crate::crypto::sha256_hex(payload_json.as_bytes())[..24]
         );
+        while meta_str.contains(&boundary) || payload_json.contains(&boundary) {
+            boundary.push('x');
+        }
         let multipart_body = build_multipart_related(&boundary, &meta_str, &payload_json);
         let content_type = format!("multipart/related; boundary={boundary}");
 
@@ -578,5 +613,33 @@ mod tests {
         let patch_body = String::from_utf8_lossy(&patch_req.body);
         let first_part = patch_body.split("\r\n--aistudio_").next().unwrap_or("");
         assert!(!first_part.contains("mimeType"));
+    }
+
+    #[tokio::test]
+    async fn drive_read_prompt_strips_bearer_across_cross_origin_redirect() {
+        let api_server = MockServer::start().await;
+        let dl_server = MockServer::start().await;
+        let client = test_client(&api_server.uri());
+        let dl_url = format!("{}/blob/p2", dl_server.uri());
+
+        Mock::given(method("GET"))
+            .and(path("/drive/v3/files/p2"))
+            .and(query_param("alt", "media"))
+            .respond_with(ResponseTemplate::new(302).insert_header("location", dl_url.as_str()))
+            .mount(&api_server)
+            .await;
+        Mock::given(method("GET"))
+            .and(path("/blob/p2"))
+            .respond_with(
+                ResponseTemplate::new(200).set_body_json(json!({ "title": "Redirected" })),
+            )
+            .mount(&dl_server)
+            .await;
+
+        let prompt = client.read_prompt(&auth(), "p2").await.unwrap();
+        assert_eq!(prompt.title, "Redirected");
+        let dl_reqs = dl_server.received_requests().await.unwrap();
+        assert_eq!(dl_reqs.len(), 1);
+        assert!(!dl_reqs[0].headers.contains_key("authorization"));
     }
 }

@@ -96,8 +96,7 @@ impl FfiLiveChannel {
     }
 
     pub async fn close_session(&self) -> CoreResult<()> {
-        let inner = Arc::clone(&self.inner);
-        runtime::run_on_runtime(async move { inner.close().await }).await
+        self.inner.close().await
     }
 }
 
@@ -318,8 +317,10 @@ impl FfiCoreBridge {
 
     pub fn encrypt(&self, master_key: Vec<u8>, plain: Vec<u8>) -> CoreResult<Vec<u8>> {
         let mut key = master_key;
+        let mut plain = plain;
         let res = crypto::encrypt(&key, &plain);
         key.zeroize();
+        plain.zeroize();
         res
     }
 

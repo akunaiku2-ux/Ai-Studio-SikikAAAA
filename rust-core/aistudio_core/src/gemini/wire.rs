@@ -31,6 +31,26 @@ pub fn strip_model_prefix(model: &str) -> &str {
     trimmed.strip_prefix("models/").unwrap_or(trimmed)
 }
 
+pub fn require_model_id(model: &str) -> CoreResult<&str> {
+    let id = strip_model_prefix(model);
+    if id.is_empty()
+        || id.contains('/')
+        || id.contains('?')
+        || id.contains('#')
+        || id.contains("..")
+    {
+        return Err(CoreError::BadRequest {
+            detail: "invalid or empty model id".to_owned(),
+        });
+    }
+    Ok(id)
+}
+
+pub fn require_model_path(model: &str) -> CoreResult<String> {
+    let id = require_model_id(model)?;
+    Ok(format!("models/{id}"))
+}
+
 pub fn is_budget_generation_model(model: &str) -> bool {
     let id = strip_model_prefix(model).to_ascii_lowercase();
     id.starts_with("gemini-2.5") || id.starts_with("gemini-2.0")
@@ -654,5 +674,29 @@ mod tests {
         });
         let parsed2 = parse_generate_response(&with_interaction_id).unwrap();
         assert_eq!(parsed2.interaction_id.as_deref(), Some("int_xyz789"));
+    }
+
+    #[test]
+    fn require_model_path_rejects_empty_and_traversal() {
+        assert_eq!(
+            require_model_path("gemini-3.8-flash").unwrap(),
+            "models/gemini-3.8-flash"
+        );
+        assert_eq!(
+            require_model_path("models/gemini-4-argon").unwrap(),
+            "models/gemini-4-argon"
+        );
+        assert!(matches!(
+            require_model_path(""),
+            Err(CoreError::BadRequest { .. })
+        ));
+        assert!(matches!(
+            require_model_path("models/"),
+            Err(CoreError::BadRequest { .. })
+        ));
+        assert!(matches!(
+            require_model_path("../secret?x=1"),
+            Err(CoreError::BadRequest { .. })
+        ));
     }
 }

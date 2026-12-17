@@ -7,6 +7,7 @@ use std::io::SeekFrom;
 use std::sync::Arc;
 use std::time::Instant;
 
+use bytes::Bytes;
 use reqwest::header::{CONTENT_LENGTH, CONTENT_TYPE, LOCATION};
 use serde_json::{json, Value};
 use tokio::fs::File;
@@ -18,6 +19,38 @@ use crate::runtime::with_retry;
 use crate::types::{CancelToken, FfiAuthContext, FfiUploadEvent};
 
 pub async fn upload_file<F>(
+    client: &GeminiClient,
+    auth: &FfiAuthContext,
+    local_path: &str,
+    mime_type: &str,
+    display_name: &str,
+    cancel: &Arc<CancelToken>,
+    on_event: F,
+) -> CoreResult<()>
+where
+    F: FnMut(FfiUploadEvent),
+{
+    if cancel.is_cancelled() {
+        return Err(CoreError::Cancelled {
+            partial_text: String::new(),
+        });
+    }
+    tokio::select! {
+        biased;
+        () = cancel.cancelled() => Err(CoreError::Cancelled { partial_text: String::new() }),
+        res = upload_file_inner(
+            client,
+            auth,
+            local_path,
+            mime_type,
+            display_name,
+            cancel,
+            on_event,
+        ) => res,
+    }
+}
+
+async fn upload_file_inner<F>(
     client: &GeminiClient,
     auth: &FfiAuthContext,
     local_path: &str,
@@ -38,6 +71,11 @@ where
     let meta = file.metadata().await.map_err(|e| CoreError::Internal {
         detail: format!("cannot read file metadata: {e}"),
     })?;
+    if !meta.is_file() {
+        return Err(CoreError::BadRequest {
+            detail: "local path is not a regular file".to_owned(),
+        });
+    }
     let total_bytes = meta.len();
     let total_i64 = i64::try_from(total_bytes).map_err(|_| CoreError::BadRequest {
         detail: "file exceeds supported size".to_owned(),
@@ -94,7 +132,7 @@ where
     });
 
     // 2. Stream chunks from disk without loading the full file into memory.
-    let chunk_size = client.cfg.upload_chunk_bytes.max(1);
+    let chunk_size = (client.cfg.upload_chunk_bytes.max(1) as u64).min(total_bytes.max(1)) as usize;
     let mut offset: u64 = 0;
     let mut buf = vec![0u8; chunk_size];
 
@@ -111,7 +149,7 @@ where
         } else {
             "upload"
         };
-        let payload = buf[..read_len].to_vec();
+        let payload = Bytes::copy_from_slice(&buf[..read_len]);
 
         let mut attempt = 0usize;
         let (next_offset, resp_body) = loop {
@@ -152,7 +190,8 @@ where
                 Err(err) if attempt < client.cfg.max_retries && err.is_retryable() => {
                     attempt += 1;
                     sleep_or_cancel(client.cfg.retry_base_delay, cancel).await?;
-                    if let Ok(Some(server_offset)) = query_upload_offset(client, &upload_url).await
+                    if let Ok(Some((server_offset, final_body))) =
+                        query_upload_offset(client, &upload_url).await
                     {
                         if server_offset > total_bytes {
                             return Err(CoreError::Parse {
@@ -160,13 +199,13 @@ where
                                     .to_owned(),
                             });
                         }
-                        if server_offset != offset {
+                        if server_offset != offset || final_body.is_some() {
                             file.seek(SeekFrom::Start(server_offset))
                                 .await
                                 .map_err(|e| CoreError::Internal {
                                     detail: format!("failed to seek file during resume: {e}"),
                                 })?;
-                            break (server_offset, String::new());
+                            break (server_offset, final_body.unwrap_or_default());
                         }
                     }
                 }
@@ -282,7 +321,10 @@ async fn read_full_chunk(file: &mut File, buf: &mut [u8]) -> CoreResult<usize> {
     Ok(filled)
 }
 
-async fn query_upload_offset(client: &GeminiClient, upload_url: &str) -> CoreResult<Option<u64>> {
+async fn query_upload_offset(
+    client: &GeminiClient,
+    upload_url: &str,
+) -> CoreResult<Option<(u64, Option<String>)>> {
     let resp = client
         .http
         .post(upload_url)
@@ -295,12 +337,30 @@ async fn query_upload_offset(client: &GeminiClient, upload_url: &str) -> CoreRes
     if !resp.status().is_success() {
         return Ok(None);
     }
+    let is_final = resp
+        .headers()
+        .get("x-goog-upload-status")
+        .and_then(|v| v.to_str().ok())
+        .is_some_and(|s| s.trim().eq_ignore_ascii_case("final"));
     let offset = resp
         .headers()
         .get("x-goog-upload-size-received")
         .and_then(|v| v.to_str().ok())
         .and_then(|s| s.trim().parse::<u64>().ok());
-    Ok(offset)
+    let Some(offset) = offset else {
+        return Ok(None);
+    };
+    let final_body = if is_final {
+        let text = resp.text().await.unwrap_or_default();
+        if text.trim().is_empty() {
+            None
+        } else {
+            Some(text)
+        }
+    } else {
+        None
+    };
+    Ok(Some((offset, final_body)))
 }
 
 #[cfg(test)]
@@ -518,5 +578,52 @@ mod tests {
             rec_events.last(),
             Some(FfiUploadEvent::Done { name, .. }) if name == "files/rec"
         ));
+    }
+
+    #[tokio::test]
+    async fn upload_rejects_directory_and_cancels_during_start() {
+        let dir = tempfile::tempdir().unwrap();
+        let client = mock_gemini("http://127.0.0.1:1");
+        let err = upload_file(
+            &client,
+            &auth(),
+            dir.path().to_str().unwrap(),
+            "text/plain",
+            "dir",
+            &CancelToken::new(),
+            |_| {},
+        )
+        .await
+        .unwrap_err();
+        assert!(matches!(err, CoreError::BadRequest { .. }));
+
+        let server = MockServer::start().await;
+        Mock::given(method("POST"))
+            .and(path("/upload/v1beta/files"))
+            .respond_with(
+                ResponseTemplate::new(200).set_delay(std::time::Duration::from_secs(10)),
+            )
+            .mount(&server)
+            .await;
+        let tmp = NamedTempFile::new().unwrap();
+        let cancel = CancelToken::new();
+        let cancel_c = Arc::clone(&cancel);
+        tokio::spawn(async move {
+            tokio::time::sleep(std::time::Duration::from_millis(40)).await;
+            cancel_c.cancel();
+        });
+        let client2 = mock_gemini(&server.uri());
+        let err2 = upload_file(
+            &client2,
+            &auth(),
+            tmp.path().to_str().unwrap(),
+            "text/plain",
+            "slow.txt",
+            &cancel,
+            |_| {},
+        )
+        .await
+        .unwrap_err();
+        assert!(matches!(err2, CoreError::Cancelled { .. }));
     }
 }

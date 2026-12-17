@@ -153,8 +153,15 @@ impl SseParser {
                 self.has_data = true;
             }
             b"id" if !value.contains(&0) => {
+                let parsed = String::from_utf8(value.to_vec()).map_err(|e| {
+                    self.reset_event();
+                    CoreError::Parse {
+                        detail: format!("invalid UTF-8 in SSE id: {e}"),
+                    }
+                })?;
+                self.last_event_id = Some(parsed.clone());
                 self.id_buf.clear();
-                self.id_buf.extend_from_slice(value);
+                self.id_buf.extend_from_slice(parsed.as_bytes());
                 self.has_id = true;
             }
             b"retry" if !value.is_empty() && value.iter().all(|b| b.is_ascii_digit()) => {
@@ -314,5 +321,13 @@ mod tests {
         let mut parser = SseParser::new();
         let err = parser.push(b"data: \xFF\xFE\n\n").unwrap_err();
         assert!(matches!(err, CoreError::Parse { .. }));
+    }
+
+    #[test]
+    fn updates_last_event_id_on_id_only_frame() {
+        let mut parser = SseParser::new();
+        let evs = parser.push(b"id: hb-42\n\n").unwrap();
+        assert!(evs.is_empty());
+        assert_eq!(parser.last_event_id(), Some("hb-42"));
     }
 }

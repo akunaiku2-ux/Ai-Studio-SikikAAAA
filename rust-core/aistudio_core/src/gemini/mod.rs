@@ -54,7 +54,7 @@ impl GeminiClient {
             return interactions::generate(self, auth, req).await;
         }
         let api_key = Self::require_api_key(auth)?;
-        let model_path = wire::normalize_model_path(&req.model);
+        let model_path = wire::require_model_path(&req.model)?;
         let url = format!(
             "{}/v1beta/{model_path}:generateContent",
             self.cfg.gemini_base_url
@@ -79,7 +79,7 @@ impl GeminiClient {
             return interactions::stream_generate(self, auth, req, cancel, on_event).await;
         }
         let api_key = Self::require_api_key(auth)?;
-        let model_path = wire::normalize_model_path(&req.model);
+        let model_path = wire::require_model_path(&req.model)?;
         let url = format!(
             "{}/v1beta/{model_path}:streamGenerateContent",
             self.cfg.gemini_base_url
@@ -160,7 +160,7 @@ impl GeminiClient {
         req: &FfiGenerateRequest,
     ) -> CoreResult<FfiTokenCount> {
         let api_key = Self::require_api_key(auth)?;
-        let model_path = wire::normalize_model_path(&req.model);
+        let model_path = wire::require_model_path(&req.model)?;
         let url = format!(
             "{}/v1beta/{model_path}:countTokens",
             self.cfg.gemini_base_url

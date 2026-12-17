@@ -46,7 +46,12 @@ jobs:
         with:
           workspaces: "rust-core -> target"
 
-      - name: Check formatting, Clippy, tests, and TLS tree
+      - name: Install cargo-audit
+        uses: taiki-e/install-action@v2
+        with:
+          tool: cargo-audit
+
+      - name: Check formatting, Clippy, tests, TLS tree, and audit
         run: |
           set -uo pipefail
           emit_gz() {
@@ -80,6 +85,7 @@ jobs:
           echo "=== cargo clippy (--lib, no dev-dep unification) ==="
           if ! (
             cargo clippy --manifest-path rust-core/Cargo.toml --lib --message-format=short -- -D warnings &&
+            cargo clippy --manifest-path rust-core/Cargo.toml --features bindgen-cli --bin uniffi-bindgen --message-format=short -- -D warnings &&
             cargo clippy --manifest-path rust-core/Cargo.toml --all-targets --message-format=short -- -D warnings
           ) >/tmp/clippy.log 2>&1; then
             FAILED=1
@@ -102,17 +108,38 @@ jobs:
             echo "::notice title=RustTestSummary::${SUMMARY}"
           fi
 
-          echo "=== TLS dependency audit ==="
+          echo "=== TLS dependency audit (host + aarch64-linux-android) ==="
           for forbidden in openssl openssl-sys native-tls aws-lc-sys; do
             if cargo tree --manifest-path rust-core/Cargo.toml -p aistudio_core -i "$forbidden" >/tmp/tree.log 2>&1; then
               FAILED=1
-              echo "ERROR: forbidden crate '$forbidden' found!"
+              echo "ERROR: forbidden crate '$forbidden' found on host target!"
               cat /tmp/tree.log
               emit_gz error "TLS_${forbidden}" /tmp/tree.log
             else
-              echo "OK: '$forbidden' is NOT in dependency tree."
+              echo "OK: '$forbidden' is NOT in host dependency tree."
+            fi
+            if cargo tree --manifest-path rust-core/Cargo.toml -p aistudio_core --target aarch64-linux-android -i "$forbidden" >/tmp/tree_android.log 2>&1; then
+              FAILED=1
+              echo "ERROR: forbidden crate '$forbidden' found on aarch64-linux-android target!"
+              cat /tmp/tree_android.log
+              emit_gz error "TLS_ANDROID_${forbidden}" /tmp/tree_android.log
+            else
+              echo "OK: '$forbidden' is NOT in aarch64-linux-android dependency tree."
             fi
           done
+
+          echo "=== cargo audit (RustSec) ==="
+          test -f rust-core/Cargo.lock || cargo generate-lockfile --manifest-path rust-core/Cargo.toml
+          if cargo audit --file rust-core/Cargo.lock --color never >/tmp/audit.log 2>&1; then
+            echo "OK: cargo audit clean (0 vulnerabilities)"
+            tail -c 4000 /tmp/audit.log > /tmp/audit_tail.log
+            emit_gz notice CARGO_AUDIT /tmp/audit_tail.log
+          else
+            FAILED=1
+            cat /tmp/audit.log
+            tail -c 16000 /tmp/audit.log > /tmp/audit_tail.log
+            emit_gz error CARGO_AUDIT /tmp/audit_tail.log
+          fi
 
           exit "$FAILED"
 

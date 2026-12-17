@@ -11,8 +11,8 @@ use serde_json::{json, Map, Value};
 
 use crate::drive::codec::thinking_level_to_lower;
 use crate::drive::encode_path_segment;
-use crate::error::{CoreError, CoreResult};
-use crate::gemini::wire::strip_model_prefix;
+use crate::error::{sanitize_error_text, CoreError, CoreResult};
+use crate::gemini::wire::require_model_id;
 use crate::gemini::{sleep_or_cancel, GeminiClient};
 use crate::sse::SseParser;
 use crate::types::{
@@ -113,6 +113,7 @@ where
     let mut parser = SseParser::new();
     let mut partial_text = String::new();
     let mut interaction_id: Option<String> = None;
+    let mut last_json_event_id: Option<String> = None;
     let mut finished = false;
     let mut resumed_once = false;
     let mut pending_calls: BTreeMap<i64, (String, String)> = BTreeMap::new();
@@ -138,10 +139,11 @@ where
             Err(_) => return Err(CoreError::Timeout),
             Ok(Err(err)) => {
                 if !resumed_once {
-                    if let (Some(ref id), Some(last_id)) = (
-                        &interaction_id,
-                        parser.last_event_id().map(ToOwned::to_owned),
-                    ) {
+                    let resume_event_id = parser
+                        .last_event_id()
+                        .or(last_json_event_id.as_deref())
+                        .map(ToOwned::to_owned);
+                    if let (Some(ref id), Some(last_id)) = (&interaction_id, resume_event_id) {
                         resumed_once = true;
                         let resume_url = format!(
                             "{}/v1beta/interactions/{}",
@@ -189,6 +191,13 @@ where
             let val: Value = serde_json::from_str(data).map_err(|e| CoreError::Parse {
                 detail: format!("invalid JSON in Interactions SSE chunk: {e}"),
             })?;
+            if let Some(eid) = val
+                .get("event_id")
+                .and_then(Value::as_str)
+                .filter(|s| !s.is_empty())
+            {
+                last_json_event_id = Some(eid.to_owned());
+            }
             let ev_type = val
                 .get("event_type")
                 .and_then(Value::as_str)
@@ -305,12 +314,32 @@ where
                         on_event(FfiStreamEvent::Call { name, args_json });
                     }
                 }
-                "interaction.status_update" => {
-                    if val.get("status").and_then(Value::as_str) == Some("failed") {
+                "interaction.status_update" => match val.get("status").and_then(Value::as_str) {
+                    Some("failed") => {
+                        let msg = val
+                            .get("error")
+                            .and_then(|e| e.get("message"))
+                            .and_then(Value::as_str)
+                            .unwrap_or("interaction failed during streaming");
                         return Err(CoreError::Internal {
-                            detail: "interaction failed during streaming".to_owned(),
+                            detail: sanitize_error_text(msg),
                         });
                     }
+                    Some("cancelled") => {
+                        return Err(CoreError::Cancelled { partial_text });
+                    }
+                    _ => {}
+                },
+                "error" | "interaction.failed" => {
+                    let msg = val
+                        .get("error")
+                        .and_then(|e| e.get("message"))
+                        .and_then(Value::as_str)
+                        .or_else(|| val.get("message").and_then(Value::as_str))
+                        .unwrap_or("interaction error during streaming");
+                    return Err(CoreError::Internal {
+                        detail: sanitize_error_text(msg),
+                    });
                 }
                 "interaction.completed" | "interaction.complete" => {
                     let interaction = val.get("interaction").unwrap_or(&val);
@@ -343,6 +372,9 @@ where
     }
     let _ = parser.finish()?;
     for (_, (name, args)) in pending_calls {
+        if cancel.is_cancelled() {
+            return Err(CoreError::Cancelled { partial_text });
+        }
         let args_json = if args.trim().is_empty() {
             "{}".to_owned()
         } else {
@@ -362,7 +394,7 @@ fn build_interaction_body(req: &FfiGenerateRequest, stream: bool) -> CoreResult<
     let mut root = Map::new();
     root.insert(
         "model".to_owned(),
-        Value::String(strip_model_prefix(&req.model).to_owned()),
+        Value::String(require_model_id(&req.model)?.to_owned()),
     );
     if stream {
         root.insert("stream".to_owned(), Value::Bool(true));
@@ -399,14 +431,16 @@ fn build_interaction_body(req: &FfiGenerateRequest, stream: bool) -> CoreResult<
 
     let mut gen_cfg = Map::new();
     if let Some(t) = req.settings.temperature {
-        if let Some(num) = serde_json::Number::from_f64(t) {
-            gen_cfg.insert("temperature".to_owned(), Value::Number(num));
-        }
+        let num = serde_json::Number::from_f64(t).ok_or_else(|| CoreError::BadRequest {
+            detail: "temperature must be a finite number".to_owned(),
+        })?;
+        gen_cfg.insert("temperature".to_owned(), Value::Number(num));
     }
     if let Some(p) = req.settings.top_p {
-        if let Some(num) = serde_json::Number::from_f64(p) {
-            gen_cfg.insert("top_p".to_owned(), Value::Number(num));
-        }
+        let num = serde_json::Number::from_f64(p).ok_or_else(|| CoreError::BadRequest {
+            detail: "topP must be a finite number".to_owned(),
+        })?;
+        gen_cfg.insert("top_p".to_owned(), Value::Number(num));
     }
     if let Some(max) = req.settings.max_output_tokens {
         gen_cfg.insert("max_output_tokens".to_owned(), Value::from(max));
@@ -765,7 +799,11 @@ fn extract_interaction_usage(val: &Value) -> Option<FfiUsageInfo> {
 
 fn extract_interaction_citations(val: &Value, seen: &mut HashSet<String>) -> Vec<FfiCitation> {
     let mut out = Vec::new();
-    let Some(steps) = val.get("steps").and_then(Value::as_array) else {
+    let Some(steps) = val
+        .get("steps")
+        .or_else(|| val.get("outputs"))
+        .and_then(Value::as_array)
+    else {
         return out;
     };
     for step in steps {
@@ -940,5 +978,64 @@ mod tests {
         assert_eq!(built.len(), 1);
         assert_eq!(built[0]["type"], "function");
         assert_eq!(built[0]["name"], "get_weather");
+    }
+
+    #[tokio::test]
+    async fn interactions_stream_surfaces_error_and_cancelled_events() {
+        let server = MockServer::start().await;
+        let client = mock_gemini(&server.uri());
+        let sse = concat!(
+            "event: step.delta\ndata: {\"event_type\":\"step.delta\",\"index\":0,\"delta\":{\"type\":\"text\",\"text\":\"part\"}}\n\n",
+            "event: interaction.status_update\ndata: {\"event_type\":\"interaction.status_update\",\"status\":\"cancelled\"}\n\n"
+        );
+        Mock::given(method("POST"))
+            .and(path("/v1beta/interactions"))
+            .respond_with(
+                ResponseTemplate::new(200)
+                    .insert_header("content-type", "text/event-stream")
+                    .set_body_string(sse),
+            )
+            .up_to_n_times(1)
+            .mount(&server)
+            .await;
+
+        let req = FfiGenerateRequest {
+            model: "gemini-3.8-flash".to_owned(),
+            use_interactions_api: true,
+            ..Default::default()
+        };
+        let err = client
+            .stream_generate(&auth(), &req, &CancelToken::new(), |_| {})
+            .await
+            .unwrap_err();
+        assert_eq!(
+            err,
+            CoreError::Cancelled {
+                partial_text: "part".to_owned()
+            }
+        );
+
+        let err_sse = "event: error\ndata: {\"event_type\":\"error\",\"error\":{\"message\":\"quota hit\"}}\n\n";
+        Mock::given(method("POST"))
+            .and(path("/v1beta/interactions"))
+            .respond_with(
+                ResponseTemplate::new(200)
+                    .insert_header("content-type", "text/event-stream")
+                    .set_body_string(err_sse),
+            )
+            .mount(&server)
+            .await;
+        let err2 = client
+            .stream_generate(&auth(), &req, &CancelToken::new(), |_| {})
+            .await
+            .unwrap_err();
+        assert!(matches!(err2, CoreError::Internal { detail } if detail == "quota hit"));
+
+        let mut bad_req = req;
+        bad_req.settings.temperature = Some(f64::NAN);
+        assert!(matches!(
+            build_interaction_body(&bad_req, false),
+            Err(CoreError::BadRequest { .. })
+        ));
     }
 }

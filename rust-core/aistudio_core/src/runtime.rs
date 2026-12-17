@@ -5,10 +5,11 @@
 
 use std::future::Future;
 use std::sync::atomic::{AtomicU64, Ordering};
-use std::sync::{Arc, OnceLock};
+use std::sync::{Arc, Mutex, OnceLock};
 use std::time::{Duration, SystemTime, UNIX_EPOCH};
 
 use tokio::runtime::{Builder, Handle, Runtime};
+use tokio::task::JoinHandle;
 
 use crate::error::{CoreError, CoreResult};
 
@@ -18,6 +19,7 @@ pub const DEFAULT_DRIVE_BASE_URL: &str = "https://www.googleapis.com";
 pub const DEFAULT_UPLOAD_CHUNK_BYTES: usize = 8 * 1024 * 1024;
 
 static RUNTIME: OnceLock<Runtime> = OnceLock::new();
+static RUNTIME_INIT_LOCK: Mutex<()> = Mutex::new(());
 static JITTER_COUNTER: AtomicU64 = AtomicU64::new(1);
 
 #[derive(Debug, Clone)]
@@ -69,8 +71,22 @@ pub fn install_crypto_provider() {
     let _ = ring_provider().install_default();
 }
 
+struct AbortOnDrop<T>(JoinHandle<T>);
+
+impl<T> Drop for AbortOnDrop<T> {
+    fn drop(&mut self) {
+        self.0.abort();
+    }
+}
+
 /// Returns a handle to the single process-wide, thread-bounded Tokio runtime.
 pub fn handle() -> CoreResult<Handle> {
+    if let Some(rt) = RUNTIME.get() {
+        return Ok(rt.handle().clone());
+    }
+    let _guard = RUNTIME_INIT_LOCK
+        .lock()
+        .unwrap_or_else(|e| e.into_inner());
     if let Some(rt) = RUNTIME.get() {
         return Ok(rt.handle().clone());
     }
@@ -94,13 +110,16 @@ pub fn handle() -> CoreResult<Handle> {
 }
 
 /// Spawns `fut` onto the shared bounded Tokio runtime and awaits its result.
+/// Dropping the returned future aborts the spawned task so caller cancellation stops in-flight
+/// network calls and prevents orphaned background polls or WebSocket handshakes.
 pub async fn run_on_runtime<F, T>(fut: F) -> CoreResult<T>
 where
     F: Future<Output = CoreResult<T>> + Send + 'static,
     T: Send + 'static,
 {
     let h = handle()?;
-    h.spawn(fut).await.map_err(|e| {
+    let mut guard = AbortOnDrop(h.spawn(fut));
+    (&mut guard.0).await.map_err(|e| {
         if e.is_cancelled() {
             CoreError::Cancelled {
                 partial_text: String::new(),
@@ -129,8 +148,27 @@ pub fn build_tls_config() -> CoreResult<rustls::ClientConfig> {
 
 pub fn build_http_client(cfg: &RuntimeConfig) -> CoreResult<reqwest::Client> {
     let tls = build_tls_config()?;
+    // Follow up to 10 same-origin redirects automatically, but stop on cross-origin redirects so
+    // custom auth headers such as `x-goog-api-key` are never forwarded to third-party hosts.
+    let redirect_policy = reqwest::redirect::Policy::custom(|attempt| {
+        if attempt.previous().len() > 10 {
+            return attempt.error("too many redirects");
+        }
+        if let Some(prev) = attempt.previous().last() {
+            let next = attempt.url();
+            let same_origin = prev.scheme() == next.scheme()
+                && prev.host_str().is_some()
+                && prev.host_str() == next.host_str()
+                && prev.port_or_known_default() == next.port_or_known_default();
+            if !same_origin {
+                return attempt.stop();
+            }
+        }
+        attempt.follow()
+    });
     reqwest::Client::builder()
         .tls_backend_preconfigured(tls)
+        .redirect(redirect_policy)
         .connect_timeout(cfg.connect_timeout)
         .pool_max_idle_per_host(4)
         .pool_idle_timeout(Duration::from_secs(60))
@@ -235,5 +273,34 @@ mod tests {
         let h1 = handle().unwrap();
         let h2 = handle().unwrap();
         assert_eq!(h1.id(), h2.id());
+    }
+
+    #[tokio::test]
+    async fn run_on_runtime_aborts_task_when_dropped() {
+        let started = Arc::new(tokio::sync::Notify::new());
+        let dropped = Arc::new(tokio::sync::Notify::new());
+        let started_c = Arc::clone(&started);
+        let dropped_c = Arc::clone(&dropped);
+
+        struct DropFlag(Arc<tokio::sync::Notify>);
+        impl Drop for DropFlag {
+            fn drop(&mut self) {
+                self.0.notify_one();
+            }
+        }
+
+        let fut = run_on_runtime(async move {
+            let _flag = DropFlag(dropped_c);
+            started_c.notify_one();
+            tokio::time::sleep(Duration::from_secs(60)).await;
+            Ok(())
+        });
+        let caller = tokio::spawn(fut);
+        started.notified().await;
+        caller.abort();
+        let _ = caller.await;
+        tokio::time::timeout(Duration::from_secs(2), dropped.notified())
+            .await
+            .expect("spawned runtime task must be aborted when caller future is dropped");
     }
 }
