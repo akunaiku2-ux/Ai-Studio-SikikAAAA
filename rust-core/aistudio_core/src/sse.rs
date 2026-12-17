@@ -24,8 +24,7 @@ pub struct SseParser {
     has_event: bool,
     data_buf: Vec<u8>,
     has_data: bool,
-    id_buf: Vec<u8>,
-    has_id: bool,
+    pending_id: Option<String>,
     retry: Option<u64>,
     last_event_id: Option<String>,
 }
@@ -106,16 +105,22 @@ impl SseParser {
         match b {
             b'\r' => {
                 self.pending_cr = true;
-                let line = std::mem::take(&mut self.buf);
-                self.process_line(&line, events)?;
+                self.flush_line(events)?;
             }
             b'\n' => {
-                let line = std::mem::take(&mut self.buf);
-                self.process_line(&line, events)?;
+                self.flush_line(events)?;
             }
             _ => self.buf.push(b),
         }
         Ok(())
+    }
+
+    fn flush_line(&mut self, events: &mut Vec<SseEvent>) -> CoreResult<()> {
+        let mut line = std::mem::take(&mut self.buf);
+        let res = self.process_line(&line, events);
+        line.clear();
+        self.buf = line;
+        res
     }
 
     fn process_line(&mut self, line: &[u8], events: &mut Vec<SseEvent>) -> CoreResult<()> {
@@ -160,9 +165,7 @@ impl SseParser {
                     }
                 })?;
                 self.last_event_id = Some(parsed.clone());
-                self.id_buf.clear();
-                self.id_buf.extend_from_slice(parsed.as_bytes());
-                self.has_id = true;
+                self.pending_id = Some(parsed);
             }
             b"retry" if !value.is_empty() && value.iter().all(|b| b.is_ascii_digit()) => {
                 if let Ok(s) = std::str::from_utf8(value) {
@@ -200,18 +203,7 @@ impl SseParser {
             self.event_buf.clear();
             None
         };
-        let id = if self.has_id {
-            let parsed = String::from_utf8(std::mem::take(&mut self.id_buf)).map_err(|e| {
-                self.reset_event();
-                CoreError::Parse {
-                    detail: format!("invalid UTF-8 in SSE id: {e}"),
-                }
-            })?;
-            self.last_event_id = Some(parsed.clone());
-            Some(parsed)
-        } else {
-            None
-        };
+        let id = self.pending_id.take();
         let retry = self.retry;
         self.reset_event();
         Ok(Some(SseEvent {
@@ -227,8 +219,7 @@ impl SseParser {
         self.has_event = false;
         self.data_buf.clear();
         self.has_data = false;
-        self.id_buf.clear();
-        self.has_id = false;
+        self.pending_id = None;
         self.retry = None;
     }
 }

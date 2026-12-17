@@ -11,8 +11,8 @@ use serde_json::{json, Map, Value};
 
 use crate::drive::codec::thinking_level_to_lower;
 use crate::drive::encode_path_segment;
-use crate::error::{sanitize_error_text, CoreError, CoreResult};
-use crate::gemini::wire::require_model_id;
+use crate::error::{CoreError, CoreResult};
+use crate::gemini::wire::{format_fenced_code, require_model_id};
 use crate::gemini::{sleep_or_cancel, GeminiClient};
 use crate::sse::SseParser;
 use crate::types::{
@@ -72,14 +72,11 @@ pub async fn poll_interaction(
         match val.get("status").and_then(Value::as_str).unwrap_or("") {
             "completed" | "requires_action" => return Ok(val),
             "failed" => {
-                let msg = val
-                    .get("error")
-                    .and_then(|e| e.get("message"))
-                    .and_then(Value::as_str)
-                    .unwrap_or("interaction failed");
-                return Err(CoreError::Internal {
-                    detail: msg.to_owned(),
-                });
+                let err_val = val.get("error").unwrap_or(&Value::Null);
+                return Err(CoreError::from_api_error_value(
+                    err_val,
+                    "interaction failed",
+                ));
             }
             "cancelled" => {
                 return Err(CoreError::Cancelled {
@@ -169,10 +166,21 @@ where
                             r = tokio::time::timeout(client.cfg.request_timeout, resume_fut) => r,
                         };
                         if let Ok(Ok(r)) = resumed {
-                            if r.status().is_success() {
+                            let st = r.status();
+                            if st.is_success() {
                                 resp = r;
                                 parser = SseParser::new();
                                 continue;
+                            }
+                            if matches!(st.as_u16(), 401 | 403) {
+                                let headers = r.headers().clone();
+                                let text =
+                                    tokio::time::timeout(client.cfg.request_timeout, r.text())
+                                        .await
+                                        .ok()
+                                        .and_then(Result::ok)
+                                        .unwrap_or_default();
+                                return Err(CoreError::from_http(st, &headers, &text));
                             }
                         }
                     }
@@ -234,22 +242,35 @@ where
                                 .map(value_to_args_string)
                                 .unwrap_or_default();
                             pending_calls.insert(idx, (name, initial_args));
+                        } else if stype == "thought" {
+                            if let Some(summary) = extract_thought_summary(step_obj) {
+                                on_event(FfiStreamEvent::ThoughtDelta { text: summary });
+                            }
+                        } else if matches!(
+                            stype,
+                            "code_execution_call" | "code_execution_result"
+                        ) {
+                            if let Some(formatted) = format_interaction_code_step(stype, step_obj) {
+                                partial_text.push_str(&formatted);
+                                on_event(FfiStreamEvent::TextDelta { text: formatted });
+                            }
+                        } else if matches!(
+                            stype,
+                            "google_search_result" | "google_maps_result" | "url_context_result"
+                        ) {
+                            let mut cits = Vec::new();
+                            collect_citations_from_step(step_obj, &mut seen_citations, &mut cits);
+                            if !cits.is_empty() {
+                                on_event(FfiStreamEvent::Grounding { citations: cits });
+                            }
                         } else if let Some(items) =
                             step_obj.get("content").and_then(Value::as_array)
                         {
                             for item in items {
                                 if let Some(t) = item.get("text").and_then(Value::as_str) {
                                     if !t.is_empty() {
-                                        if stype == "thought" {
-                                            on_event(FfiStreamEvent::ThoughtDelta {
-                                                text: t.to_owned(),
-                                            });
-                                        } else {
-                                            partial_text.push_str(t);
-                                            on_event(FfiStreamEvent::TextDelta {
-                                                text: t.to_owned(),
-                                            });
-                                        }
+                                        partial_text.push_str(t);
+                                        on_event(FfiStreamEvent::TextDelta { text: t.to_owned() });
                                     }
                                 }
                             }
@@ -271,12 +292,21 @@ where
                             }
                             "thought_summary" | "thought" => {
                                 let t = delta
-                                    .get("text")
+                                    .get("content")
+                                    .and_then(|c| c.get("text"))
+                                    .or_else(|| delta.get("text"))
                                     .or_else(|| delta.get("summary"))
                                     .and_then(Value::as_str)
                                     .unwrap_or_default();
                                 if !t.is_empty() {
                                     on_event(FfiStreamEvent::ThoughtDelta { text: t.to_owned() });
+                                }
+                            }
+                            "code_execution_call" | "code_execution_result" => {
+                                if let Some(formatted) = format_interaction_code_step(dtype, delta)
+                                {
+                                    partial_text.push_str(&formatted);
+                                    on_event(FfiStreamEvent::TextDelta { text: formatted });
                                 }
                             }
                             "arguments_delta" => {
@@ -316,14 +346,11 @@ where
                 }
                 "interaction.status_update" => match val.get("status").and_then(Value::as_str) {
                     Some("failed") => {
-                        let msg = val
-                            .get("error")
-                            .and_then(|e| e.get("message"))
-                            .and_then(Value::as_str)
-                            .unwrap_or("interaction failed during streaming");
-                        return Err(CoreError::Internal {
-                            detail: sanitize_error_text(msg),
-                        });
+                        let err_val = val.get("error").unwrap_or(&Value::Null);
+                        return Err(CoreError::from_api_error_value(
+                            err_val,
+                            "interaction failed during streaming",
+                        ));
                     }
                     Some("cancelled") => {
                         return Err(CoreError::Cancelled { partial_text });
@@ -331,15 +358,11 @@ where
                     _ => {}
                 },
                 "error" | "interaction.failed" => {
-                    let msg = val
-                        .get("error")
-                        .and_then(|e| e.get("message"))
-                        .and_then(Value::as_str)
-                        .or_else(|| val.get("message").and_then(Value::as_str))
-                        .unwrap_or("interaction error during streaming");
-                    return Err(CoreError::Internal {
-                        detail: sanitize_error_text(msg),
-                    });
+                    let err_val = val.get("error").unwrap_or(&val);
+                    return Err(CoreError::from_api_error_value(
+                        err_val,
+                        "interaction error during streaming",
+                    ));
                 }
                 "interaction.completed" | "interaction.complete" => {
                     let interaction = val.get("interaction").unwrap_or(&val);
@@ -458,9 +481,8 @@ fn build_interaction_body(req: &FfiGenerateRequest, stream: bool) -> CoreResult<
                 Value::String(thinking_level_to_lower(lvl).to_owned()),
             );
         }
-        if tc.include_thoughts {
-            gen_cfg.insert("thinking_summaries".to_owned(), json!("auto"));
-        }
+        let summaries = if tc.include_thoughts { "auto" } else { "none" };
+        gen_cfg.insert("thinking_summaries".to_owned(), json!(summaries));
     }
     if !gen_cfg.is_empty() {
         root.insert("generation_config".to_owned(), Value::Object(gen_cfg));
@@ -505,14 +527,20 @@ fn content_to_interaction_steps(content: &FfiContent) -> Vec<Value> {
                     let mut st = Map::new();
                     st.insert("type".to_owned(), json!("thought"));
                     if !text.is_empty() {
-                        st.insert("summary".to_owned(), json!(text));
+                        st.insert("summary".to_owned(), json!([{ "type": "text", "text": text }]));
                     }
                     if let Some(sig) = thought_signature {
                         st.insert("signature".to_owned(), json!(sig));
                     }
                     steps.push(Value::Object(st));
                 } else {
-                    items.push(json!({ "type": "text", "text": text }));
+                    let mut item = Map::new();
+                    item.insert("type".to_owned(), json!("text"));
+                    item.insert("text".to_owned(), json!(text));
+                    if let Some(sig) = thought_signature {
+                        item.insert("signature".to_owned(), json!(sig));
+                    }
+                    items.push(Value::Object(item));
                 }
             }
             FfiPart::InlineData { mime_type, base64 } => {
@@ -644,14 +672,11 @@ fn wrap_function_tool(mut val: Value) -> Value {
 
 fn parse_interaction_result(val: &Value) -> CoreResult<FfiGenerateResult> {
     if val.get("status").and_then(Value::as_str) == Some("failed") {
-        let msg = val
-            .get("error")
-            .and_then(|e| e.get("message"))
-            .and_then(Value::as_str)
-            .unwrap_or("interaction failed");
-        return Err(CoreError::Internal {
-            detail: msg.to_owned(),
-        });
+        let err_val = val.get("error").unwrap_or(&Value::Null);
+        return Err(CoreError::from_api_error_value(
+            err_val,
+            "interaction failed",
+        ));
     }
 
     let interaction_id = val.get("id").and_then(Value::as_str).map(ToOwned::to_owned);
@@ -672,12 +697,7 @@ fn parse_interaction_result(val: &Value) -> CoreResult<FfiGenerateResult> {
             match stype {
                 "user_input" | "function_result" => {}
                 "thought" => {
-                    let text = obj
-                        .get("summary")
-                        .or_else(|| obj.get("text"))
-                        .and_then(Value::as_str)
-                        .unwrap_or_default()
-                        .to_owned();
+                    let text = extract_thought_summary(obj).unwrap_or_default();
                     let sig = obj
                         .get("signature")
                         .and_then(Value::as_str)
@@ -687,6 +707,15 @@ fn parse_interaction_result(val: &Value) -> CoreResult<FfiGenerateResult> {
                             text,
                             is_thought: true,
                             thought_signature: sig,
+                        });
+                    }
+                }
+                "code_execution_call" | "code_execution_result" => {
+                    if let Some(formatted) = format_interaction_code_step(stype, obj) {
+                        model_parts.push(FfiPart::Text {
+                            text: formatted,
+                            is_thought: false,
+                            thought_signature: None,
                         });
                     }
                 }
@@ -797,6 +826,113 @@ fn extract_interaction_usage(val: &Value) -> Option<FfiUsageInfo> {
     })
 }
 
+fn extract_thought_summary(obj: &Map<String, Value>) -> Option<String> {
+    if let Some(summary) = obj.get("summary") {
+        match summary {
+            Value::Array(items) => {
+                let mut joined = String::new();
+                for item in items {
+                    if let Some(t) = item.get("text").and_then(Value::as_str) {
+                        if !t.is_empty() {
+                            joined.push_str(t);
+                        }
+                    }
+                }
+                if !joined.is_empty() {
+                    return Some(joined);
+                }
+            }
+            Value::String(s) if !s.is_empty() => return Some(s.clone()),
+            _ => {}
+        }
+    }
+    if let Some(items) = obj.get("content").and_then(Value::as_array) {
+        let mut joined = String::new();
+        for item in items {
+            if let Some(t) = item.get("text").and_then(Value::as_str) {
+                if !t.is_empty() {
+                    joined.push_str(t);
+                }
+            }
+        }
+        if !joined.is_empty() {
+            return Some(joined);
+        }
+    }
+    obj.get("text")
+        .and_then(Value::as_str)
+        .filter(|s| !s.is_empty())
+        .map(ToOwned::to_owned)
+}
+
+fn format_interaction_code_step(stype: &str, obj: &Map<String, Value>) -> Option<String> {
+    match stype {
+        "code_execution_call" => {
+            let args = obj.get("arguments").and_then(Value::as_object)?;
+            let code = args
+                .get("code")
+                .and_then(Value::as_str)
+                .filter(|s| !s.trim().is_empty())?;
+            let lang = args
+                .get("language")
+                .and_then(Value::as_str)
+                .filter(|s| !s.trim().is_empty())
+                .unwrap_or("python");
+            Some(format_fenced_code(lang, code))
+        }
+        "code_execution_result" => {
+            let result = obj
+                .get("result")
+                .and_then(Value::as_str)
+                .filter(|s| !s.is_empty())?;
+            let is_error = obj.get("is_error").and_then(Value::as_bool).unwrap_or(false);
+            let label = if is_error { "text" } else { "output" };
+            Some(format_fenced_code(label, result))
+        }
+        _ => None,
+    }
+}
+
+fn collect_citations_from_step(
+    obj: &Map<String, Value>,
+    seen: &mut HashSet<String>,
+    out: &mut Vec<FfiCitation>,
+) {
+    let kind = match obj.get("type").and_then(Value::as_str).unwrap_or("") {
+        "google_search_result" => "search",
+        "google_maps_result" => "maps",
+        "url_context_result" => "url",
+        _ => return,
+    };
+    let results = obj
+        .get("result")
+        .and_then(Value::as_array)
+        .or_else(|| obj.get("results").and_then(Value::as_array));
+    if let Some(arr) = results {
+        for item in arr {
+            let uri = item
+                .get("url")
+                .or_else(|| item.get("uri"))
+                .and_then(Value::as_str)
+                .unwrap_or_default();
+            if uri.is_empty() {
+                continue;
+            }
+            let key = format!("{kind}|{uri}");
+            if seen.insert(key) {
+                out.push(FfiCitation {
+                    title: item
+                        .get("title")
+                        .and_then(Value::as_str)
+                        .map(ToOwned::to_owned),
+                    uri: uri.to_owned(),
+                    kind: kind.to_owned(),
+                });
+            }
+        }
+    }
+}
+
 fn extract_interaction_citations(val: &Value, seen: &mut HashSet<String>) -> Vec<FfiCitation> {
     let mut out = Vec::new();
     let Some(steps) = val
@@ -807,41 +943,8 @@ fn extract_interaction_citations(val: &Value, seen: &mut HashSet<String>) -> Vec
         return out;
     };
     for step in steps {
-        let Some(obj) = step.as_object() else {
-            continue;
-        };
-        let kind = match obj.get("type").and_then(Value::as_str).unwrap_or("") {
-            "google_search_result" => "search",
-            "google_maps_result" => "maps",
-            "url_context_result" => "url",
-            _ => continue,
-        };
-        let results = obj
-            .get("result")
-            .and_then(Value::as_array)
-            .or_else(|| obj.get("results").and_then(Value::as_array));
-        if let Some(arr) = results {
-            for item in arr {
-                let uri = item
-                    .get("url")
-                    .or_else(|| item.get("uri"))
-                    .and_then(Value::as_str)
-                    .unwrap_or_default();
-                if uri.is_empty() {
-                    continue;
-                }
-                let key = format!("{kind}|{uri}");
-                if seen.insert(key) {
-                    out.push(FfiCitation {
-                        title: item
-                            .get("title")
-                            .and_then(Value::as_str)
-                            .map(ToOwned::to_owned),
-                        uri: uri.to_owned(),
-                        kind: kind.to_owned(),
-                    });
-                }
-            }
+        if let Some(obj) = step.as_object() {
+            collect_citations_from_step(obj, seen, &mut out);
         }
     }
     out
@@ -1031,11 +1134,58 @@ mod tests {
             .unwrap_err();
         assert!(matches!(err2, CoreError::Internal { detail } if detail == "quota hit"));
 
-        let mut bad_req = req;
+        let mut bad_req = req.clone();
         bad_req.settings.temperature = Some(f64::NAN);
         assert!(matches!(
             build_interaction_body(&bad_req, false),
             Err(CoreError::BadRequest { .. })
         ));
+
+        // 2026 schema: thought summary array, thought_summary content.text delta, and code steps.
+        let unary = json!({
+            "id": "int_2026",
+            "status": "completed",
+            "steps": [
+                {"type": "thought", "summary": [{"type": "text", "text": "step 1"}, {"type": "text", "text": " step 2"}], "signature": "sig-2026"},
+                {"type": "code_execution_call", "arguments": {"language": "python", "code": "print(55)"}},
+                {"type": "code_execution_result", "result": "55\n", "is_error": false},
+                {"type": "model_output", "content": [{"type": "text", "text": "Answer: 55"}]}
+            ]
+        });
+        let parsed = parse_interaction_result(&unary).unwrap();
+        assert!(matches!(
+            &parsed.contents[0].parts[0],
+            FfiPart::Text { text, is_thought: true, thought_signature: Some(s) }
+                if text == "step 1 step 2" && s == "sig-2026"
+        ));
+        assert!(matches!(
+            &parsed.contents[0].parts[1],
+            FfiPart::Text { text, .. } if text.contains("```python")
+        ));
+        assert!(matches!(
+            &parsed.contents[0].parts[2],
+            FfiPart::Text { text, .. } if text.contains("```output")
+        ));
+
+        let delta_sse = "event: step.delta\ndata: {\"event_type\":\"step.delta\",\"index\":0,\"delta\":{\"type\":\"thought_summary\",\"content\":{\"type\":\"text\",\"text\":\"GCD plan\"}}}\n\n";
+        let server2 = MockServer::start().await;
+        Mock::given(method("POST"))
+            .and(path("/v1beta/interactions"))
+            .respond_with(
+                ResponseTemplate::new(200)
+                    .insert_header("content-type", "text/event-stream")
+                    .set_body_string(delta_sse),
+            )
+            .mount(&server2)
+            .await;
+        let client2 = mock_gemini(&server2.uri());
+        let mut evs2 = Vec::new();
+        client2
+            .stream_generate(&auth(), &req, &CancelToken::new(), |e| evs2.push(e))
+            .await
+            .unwrap();
+        assert!(evs2
+            .iter()
+            .any(|e| matches!(e, FfiStreamEvent::ThoughtDelta { text } if text == "GCD plan")));
     }
 }

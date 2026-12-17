@@ -42,10 +42,14 @@ pub fn parse_prompt_json(json: &str) -> CoreResult<FfiStudioPrompt> {
         Value::Object(mut obj) => {
             let mut env = Map::new();
 
-            let title = obj
-                .remove("title")
-                .and_then(|v| v.as_str().map(ToOwned::to_owned))
-                .unwrap_or_default();
+            let title = match obj.remove("title") {
+                Some(Value::String(s)) => s,
+                Some(Value::Null) | None => String::new(),
+                Some(other) => {
+                    obj.insert("title".to_owned(), other);
+                    String::new()
+                }
+            };
             let top_model = obj
                 .remove("model")
                 .and_then(|v| v.as_str().map(ToOwned::to_owned));
@@ -84,10 +88,7 @@ pub fn parse_prompt_json(json: &str) -> CoreResult<FfiStudioPrompt> {
             {
                 match cp_val {
                     Value::Object(mut cp) => {
-                        let raw_chunks = cp
-                            .remove("chunks")
-                            .and_then(|v| v.as_array().cloned())
-                            .unwrap_or_default();
+                        let raw_chunks = take_array_field(&mut cp, "chunks").unwrap_or_default();
                         let (chunks, ce) = parse_chunks_array(raw_chunks);
                         (chunks, cp, ce)
                     }
@@ -215,10 +216,23 @@ fn parse_run_settings(
                 .collect()
         })
         .unwrap_or_default();
-    let media_resolution = rs
-        .remove("mediaResolution")
-        .and_then(|v| v.as_str().map(parse_media_resolution))
-        .unwrap_or(FfiMediaResolution::Unspecified);
+    let media_resolution = match rs.remove("mediaResolution") {
+        Some(Value::String(raw)) => {
+            let parsed = parse_media_resolution(&raw);
+            if parsed == FfiMediaResolution::Unspecified
+                && !raw.trim().eq_ignore_ascii_case("MEDIA_RESOLUTION_UNSPECIFIED")
+                && !raw.trim().eq_ignore_ascii_case("UNSPECIFIED")
+            {
+                rs.insert("mediaResolution".to_owned(), Value::String(raw));
+            }
+            parsed
+        }
+        Some(Value::Null) | None => FfiMediaResolution::Unspecified,
+        Some(other) => {
+            rs.insert("mediaResolution".to_owned(), other);
+            FfiMediaResolution::Unspecified
+        }
+    };
     let response_mime_type = rs
         .remove("responseMimeType")
         .and_then(|v| v.as_str().map(ToOwned::to_owned));
@@ -303,11 +317,18 @@ fn parse_thinking_from_run_settings(rs: &mut Map<String, Value>) -> Option<FfiTh
         return None;
     }
 
+    let parsed_level = raw_level
+        .as_ref()
+        .and_then(Value::as_str)
+        .and_then(parse_thinking_level);
+    if parsed_level.is_none() {
+        if let Some(unrecognized) = raw_level.filter(|v| !v.is_null()) {
+            rs.insert("thinkingLevel".to_owned(), unrecognized);
+        }
+    }
+
     Some(FfiThinkingConfig {
-        level: raw_level
-            .as_ref()
-            .and_then(Value::as_str)
-            .and_then(parse_thinking_level),
+        level: parsed_level,
         budget_tokens: raw_budget
             .as_ref()
             .and_then(Value::as_i64)
@@ -558,13 +579,24 @@ fn parse_chunk(mut obj: Map<String, Value>) -> (FfiStudioChunk, Map<String, Valu
             });
         }
     } else if let Some(sig) = chunk_sig {
-        if let Some(FfiPart::Text {
-            thought_signature, ..
-        }) = parts.first_mut()
-        {
-            if thought_signature.is_none() {
-                *thought_signature = Some(sig);
-            }
+        let attached = parts.iter_mut().find_map(|p| match p {
+            FfiPart::Text {
+                thought_signature, ..
+            } if thought_signature.is_none() => Some(thought_signature),
+            _ => None,
+        });
+        if let Some(slot) = attached {
+            *slot = Some(sig);
+        } else if !parts.iter().any(|p| {
+            matches!(
+                p,
+                FfiPart::Text {
+                    thought_signature: Some(_),
+                    ..
+                }
+            )
+        }) {
+            obj.insert("thoughtSignature".to_owned(), Value::String(sig));
         }
     }
 
@@ -1029,6 +1061,36 @@ mod tests {
         assert_eq!(weird_val["runSettings"]["_raw"], "raw-val");
         assert!(weird_val["runSettings"].get("runSettings").is_none());
         assert_eq!(weird, parse_prompt_json(&weird_out).unwrap());
+
+        // Chunk-level thoughtSignature after a non-text part & unknown future enums are preserved.
+        let future = r#"{
+          "runSettings": {
+            "thinkingLevel": "FUTURE_MAX",
+            "mediaResolution": "MEDIA_RESOLUTION_8K"
+          },
+          "chunkedPrompt": {
+            "chunks": [
+              {
+                "role": "model",
+                "thoughtSignature": "sig-after-img",
+                "parts": [
+                  {"inlineData": {"mimeType": "image/png", "data": "AA=="}},
+                  {"text": "caption"}
+                ]
+              }
+            ]
+          }
+        }"#;
+        let fp = parse_prompt_json(future).unwrap();
+        assert!(matches!(
+            &fp.chunks[0].parts[1],
+            FfiPart::Text { thought_signature: Some(s), .. } if s == "sig-after-img"
+        ));
+        let fout = serialize_prompt_json(&fp).unwrap();
+        let fval: Value = serde_json::from_str(&fout).unwrap();
+        assert_eq!(fval["runSettings"]["thinkingLevel"], "FUTURE_MAX");
+        assert_eq!(fval["runSettings"]["mediaResolution"], "MEDIA_RESOLUTION_8K");
+        assert_eq!(fp, parse_prompt_json(&fout).unwrap());
     }
 
     mod prop_tests {

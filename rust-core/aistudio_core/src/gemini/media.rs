@@ -11,7 +11,7 @@ use base64::Engine;
 use serde_json::{json, Map, Value};
 
 use crate::error::{CoreError, CoreResult};
-use crate::gemini::wire::{require_model_path, strip_model_prefix};
+use crate::gemini::wire::{require_model_path, strip_model_prefix, validate_resource_name};
 use crate::gemini::{sleep_or_cancel, GeminiClient, API_KEY_HEADER};
 use crate::runtime::with_retry;
 use crate::types::{CancelToken, FfiAuthContext, FfiMediaEvent, FfiMediaRequest, FfiVoiceSpec};
@@ -33,6 +33,14 @@ where
         });
     }
 
+    let mut emit = |ev| match ev {
+        FfiMediaEvent::Result { mime_type, bytes } => on_event(FfiMediaEvent::Result {
+            mime_type: normalize_media_mime(&mime_type),
+            bytes,
+        }),
+        other => on_event(other),
+    };
+
     let fut = async {
         match req {
             FfiMediaRequest::Image {
@@ -48,7 +56,7 @@ where
                     prompt,
                     aspect_ratio,
                     *count,
-                    &mut on_event,
+                    &mut emit,
                 )
                 .await
             }
@@ -66,7 +74,7 @@ where
                     aspect_ratio,
                     image_base64.as_deref(),
                     cancel,
-                    &mut on_event,
+                    &mut emit,
                 )
                 .await
             }
@@ -74,9 +82,9 @@ where
                 model,
                 text,
                 voices,
-            } => generate_speech(client, api_key, model, text, voices, &mut on_event).await,
+            } => generate_speech(client, api_key, model, text, voices, &mut emit).await,
             FfiMediaRequest::Music { model, prompt } => {
-                generate_music(client, api_key, model, prompt, &mut on_event).await
+                generate_music(client, api_key, model, prompt, &mut emit).await
             }
         }
     };
@@ -217,23 +225,17 @@ async fn generate_video<F: FnMut(FfiMediaEvent)>(
             return Err(CoreError::Timeout);
         }
         sleep_or_cancel(delay, cancel).await?;
-        let poll_url = format!(
-            "{}/v1beta/{}",
-            client.cfg.gemini_base_url,
-            op_name.trim_start_matches('/')
-        );
+        let safe_op = validate_resource_name(&op_name)?;
+        let poll_url = format!("{}/v1beta/{safe_op}", client.cfg.gemini_base_url);
         op = client.get_json_with_retry(&poll_url, api_key).await?;
         delay = (delay * 3 / 2).min(client.cfg.poll_max_delay);
     }
 
-    if let Some(err) = op.get("error").and_then(Value::as_object) {
-        let msg = err
-            .get("message")
-            .and_then(Value::as_str)
-            .unwrap_or("video generation failed");
-        return Err(CoreError::Internal {
-            detail: msg.to_owned(),
-        });
+    if let Some(err_val) = op.get("error").filter(|v| !v.is_null()) {
+        return Err(CoreError::from_api_error_value(
+            err_val,
+            "video generation failed",
+        ));
     }
 
     on_event(FfiMediaEvent::Progress {
@@ -256,11 +258,12 @@ async fn generate_video<F: FnMut(FfiMediaEvent)>(
     let mut emitted = false;
     for sample in samples {
         let video = sample.get("video").unwrap_or(sample);
-        let mime = video
-            .get("mimeType")
-            .and_then(Value::as_str)
-            .unwrap_or("video/mp4")
-            .to_owned();
+        let mime = normalize_media_mime(
+            video
+                .get("mimeType")
+                .and_then(Value::as_str)
+                .unwrap_or("video/mp4"),
+        );
         if let Some(b64) = video.get("bytesBase64Encoded").and_then(Value::as_str) {
             on_event(FfiMediaEvent::Result {
                 mime_type: mime,
@@ -496,10 +499,8 @@ async fn generate_music<F: FnMut(FfiMediaEvent)>(
                 .and_then(Value::as_str)
                 .unwrap_or("audio/wav")
                 .to_owned();
-            on_event(FfiMediaEvent::Result {
-                mime_type: mime,
-                bytes: decode_base64(b64)?,
-            });
+            let (mime_type, bytes) = wrap_raw_pcm_as_wav(mime, decode_base64(b64)?);
+            on_event(FfiMediaEvent::Result { mime_type, bytes });
         }
         return Ok(());
     }
@@ -538,6 +539,14 @@ fn emit_inline_media_from_generate<F: FnMut(FfiMediaEvent)>(
                 .and_then(Value::as_array)
             {
                 for part in parts {
+                    // Skip intermediate thinking draft images emitted by native image models.
+                    if part
+                        .get("thought")
+                        .and_then(Value::as_bool)
+                        .unwrap_or(false)
+                    {
+                        continue;
+                    }
                     if let Some(inline) = part.get("inlineData").and_then(Value::as_object) {
                         if let Some(b64) = inline.get("data").and_then(Value::as_str) {
                             let mime = inline
@@ -564,8 +573,29 @@ fn emit_inline_media_from_generate<F: FnMut(FfiMediaEvent)>(
     Ok(())
 }
 
+/// Strips optional `;param=...` suffixes and lowercases the MIME essence so Android `MediaStore`
+/// and file extension derivation receive a clean RFC media type (e.g. `audio/wav`).
+fn normalize_media_mime(raw: &str) -> String {
+    let essence = raw.split(';').next().unwrap_or(raw).trim();
+    if essence.is_empty() {
+        "application/octet-stream".to_owned()
+    } else {
+        essence.to_ascii_lowercase()
+    }
+}
+
 fn decode_base64(raw: &str) -> CoreResult<Vec<u8>> {
-    BASE64.decode(raw.trim()).map_err(|e| CoreError::Parse {
+    let trimmed = raw.trim();
+    let decoded = if trimmed.bytes().any(|b| b.is_ascii_whitespace()) {
+        let compact: Vec<u8> = trimmed
+            .bytes()
+            .filter(|b| !b.is_ascii_whitespace())
+            .collect();
+        BASE64.decode(&compact)
+    } else {
+        BASE64.decode(trimmed)
+    };
+    decoded.map_err(|e| CoreError::Parse {
         detail: format!("invalid base64 media payload: {e}"),
     })
 }
@@ -688,6 +718,41 @@ mod tests {
             |e| matches!(e, FfiMediaEvent::Result { mime_type, .. } if mime_type == "image/jpeg")
         ));
 
+        // Native Gemini image skips intermediate thought draft parts and strips MIME params.
+        Mock::given(method("POST"))
+            .and(path("/v1beta/models/gemini-nano-banana-3:generateContent"))
+            .respond_with(ResponseTemplate::new(200).set_body_json(json!({
+                "candidates": [{"content": {"parts": [
+                    {"thought": true, "inlineData": {"mimeType": "image/png", "data": BASE64.encode(b"DRAFT")}},
+                    {"inlineData": {"mimeType": "IMAGE/PNG; charset=binary", "data": BASE64.encode(b"FINAL")}}
+                ]}}]
+            })))
+            .mount(&server)
+            .await;
+        let mut nat_evs = Vec::new();
+        generate_media(
+            &client,
+            &auth(),
+            &FfiMediaRequest::Image {
+                model: "gemini-nano-banana-3".to_owned(),
+                prompt: "sunset".to_owned(),
+                aspect_ratio: "16:9".to_owned(),
+                count: 1,
+            },
+            &CancelToken::new(),
+            |e| nat_evs.push(e),
+        )
+        .await
+        .unwrap();
+        let nat_results: Vec<_> = nat_evs
+            .into_iter()
+            .filter_map(|e| match e {
+                FfiMediaEvent::Result { mime_type, bytes } => Some((mime_type, bytes)),
+                _ => None,
+            })
+            .collect();
+        assert_eq!(nat_results, vec![("image/png".to_owned(), b"FINAL".to_vec())]);
+
         // Multi-speaker TTS
         Mock::given(method("POST"))
             .and(path("/v1beta/models/gemini-3.8-flash-tts:generateContent"))
@@ -801,6 +866,8 @@ mod tests {
         let (kept_mime, kept) = wrap_raw_pcm_as_wav("audio/wav".to_owned(), b"RIFF...".to_vec());
         assert_eq!(kept_mime, "audio/wav");
         assert_eq!(kept, b"RIFF...");
+        assert_eq!(normalize_media_mime("AUDIO/WAV; rate=24000"), "audio/wav");
+        assert_eq!(decode_base64("QU\nJD\r\n").unwrap(), b"ABC");
     }
 
     #[tokio::test]

@@ -29,7 +29,6 @@ reqwest = { version = "0.13", default-features = false, features = [
     "rustls-no-provider",
     "json",
     "http2",
-    "charset",
     "gzip",
     "query",
 ] }

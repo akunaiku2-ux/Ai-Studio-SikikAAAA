@@ -19,7 +19,8 @@ Autentikasi: header HTTP `x-goog-api-key` (dan header `x-goog-api-key` pada hand
 - Perubahan besar Mei/Juni 2026 (skema lama `outputs`/`content.delta` dihapus 8 Juni 2026):
   - Respons memakai array `steps` bertipe (`user_input`, `model_output`, `thought`, `function_call`, `function_result`, serta step tool server-side seperti `google_search_result`, `code_execution_result`).
   - `POST` hanya mengembalikan step keluaran model; `GET` mengembalikan linimasa penuh termasuk `user_input`.
-  - Event SSE: `interaction.created`, `step.start`, `step.delta` (`text`, `thought_signature`, `thought_summary`, `arguments_delta`, `image`, `audio`), `step.stop`, `interaction.status_update`, `interaction.completed`.
+  - Event SSE: `interaction.created`, `step.start`, `step.delta` (`text`, `thought_signature`, `thought_summary`, `arguments_delta`, `image`, `audio`), `step.stop`, `interaction.status_update`, `interaction.completed`. Pada skema resmi 2026: `step.delta` bertipe `thought_summary` membawa teks di `delta.content.text`, sedangkan step unary `thought` menyimpan `summary` sebagai array blok konten `[{"type":"text","text":"..."}]` (parser juga menerima fallback string polos). `generation_config.thinking_summaries` memakai `"auto"` atau `"none"`.
+  - Step/delta `code_execution_call` (`arguments.language`, `arguments.code`) dan `code_execution_result` (`result`, `is_error`) diformat sebagai blok kode berpagar dinamis (panjang pagar melebihi rangkaian `` ` `` terpanjang di isi) agar aman saat keluaran berisi ```` ``` ````.
   - Untuk pertahanan ekstra, parser juga menerima alias lama (`interaction.start`, `content.start/delta/stop`, `interaction.complete`, `outputs`).
 - *Stateful turns*: `previous_interaction_id` membawa riwayat percakapan di server (`store: true` adalah default). Parameter `tools`, `system_instruction`, dan `generation_config` bersifat *interaction-scoped* sehingga wajib dikirim ulang setiap giliran.
 - *Background execution*: `"background": true` mengembalikan status `in_progress`; klien melakukan polling `GET /v1beta/interactions/{id}` hingga `completed` / `requires_action` / `failed` / `cancelled`.
@@ -85,7 +86,7 @@ Autentikasi: header HTTP `x-goog-api-key` (dan header `x-goog-api-key` pada hand
   - Audio PCM 24 kHz: `serverContent.modelTurn.parts[].inlineData`.
   - Transkrip: `serverContent.inputTranscription.text` (user) dan `serverContent.outputTranscription.text` (model).
   - Interupsi & selesai giliran: `serverContent.interrupted`, `serverContent.turnComplete`.
-  - Resumption & pemutusan terencana: `sessionResumptionUpdate.newHandle` dan `goAway` (reconnect dengan `handle`).
+  - Resumption & pemutusan terencana: `sessionResumptionUpdate.newHandle` dan `goAway` (reconnect dengan `handle`). `sessionResumptionUpdate` hanya memperbarui handle bila `resumable != false` dan `newHandle` tidak kosong (selama generasi/tool call, server dapat mengirim `resumable: false` sementara). Handle yang *poisoned* (gagal dial `1007`/`1008` atau putus cepat `1011` di bawah ambang sehat `min(connect_timeout, 5s)`) dibersihkan agar reconnect berikutnya membuka sesi baru yang bersih. `contextWindowCompression` sengaja **tidak** diaktifkan secara default karena bug server `1011` pada sesi audio+video `gemini-3.1-flash-live-preview`.
 - **Catatan timeout 120 detik**: server menutup koneksi tanpa aktivitas klien selama 120 detik dengan kode WS `1008` tanpa `goAway`; frame Ping/Pong WebSocket tidak mereset timer ini (tetapi tetap dikirim berkala untuk mendeteksi TCP half-open di jaringan seluler).
 
 ## 2. Google Drive REST v3 & Skema JSON Prompt AI Studio
@@ -109,7 +110,7 @@ Autentikasi: header HTTP `x-goog-api-key` (dan header `x-goog-api-key` pada hand
 |---|---|---|
 | `uniffi` | `=0.33.0` | Dirilis 2026-11-20. Proc-macro + JNA stabil (`uniffi-bindgen-kotlin-jni` masih eksperimental dengan isu Android `FindClass` #3116). Mendukung enum rekursif & `#[uniffi::export(foreign)]`. |
 | `cargo-ndk` | `4.1.2` | Tag `v4.1.2` di `bbqsrc/cargo-ndk`. |
-| `reqwest` | `0.13.5` | `default-features = false`, fitur `rustls-no-provider`, `json`, `http2`, `charset`, `gzip`, `query` (streaming memakai `response.chunk().await`). Menghindari `aws-lc-sys` dan `native-tls`. |
+| `reqwest` | `0.13.5` | `default-features = false`, fitur `rustls-no-provider`, `json`, `http2`, `gzip`, `query` (fitur `charset` dilepas di ADR-017 untuk memangkas `encoding_rs` + `mime`; streaming memakai `response.chunk().await`, dan `resp.text()` memakai `String::from_utf8_lossy`). Menghindari `aws-lc-sys` dan `native-tls`. |
 | `rustls` | `0.23` | `default-features = false`, fitur `ring`, `std`, `tls12`, `logging` + `webpki-roots = "0.26"` via `tls_backend_preconfigured` agar tidak memanggil `rustls-platform-verifier` (butuh JNI init di Android). |
 | `tokio-tungstenite` | `0.30.0` | `rustls-tls-webpki-roots` (berbagi `rustls 0.23` & `webpki-roots 0.26`, nol duplikasi tabel root CA saat runtime). |
 | `tokio` | `1` | `rt-multi-thread`, `net`, `time`, `sync`, `fs`, `io-util`, `macros`. |
