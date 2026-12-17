@@ -143,24 +143,24 @@ jobs:
       - name: Unit tests (semua modul)
         env:
           GOOGLE_WEB_CLIENT_ID: ${{ secrets.GOOGLE_WEB_CLIENT_ID }}
-        run: ./gradlew testDebugUnitTest -PGOOGLE_WEB_CLIENT_ID="$GOOGLE_WEB_CLIENT_ID" --stacktrace 2>&1 | tee /tmp/gradle-test.log
+        run: ./gradlew testDebugUnitTest -PGOOGLE_WEB_CLIENT_ID="$GOOGLE_WEB_CLIENT_ID" --stacktrace --no-build-cache 2>&1 | tee /tmp/gradle-test.log
 
       - name: Lint debug
         env:
           GOOGLE_WEB_CLIENT_ID: ${{ secrets.GOOGLE_WEB_CLIENT_ID }}
-        run: ./gradlew lintDebug -PGOOGLE_WEB_CLIENT_ID="$GOOGLE_WEB_CLIENT_ID" --stacktrace 2>&1 | tee /tmp/gradle-lint.log
+        run: ./gradlew lintDebug -PGOOGLE_WEB_CLIENT_ID="$GOOGLE_WEB_CLIENT_ID" --stacktrace --no-build-cache 2>&1 | tee /tmp/gradle-lint.log
 
       - name: Assemble debug (pull request)
         if: github.event_name == 'pull_request'
         env:
           GOOGLE_WEB_CLIENT_ID: ${{ secrets.GOOGLE_WEB_CLIENT_ID }}
-        run: ./gradlew assembleDebug -PGOOGLE_WEB_CLIENT_ID="$GOOGLE_WEB_CLIENT_ID" --stacktrace 2>&1 | tee /tmp/gradle-assemble.log
+        run: ./gradlew clean assembleDebug -PGOOGLE_WEB_CLIENT_ID="$GOOGLE_WEB_CLIENT_ID" --stacktrace --no-build-cache 2>&1 | tee /tmp/gradle-assemble.log
 
       - name: Assemble release + verifikasi R8 (push ke main)
         if: github.event_name == 'push'
         env:
           GOOGLE_WEB_CLIENT_ID: ${{ secrets.GOOGLE_WEB_CLIENT_ID }}
-        run: ./gradlew assembleRelease -PrustBuildType=release -PGOOGLE_WEB_CLIENT_ID="$GOOGLE_WEB_CLIENT_ID" --stacktrace 2>&1 | tee /tmp/gradle-assemble.log
+        run: ./gradlew clean assembleRelease -PrustBuildType=release -PGOOGLE_WEB_CLIENT_ID="$GOOGLE_WEB_CLIENT_ID" --stacktrace --no-build-cache 2>&1 | tee /tmp/gradle-assemble.log
 
       - name: Verify APK is arm64-v8a only
         run: |
@@ -225,6 +225,8 @@ jobs:
             tail -n 60 "$log"
             if [ "$log" = "/tmp/gradle-assemble.log" ]; then
               tail -n 25 "$log" | while IFS= read -r line; do echo "::error::TAIL $log: $line"; done
+              grep -E "^> Task :app:" "$log" | tail -n 30 | while IFS= read -r line; do echo "::error::TASK $line"; done
+              grep -E "BUILD (SUCCESSFUL|FAILED)|FROM-CACHE|UP-TO-DATE" "$log" | tail -n 10 | while IFS= read -r line; do echo "::error::RESULT $line"; done
               find app/build -maxdepth 4 -type f 2>/dev/null | head -n 60 | while IFS= read -r line; do echo "::error::FILE $line"; done
               ls -la | head -n 40 | while IFS= read -r line; do echo "::error::LS $line"; done
               find . -maxdepth 3 -name build -type d 2>/dev/null | head -n 30 | while IFS= read -r line; do echo "::error::BUILDDIR $line"; done
