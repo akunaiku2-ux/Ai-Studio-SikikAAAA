@@ -118,3 +118,18 @@ Konsekuensi yang disengaja:
 ## D15 — Task agregasi Hilt dimatikan (`enableAggregatingTask = false`)
 
 `hiltAggregateDepsDebug` gagal dengan `NoSuchMethodError: com.squareup.javapoet.ClassName.canonicalName()` di classpath worker plugin Hilt pada kombinasi Hilt 2.56.2 + KSP 2.2.20 + Gradle 8.14.8 — isu dikenal (google/dagger#4976, #4048). Memaksa versi JavaPoet di konfigurasi proyek tidak menjangkau classpath worker plugin. Workaround terbukti: `hilt { enableAggregatingTask = false }` di `:app`; agregasi dilakukan annotation processor via classpath seperti biasa. Dampak: inkremental multi-modul sedikit lebih lambat, tidak ada perubahan semantik.
+
+## D16 — Pemeliharaan terjadwal: Room 2.8.5 (CameraX 1.7.0 menyusul di commit berikut)
+
+Item BACKLOG "Pemeliharaan terjadwal" dikerjakan pasca-DoD sebagai PR
+terpisah yang diverifikasi CI penuh sebelum merge:
+- Room 2.7.2 → 2.8.5 (katalog `libs`, wilayah platform). Tetap KSP2
+  2.2.20-2.0.4 + Kotlin 2.2.20. Skema `1.json` dapat berubah format —
+  commit-back CI di `main` yang memperbaruinya.
+- Configuration-cache tetap **off** (D5): `rustbridge/build.gradle.kts`
+  memilih profil Rust dari `gradle.startParameter.taskNames`, pola yang
+  tidak ramah configuration-cache dan akan memengaruhi CI RUST juga;
+  aktivasi membutuhkan koordinasi dengan agen RUST, bukan perubahan
+  sepihak platform di `gradle.properties`.
+- Migrasi AGP 9.5 tetap menunggu koordinasi antar-agen (D1) karena
+  menyentuh build file semua modul.
