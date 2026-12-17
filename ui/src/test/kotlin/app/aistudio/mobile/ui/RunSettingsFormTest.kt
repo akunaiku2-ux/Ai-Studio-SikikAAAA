@@ -65,8 +65,10 @@ class RunSettingsFormTest {
         form.schema = "[]"
         assertFalse(form.valid())
         form.schema = """{"type":"object"}"""
-        form.functions = "{}"
+        form.functions = "true"
         assertFalse(form.valid())
+        form.functions = """{"name":"lookup"}"""
+        assertTrue(form.valid())
         form.functions = """[{"name":"lookup"}]"""
         val result = requireNotNull(form.applyTo(session))
         assertEquals("application/json", result.settings.responseMimeType)

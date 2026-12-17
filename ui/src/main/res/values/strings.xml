@@ -54,7 +54,7 @@
     <string name="run_url">URL Context</string>
     <string name="run_code">Code Execution</string>
     <string name="run_functions">Deklarasi fungsi (JSON)</string>
-    <string name="run_invalid">Periksa angka, budget, JSON Schema (objek), dan deklarasi fungsi (array JSON).</string>
+    <string name="run_invalid">Periksa angka, budget, JSON Schema (objek), dan deklarasi fungsi (objek atau array JSON).</string>
     <string name="run_save">Simpan</string>
     <string name="attachment_add">Tambah lampiran</string>
     <string name="attachment_cancel">Batalkan unggahan</string>

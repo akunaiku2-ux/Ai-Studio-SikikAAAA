@@ -54,7 +54,7 @@
     <string name="run_url">URL Context</string>
     <string name="run_code">Code Execution</string>
     <string name="run_functions">Function declarations (JSON)</string>
-    <string name="run_invalid">Check numeric ranges, budget, JSON Schema (object), and function declarations (JSON array).</string>
+    <string name="run_invalid">Check numeric ranges, budget, JSON Schema (object), and function declarations (JSON object or array).</string>
     <string name="run_save">Save</string>
     <string name="attachment_add">Add attachment</string>
     <string name="attachment_cancel">Cancel upload</string>

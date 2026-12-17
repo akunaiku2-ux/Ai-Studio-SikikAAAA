@@ -56,7 +56,7 @@ internal class RunSettingsForm(session: ChatSession) {
         topK.isPositiveInt() && maxTokens.isPositiveInt() &&
         (!thinkingEdited || thinkingMode != ThinkingMode.BUDGET || budget.trim().toIntOrNull()?.let { it >= -1 } == true) &&
         (responseFormat != ResponseFormat.JSON || schema.isBlank() || schema.isJsonObject()) &&
-        (functions.isBlank() || functions.isJsonArray())
+        (functions.isBlank() || functions.isJsonArray() || functions.isJsonObject())
 
     fun applyTo(session: ChatSession): ChatSession? = if (!valid()) null else session.copy(
         systemInstruction = system.takeUnless(String::isBlank),

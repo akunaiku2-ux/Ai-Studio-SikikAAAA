@@ -21,7 +21,7 @@
 
 ## 17 Desember 2026 — Run Settings dan kemampuan model
 
-Kontrak `ModelInfo` hanya menyediakan `supportsThinking`, bukan matriks level/budget, media resolution, safety, atau tools. Form tidak menebak kemampuan dari ID model: thinking dinonaktifkan saat metadata false/tidak tersedia, dengan nilai lama dipertahankan; pengguna yang memiliki metadata thinking memilih level atau budget sesuai dokumentasi model. Parameter media/tools/safety tetap perlu validasi server. Mode Interactions tidak diaktifkan palsu karena `ChatSession`/`ChatRepository` tidak mengekspos pilihan tersebut. Form menyimpan input yang belum dikirim melalui `rememberSaveable` dan menolak schema bukan objek atau deklarasi fungsi bukan array JSON. Format dan kategori safety tidak dikenal dipertahankan.
+Kontrak `ModelInfo` hanya menyediakan `supportsThinking`, bukan matriks level/budget, media resolution, safety, atau tools. Form tidak menebak kemampuan dari ID model: thinking dinonaktifkan saat metadata false/tidak tersedia, dengan nilai lama dipertahankan; pengguna yang memiliki metadata thinking memilih level atau budget sesuai dokumentasi model. Parameter media/tools/safety tetap perlu validasi server. Mode Interactions tidak diaktifkan palsu karena `ChatSession`/`ChatRepository` tidak mengekspos pilihan tersebut. Form menyimpan input yang belum dikirim melalui `rememberSaveable` dan menolak schema bukan objek atau deklarasi fungsi bukan objek atau array JSON. Format dan kategori safety tidak dikenal dipertahankan.
 
 ## 17 Desember 2026 — scroll streaming
 
