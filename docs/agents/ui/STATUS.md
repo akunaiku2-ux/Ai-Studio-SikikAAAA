@@ -1,3 +1,3 @@
 # Status UI
 
-Audit C.1–C.12 ada di BACKLOG; DoD tetap terbuka. Iterasi ini menambah impor prompt melalui SAF, navigasi ke sesi hasil impor, dan ekspor sesi aktif ke dokumen JSON. Resource bilingual dan diff lulus pemeriksaan statis. Tiga tes pembacaan JSON ditulis, tetapi Gradle lokal berhenti sebelum tes karena Java tidak tersedia. Run `50062579654` pada PR #1 masih gagal sebelum tes/lint saat instalasi SDK 37; merge ditahan. Issue #4 melacak baseline bersama.
+Scaffold bersama telah masuk ke `main` melalui PR Rust #7 dan diadopsi di PR UI #1 tanpa perbedaan di file non-UI terhadap `main`. Run `50080770635` lulus tahap Android SDK 36 dan scan native; Gradle test/lint gagal sebelum menghasilkan laporan. Arsip log Actions tidak dapat diunduh dari sandbox, sehingga workflow menambahkan anotasi kegagalan Gradle yang dapat dibaca via API GitHub. Merge masih ditahan dan DoD belum terpenuhi.

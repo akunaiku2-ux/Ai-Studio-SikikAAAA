@@ -50,7 +50,20 @@ jobs:
             exit 1
           fi
       - name: Test and lint UI modules
-        run: ./gradlew --no-daemon :designsystem:testDebugUnitTest :ui:testDebugUnitTest :designsystem:lintDebug :ui:lintDebug
+        run: |
+          if ! ./gradlew --no-daemon --console=plain :designsystem:testDebugUnitTest :ui:testDebugUnitTest :designsystem:lintDebug :ui:lintDebug > "$RUNNER_TEMP/ui-gradle.log" 2>&1; then
+            cat "$RUNNER_TEMP/ui-gradle.log"
+            python3 - <<'PYLOG'
+          import os
+          from pathlib import Path
+          path = Path(os.environ["RUNNER_TEMP"]) / "ui-gradle.log"
+          excerpt = "\n".join(path.read_text(errors="replace").splitlines()[-100:])
+          excerpt = excerpt.replace("%", "%25").replace("\r", "%0D").replace("\n", "%0A")
+          print(f"::error title=Gradle UI diagnostics::{excerpt}")
+          PYLOG
+            exit 1
+          fi
+          cat "$RUNNER_TEMP/ui-gradle.log"
       - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
         if: always()
         with:
