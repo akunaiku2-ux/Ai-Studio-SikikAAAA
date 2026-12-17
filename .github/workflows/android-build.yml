@@ -222,7 +222,8 @@ jobs:
               with open(summary_path, "a", encoding="utf-8") as fh:
                   fh.write("### APK\n")
                   fh.write(f"- Berkas: {apk.name}\n")
-                  fh.write(f"- Ukuran: {apk.stat().st_size} bytes\n")
+                  size_bytes = apk.stat().st_size
+                  fh.write(f"- Ukuran: {size_bytes} bytes ({size_bytes / 1048576:.2f} MB)\n")
                   if sos:
                       fh.write("- Native libraries: hanya lib/arm64-v8a/\n")
                       for line in sos:
@@ -441,3 +442,25 @@ jobs:
           path: app/build/outputs/apk/release/app-release.apk
           retention-days: 7
           if-no-files-found: error
+
+  secret-scan:
+    name: Secret scan (gitleaks, seluruh riwayat)
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    permissions:
+      contents: read
+    steps:
+      - name: Checkout (full history)
+        uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+
+      - name: Install gitleaks
+        run: |
+          set -euo pipefail
+          curl -sSL https://github.com/gitleaks/gitleaks/releases/download/v8.21.2/gitleaks_8.21.2_linux_x64.tar.gz | tar xz -C /tmp
+          sudo install -m 0755 /tmp/gitleaks /usr/local/bin/gitleaks
+          gitleaks version
+
+      - name: Scan secrets seluruh riwayat (C.11.5)
+        run: gitleaks git . --config docs/agents/platform/.gitleaks.toml --redact
