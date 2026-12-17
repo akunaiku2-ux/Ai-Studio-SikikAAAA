@@ -1,0 +1,260 @@
+package app.aistudio.mobile.ui
+
+import androidx.compose.foundation.layout.*
+import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.lazy.rememberLazyListState
+import androidx.compose.material3.*
+import androidx.compose.runtime.*
+import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.unit.dp
+import app.aistudio.mobile.contract.*
+import app.aistudio.mobile.designsystem.TabularText
+import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.cancelAndJoin
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.flow.catch
+import kotlinx.coroutines.launch
+
+@OptIn(ExperimentalMaterial3Api::class)
+@Composable
+internal fun PromptsScreen(deps: UiDependencies, openAppearance: () -> Unit) {
+    val account by deps.accounts.active.collectAsState(null)
+    val accountId = account?.id
+    // Never reuse remembered session/composer state across accounts.
+    key(accountId) {
+        if (accountId == null) {
+            Column(Modifier.safeDrawingPadding().padding(24.dp)) {
+                Text(stringResource(R.string.no_active_account))
+                TextButton(onClick = openAppearance) { Text(stringResource(R.string.appearance)) }
+            }
+        } else AccountPrompts(deps, openAppearance)
+    }
+}
+
+@OptIn(ExperimentalMaterial3Api::class)
+@Composable
+private fun AccountPrompts(deps: UiDependencies, openAppearance: () -> Unit) {
+    val models by deps.models.models.collectAsState(emptyList())
+    var selectedModel by rememberSaveable { mutableStateOf<String?>(null) }
+    var sessionId by rememberSaveable { mutableStateOf<String?>(null) }
+    var search by rememberSaveable { mutableStateOf("") }
+    var picker by rememberSaveable { mutableStateOf(false) }
+    var creating by remember { mutableStateOf(false) }
+    var error by remember { mutableStateOf<Int?>(null) }
+    val scope = rememberCoroutineScope()
+    val drawer = rememberDrawerState(DrawerValue.Closed)
+    val sessionsFlow = remember(deps.chats, search) {
+        deps.chats.sessions(search.trim().ifEmpty { null }).catch {
+            error = it.chatError()
+            emit(emptyList())
+        }
+    }
+    val sessions by sessionsFlow.collectAsState(emptyList())
+    val model = models.firstOrNull { it.id == selectedModel } ?: models.firstOrNull { !it.isMedia }
+
+    ModalNavigationDrawer(drawerState = drawer, drawerContent = {
+        ModalDrawerSheet {
+            OutlinedTextField(search, { search = it }, Modifier.padding(16.dp), singleLine = true,
+                label = { Text(stringResource(R.string.search_history)) })
+            LazyColumn(Modifier.weight(1f)) {
+                items(sessions, key = { it.id }) { session ->
+                    NavigationDrawerItem(label = { Text(session.title) }, selected = session.id == sessionId,
+                        onClick = { sessionId = session.id; scope.launch { drawer.close() } })
+                }
+            }
+            TextButton(onClick = { scope.launch { drawer.close(); openAppearance() } }) {
+                Text(stringResource(R.string.appearance))
+            }
+        }
+    }) {
+        Scaffold(topBar = {
+            TopAppBar(
+                title = {
+                    TextButton(onClick = { picker = true }) {
+                        Text(model?.displayName ?: stringResource(R.string.pick_model), maxLines = 1)
+                    }
+                },
+                navigationIcon = {
+                    TextButton(onClick = { scope.launch { drawer.open() } }) { Text(stringResource(R.string.history)) }
+                },
+                actions = {
+                    TextButton(enabled = model != null && !creating, onClick = {
+                        val chosen = model ?: return@TextButton
+                        creating = true
+                        scope.launch {
+                            try {
+                                error = null
+                                sessionId = deps.chats.createSession(chosen.id).id
+                            } catch (e: CancellationException) {
+                                throw e
+                            } catch (e: Exception) {
+                                error = e.chatError()
+                            } finally {
+                                creating = false
+                            }
+                        }
+                    }) { Text(stringResource(R.string.new_chat)) }
+                },
+            )
+        }) { padding ->
+            Column(Modifier.fillMaxSize().padding(padding).imePadding()) {
+                error?.let { Text(stringResource(it), color = MaterialTheme.colorScheme.error) }
+                val id = sessionId
+                if (id == null) {
+                    Text(stringResource(if (model == null) R.string.chat_no_models else R.string.chat_start),
+                        Modifier.padding(24.dp))
+                } else key(id) {
+                    ActiveChat(deps, id)
+                }
+            }
+        }
+    }
+    if (picker) {
+        ModalBottomSheet(onDismissRequest = { picker = false }) {
+            LazyColumn(Modifier.padding(16.dp)) {
+                if (models.none { !it.isMedia }) item { Text(stringResource(R.string.chat_no_models)) }
+                items(models.filterNot { it.isMedia }, key = { it.id }) { candidate ->
+                    TextButton(onClick = { selectedModel = candidate.id; picker = false }) { Text(candidate.displayName) }
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun ColumnScope.ActiveChat(deps: UiDependencies, sessionId: String) {
+    val chats = deps.chats
+    val scope = rememberCoroutineScope()
+    var draft by rememberSaveable { mutableStateOf<String?>(null) }
+    var timeline by remember { mutableStateOf(ChatTimeline()) }
+    var operation by remember { mutableStateOf<Job?>(null) }
+    var stopping by remember { mutableStateOf(false) }
+    var fault by remember { mutableStateOf<Int?>(null) }
+    var tokens by remember { mutableStateOf<Int?>(null) }
+    val listState = rememberLazyListState()
+    val visible = timeline.visible
+
+    LaunchedEffect(chats, sessionId) {
+        chats.messages(sessionId).catch { fault = it.chatError() }.collect { timeline = timeline.reconcile(it) }
+    }
+    LaunchedEffect(chats, sessionId) {
+        if (draft == null) try {
+            draft = chats.loadDraft(sessionId)
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            fault = e.chatError()
+            draft = ""
+        }
+        // Serialize writes; cancelling an in-flight write can otherwise leave an older draft persisted.
+        snapshotFlow { draft }.collect { value ->
+            if (value != null) try {
+                chats.saveDraft(sessionId, value)
+            } catch (e: CancellationException) {
+                throw e
+            } catch (e: Exception) {
+                fault = e.chatError()
+            }
+        }
+    }
+    LaunchedEffect(chats, sessionId, draft) {
+        tokens = null
+        val text = draft.orEmpty()
+        if (text.isNotBlank()) {
+            delay(400)
+            try {
+                tokens = chats.countTokens(sessionId, text).totalTokens
+            } catch (e: CancellationException) {
+                throw e
+            } catch (_: Exception) {
+                // An unavailable token estimate does not block sending.
+            }
+        }
+    }
+    LaunchedEffect(visible.lastOrNull()?.id) {
+        val last = visible.lastIndex
+        if (last >= 0 && (!listState.canScrollForward || listState.layoutInfo.visibleItemsInfo.lastOrNull()?.index == last - 1)) {
+            listState.scrollToItem(last)
+        }
+    }
+
+    fun run(sentDraft: String? = null, events: () -> Flow<ChatUiEvent>) {
+        if (operation != null || stopping) return
+        fault = null
+        timeline = timeline.copy(error = null)
+        operation = scope.launch(start = kotlinx.coroutines.CoroutineStart.LAZY) {
+            try {
+                events().collect { event ->
+                    timeline = timeline.apply(event)
+                    if (sentDraft != null && draft == sentDraft && event is ChatUiEvent.Message &&
+                        event.message.role == "user" && event.message.parts.any { it is Part.Text && it.text == sentDraft }
+                    ) draft = ""
+                }
+            } catch (e: CancellationException) {
+                throw e
+            } catch (e: Exception) {
+                fault = e.chatError()
+            } finally {
+                timeline = timeline.finish()
+                operation = null
+            }
+        }
+        operation?.start()
+    }
+
+    LazyColumn(Modifier.fillMaxWidth().weight(1f), state = listState,
+        contentPadding = PaddingValues(16.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
+        items(visible, key = { it.id }) { message ->
+            ChatMessageContent(message, deps.markdown)
+            if (message.role == "model" && !message.isStreaming) {
+                TextButton(enabled = operation == null && !stopping, onClick = {
+                    run { chats.regenerate(sessionId, message.id) }
+                }) { Text(stringResource(R.string.regenerate)) }
+            }
+        }
+    }
+    val errorCode = fault ?: timeline.error?.chatError()
+    errorCode?.let { Text(stringResource(it), Modifier.padding(horizontal = 16.dp), color = MaterialTheme.colorScheme.error) }
+    tokens?.let { TabularText(stringResource(R.string.token_count, it), Modifier.padding(horizontal = 16.dp)) }
+    Row(Modifier.fillMaxWidth().padding(12.dp), verticalAlignment = Alignment.CenterVertically) {
+        OutlinedTextField(draft.orEmpty(), { draft = it }, Modifier.weight(1f), enabled = draft != null,
+            maxLines = 5, label = { Text(stringResource(R.string.composer_hint)) })
+        if (operation != null || stopping) {
+            Button(enabled = !stopping, onClick = {
+                val running = operation ?: return@Button
+                stopping = true
+                scope.launch {
+                    try {
+                        running.cancelAndJoin()
+                        chats.stop(sessionId)
+                    } catch (e: CancellationException) {
+                        throw e
+                    } catch (e: Exception) {
+                        fault = e.chatError()
+                    } finally {
+                        stopping = false
+                    }
+                }
+            }) { Text(stringResource(R.string.stop_chat)) }
+        } else {
+            Button(enabled = !draft.isNullOrBlank(), onClick = {
+                val text = draft.orEmpty()
+                run(text) { chats.send(sessionId, text, emptyList()) }
+            }) { Text(stringResource(R.string.send_chat)) }
+        }
+    }
+}
+
+private fun Throwable.chatError(): Int = when (this) {
+    is CoreError.Unauthorized, is CoreError.Forbidden -> R.string.chat_auth_error
+    is CoreError.Network, is CoreError.Timeout -> R.string.chat_network_error
+    is CoreError.RateLimited -> R.string.chat_quota_error
+    is CoreError.Cancelled -> R.string.chat_cancelled
+    else -> R.string.chat_error
+}

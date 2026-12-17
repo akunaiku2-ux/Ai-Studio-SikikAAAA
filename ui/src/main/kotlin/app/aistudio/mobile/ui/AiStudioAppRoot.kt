@@ -6,6 +6,9 @@ import androidx.compose.foundation.selection.toggleable
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
+import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.compose.runtime.saveable.rememberSaveableStateHolder
+import androidx.activity.compose.BackHandler
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.res.stringResource
@@ -38,12 +41,18 @@ public fun AiStudioAppRoot(deps: UiDependencies) {
             }
         }
     }
+    var appearance by rememberSaveable { mutableStateOf(false) }
+    val holder = rememberSaveableStateHolder()
+    BackHandler(enabled = appearance) { appearance = false }
     AiStudioTheme(prefs.themeMode.palette(), prefs.dynamicColor, prefs.accentId, prefs.reduceAnimations) {
-        Surface(Modifier.fillMaxSize()) {
+        if (!appearance) holder.SaveableStateProvider("prompts") {
+            PromptsScreen(deps) { appearance = true }
+        } else Surface(Modifier.fillMaxSize()) {
             Column(
                 Modifier.safeDrawingPadding().verticalScroll(rememberScrollState()).padding(24.dp),
                 verticalArrangement = Arrangement.spacedBy(12.dp),
             ) {
+                TextButton(onClick = { appearance = false }) { Text(stringResource(R.string.back_to_chat)) }
                 Text("AI Studio Mobile", style = MaterialTheme.typography.headlineMedium)
                 Text(account?.displayName ?: stringResource(R.string.no_active_account))
                 Text(stringResource(R.string.appearance), style = MaterialTheme.typography.titleLarge)

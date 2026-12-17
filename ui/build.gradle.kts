@@ -14,6 +14,8 @@ android {
 dependencies {
     implementation(platform(ui.bom))
     implementation(ui.material)
+    implementation(libs.activity.compose)
+    testImplementation(ui.junit)
 }
 
 dependencies { implementation(project(":contract")); implementation(project(":designsystem")) }
