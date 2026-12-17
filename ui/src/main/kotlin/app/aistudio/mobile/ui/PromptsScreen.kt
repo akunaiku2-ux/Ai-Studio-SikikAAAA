@@ -1,6 +1,8 @@
 package app.aistudio.mobile.ui
 
 import androidx.compose.foundation.layout.*
+import androidx.compose.foundation.gestures.scrollBy
+import androidx.compose.foundation.interaction.collectIsDraggedAsState
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.rememberLazyListState
@@ -226,6 +228,8 @@ private fun ColumnScope.ActiveChat(deps: UiDependencies, sessionId: String, open
     var uploading by remember { mutableStateOf(false) }
     val listState = rememberLazyListState()
     val visible = timeline.visible
+    var followLatest by rememberSaveable(sessionId) { mutableStateOf(true) }
+    val dragging by listState.interactionSource.collectIsDraggedAsState()
 
     LaunchedEffect(chats, sessionId) {
         chats.messages(sessionId).catch { fault = it.chatError() }.collect { timeline = timeline.reconcile(it) }
@@ -264,10 +268,16 @@ private fun ColumnScope.ActiveChat(deps: UiDependencies, sessionId: String, open
             }
         }
     }
-    LaunchedEffect(visible.lastOrNull()?.id) {
-        val last = visible.lastIndex
-        if (last >= 0 && (!listState.canScrollForward || listState.layoutInfo.visibleItemsInfo.lastOrNull()?.index == last - 1)) {
-            listState.scrollToItem(last)
+    LaunchedEffect(listState) {
+        snapshotFlow { dragging to listState.canScrollForward }.collect { (isDragging, canScrollForward) ->
+            if (isDragging) followLatest = !canScrollForward
+        }
+    }
+    LaunchedEffect(visible, followLatest, dragging) {
+        if (followLatest && !dragging && visible.isNotEmpty()) {
+            listState.scrollToItem(visible.lastIndex)
+            val lastSize = listState.layoutInfo.visibleItemsInfo.lastOrNull()?.size ?: 0
+            listState.scrollBy(lastSize.toFloat())
         }
     }
 
@@ -310,6 +320,11 @@ private fun ColumnScope.ActiveChat(deps: UiDependencies, sessionId: String, open
                     emitAll(chats.editAndRerun(sessionId, message.id, newText))
                 } } },
             )
+        }
+    }
+    if (!followLatest && visible.isNotEmpty()) {
+        TextButton(onClick = { followLatest = true }, modifier = Modifier.align(Alignment.End)) {
+            Text(stringResource(R.string.chat_jump_latest))
         }
     }
     val errorCode = fault ?: timeline.error?.chatError()

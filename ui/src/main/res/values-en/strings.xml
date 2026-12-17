@@ -191,4 +191,5 @@
     <string name="safety_hate">Hate speech</string>
     <string name="safety_sexual">Sexually explicit content</string>
     <string name="safety_dangerous">Dangerous content</string>
+    <string name="chat_jump_latest">Jump to latest</string>
 </resources>
