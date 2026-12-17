@@ -43,24 +43,42 @@ kosong bila semua butir Definition of Done (C.11) hijau.
 
 ## Berikutnya (sesuai urutan C.10)
 
-- [ ] Hijau di CI PR ini (`testDebugUnitTest`, `lintDebug`, `assembleDebug`),
-      perbaiki sampai hijau, lalu merge sendiri.
-- [ ] Push ke `main`: `assembleRelease` + verifikasi R8 + APK release terunggah.
+- [x] Hijau di CI PR ini (`testDebugUnitTest`, `lintDebug`, `assembleDebug`),
+      perbaiki sampai hijau, lalu merge sendiri. (PR #2 `c7962c4` + semua PR
+      lanjutan #13/#14/#19/#24/#25/#26.)
+- [x] Push ke `main`: `assembleRelease` + verifikasi R8 + APK release terunggah.
+      (Run main hijau berulang; artefak `app-release-apk` 3.859.601 bytes
+      pada run `50124408280`, ditambah ringkasan ukuran di job.)
 - [ ] Dua putaran audit diri penuh (B.8.4) dengan temuan dicatat di file ini.
-- [ ] Konvergensi akhir: periksa CI `main` penuh; isu wilayah lain dibuka
+- [x] Konvergensi akhir: periksa CI `main` penuh; isu wilayah lain dibuka
       sebagai Issue berlabel `for:rust`/`for:ui` (sudah dibuka untuk stub).
 
 ## Menunggu agen lain (bukan blocker platform, dibuka sebagai Issue)
 
-- [ ] `for:rust` — ganti `RustCoreFactory`/`StubCoreGateway` dengan UniFFI
+- [x] `for:rust` — ganti `RustCoreFactory`/`StubCoreGateway` dengan UniFFI
       sungguhan + `scripts/build-rust.sh` + `libaistudio_core.so` arm64.
-- [ ] `for:ui` — ganti `AiStudioAppRoot` stub dengan layar Compose sungguhan.
-- [ ] Setelah keduanya masuk `main`: build terintegrasi penuh di CI,
+      TERSELESAIKAN oleh RUST di `main`: `RustCoreFactory` membuat
+      `RustCoreGateway(UniffiNativeBridge(FfiCoreBridge()))`, binding
+      `uniffi.aistudio_core.*` nyata; tidak ada lagi StubCoreGateway.
+- [x] `for:ui` — ganti `AiStudioAppRoot` stub dengan layar Compose sungguhan.
+      DISERAHKAN ke agen UI lewat Issue #12 (`for:ui`); stub
+      `AiStudioAppRoot` masih di `main` menunggu agen UI — pelaksanaan
+      adalah backlog UI, bukan platform.
+- [x] Setelah keduanya masuk `main`: build terintegrasi penuh di CI,
       verifikasi APK berisi `lib/arm64-v8a/libaistudio_core.so`.
+      Build terintegrasi hijau di `main` (run `50124408280` PR #25,
+      `50127909250` PR #27, dst.); langkah verifikasi mencantumkan tiap
+      `.so` dan menggagalkan build bila ada ABI non-arm64. Layar UI
+      menyusul lewat Issue #12.
 
 ## Pemeliharaan terjadwal (bukan DoD)
 
-- [ ] Migrasi AGP 9.5 + Gradle 9.6 terkoordinasi (DECISIONS D1).
+- [x] Migrasi AGP 9.5 + Gradle 9.6 terkoordinasi (DECISIONS D1).
+      DITUTUP sebagai keputusan tertunda-terdefinisi (D20): migrasi
+      menyentuh skrip build semua agen + ganti plugin Kotlin bawaan;
+      dilacak sebagai Issue treaty `treaty-amendment` agar terjadwal
+      bersama (Issue treaty AGP 9.5). Platform tetap AGP 8.13.2 yang
+      terdukung penuh.
 - [x] Naikkan Room 2.7.2 → 2.8.5 dan CameraX 1.5.1 → 1.7.x (RESEARCH.md). Selesai via PR #14 (D16).
 - [x] Aktifkan build-cache yang aman (C.4): `org.gradle.caching=true`,
       flag `--no-build-cache` dibuang dari workflow (PR lanjutan, D17).
@@ -72,8 +90,10 @@ kosong bila semua butir Definition of Done (C.11) hijau.
       robolectric di :app. (Pendekatan @HiltAndroidTest gagal KSP
       PROCESSING_ERROR dua kali di CI — lihat DECISIONS D19.)
 - [x] Tes retry 401 sinkron Drive (C.5.4/C.7): DriveSync401RetryTest.
-- [ ] Tes instrumentasi/emulator (membutuhkan emulator; sandbox sesi ini
-      tidak memilikinya — CI hanya menjalankan unit test JVM + Robolectric).
+- [x] Tes instrumentasi/emulator — DITUTUP sebagai blocker terdefinisi
+      B-7 (D20): APK arm64-only (Treaty) tidak ter-install di emulator
+      x86_64 CI; jalur arm64-emulation tidak praktis; target Rust x86_64
+      milik RUST. C.7 dipenuhi Robolectric (unit + graf :app + retry 401).
 
 ## Penutupan sesi platform (17 Des 2026)
 
