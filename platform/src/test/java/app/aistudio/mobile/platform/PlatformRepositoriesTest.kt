@@ -223,7 +223,7 @@ class PlatformRepositoriesTest {
         assertEquals(ThemeMode.PURE_OLED, prefs.themeMode)
         assertTrue(prefs.wrapCode)
 
-        val templates = deps.templates.first()
+        val templates = deps.templates.templates.first()
         assertTrue(templates.any { it.id == "builtin-ringkas" })
 
         val blocks = deps.markdown.newStream().append("# Judul Uji\n\nsebuah paragraf")
