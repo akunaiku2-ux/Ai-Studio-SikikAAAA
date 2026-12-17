@@ -220,7 +220,9 @@ fn parse_run_settings(
         Some(Value::String(raw)) => {
             let parsed = parse_media_resolution(&raw);
             if parsed == FfiMediaResolution::Unspecified
-                && !raw.trim().eq_ignore_ascii_case("MEDIA_RESOLUTION_UNSPECIFIED")
+                && !raw
+                    .trim()
+                    .eq_ignore_ascii_case("MEDIA_RESOLUTION_UNSPECIFIED")
                 && !raw.trim().eq_ignore_ascii_case("UNSPECIFIED")
             {
                 rs.insert("mediaResolution".to_owned(), Value::String(raw));
@@ -1089,7 +1091,10 @@ mod tests {
         let fout = serialize_prompt_json(&fp).unwrap();
         let fval: Value = serde_json::from_str(&fout).unwrap();
         assert_eq!(fval["runSettings"]["thinkingLevel"], "FUTURE_MAX");
-        assert_eq!(fval["runSettings"]["mediaResolution"], "MEDIA_RESOLUTION_8K");
+        assert_eq!(
+            fval["runSettings"]["mediaResolution"],
+            "MEDIA_RESOLUTION_8K"
+        );
         assert_eq!(fp, parse_prompt_json(&fout).unwrap());
     }
 

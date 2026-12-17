@@ -538,7 +538,9 @@ mod tests {
         let client = mock_gemini(&server.uri());
         let sse = "data: {\"error\":{\"code\":429,\"status\":\"RESOURCE_EXHAUSTED\",\"message\":\"limit\"}}\n\n";
         Mock::given(method("POST"))
-            .and(path("/v1beta/models/gemini-3.8-flash:streamGenerateContent"))
+            .and(path(
+                "/v1beta/models/gemini-3.8-flash:streamGenerateContent",
+            ))
             .respond_with(
                 ResponseTemplate::new(200)
                     .insert_header("content-type", "text/event-stream")

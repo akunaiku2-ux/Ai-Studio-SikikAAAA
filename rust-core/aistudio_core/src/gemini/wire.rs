@@ -827,7 +827,10 @@ mod tests {
             require_model_path("../secret?x=1"),
             Err(CoreError::BadRequest { .. })
         ));
-        assert_eq!(validate_resource_name("files/abc-123").unwrap(), "files/abc-123");
+        assert_eq!(
+            validate_resource_name("files/abc-123").unwrap(),
+            "files/abc-123"
+        );
         assert!(validate_resource_name("files/../secret").is_err());
         assert!(validate_resource_name("files/a?b=1").is_err());
         assert!(validate_resource_name("").is_err());

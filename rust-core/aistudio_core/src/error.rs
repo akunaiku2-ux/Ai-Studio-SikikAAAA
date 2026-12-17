@@ -113,7 +113,10 @@ impl CoreError {
             _ => {}
         }
         match status_str.unwrap_or("") {
-            "INVALID_ARGUMENT" | "NOT_FOUND" | "ALREADY_EXISTS" | "FAILED_PRECONDITION"
+            "INVALID_ARGUMENT"
+            | "NOT_FOUND"
+            | "ALREADY_EXISTS"
+            | "FAILED_PRECONDITION"
             | "OUT_OF_RANGE" => Self::BadRequest { detail },
             "UNAUTHENTICATED" => Self::Unauthorized { detail },
             "PERMISSION_DENIED" => Self::Forbidden { detail },
@@ -337,7 +340,9 @@ fn redact_header_value(input: &str, header_lower: &str) -> String {
             out.push_str(REDACTED_MARKER);
             cursor = header_end + ws_len + REDACTED_MARKER.len();
         } else {
-            let end = val_slice.find(is_token_delimiter).unwrap_or(val_slice.len());
+            let end = val_slice
+                .find(is_token_delimiter)
+                .unwrap_or(val_slice.len());
             if end > 0 {
                 out.push_str(REDACTED_MARKER);
             }
@@ -364,7 +369,9 @@ fn redact_bearer_token(input: &str) -> String {
             out.push_str(REDACTED_MARKER);
             cursor = prefix_end + extra_ws + REDACTED_MARKER.len();
         } else {
-            let end = tok_slice.find(is_token_delimiter).unwrap_or(tok_slice.len());
+            let end = tok_slice
+                .find(is_token_delimiter)
+                .unwrap_or(tok_slice.len());
             if end > 0 {
                 out.push_str(REDACTED_MARKER);
             }
@@ -461,14 +468,8 @@ mod tests {
             HeaderValue::from_static("Fri, 31 Dec 2099 23:59:59 GMT"),
         );
         assert!(parse_retry_after(&headers).is_some_and(|s| s > 0));
-        assert_eq!(
-            parse_retry_after_str("Sun, 31 Feb 2099 00:00:00 GMT"),
-            None
-        );
-        assert_eq!(
-            parse_retry_after_str("Thu, 01 Jan 2099 -5:00:00 GMT"),
-            None
-        );
+        assert_eq!(parse_retry_after_str("Sun, 31 Feb 2099 00:00:00 GMT"), None);
+        assert_eq!(parse_retry_after_str("Thu, 01 Jan 2099 -5:00:00 GMT"), None);
         assert!(parse_retry_after_str("Fri, 29 Feb 2096 00:00:00 GMT").is_some());
         assert_eq!(days_from_civil(1970, 1, 1), 0);
         assert_eq!(days_from_civil(2026, 12, 17), 20_804);

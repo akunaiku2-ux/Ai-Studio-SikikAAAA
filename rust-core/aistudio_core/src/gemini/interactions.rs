@@ -246,10 +246,7 @@ where
                             if let Some(summary) = extract_thought_summary(step_obj) {
                                 on_event(FfiStreamEvent::ThoughtDelta { text: summary });
                             }
-                        } else if matches!(
-                            stype,
-                            "code_execution_call" | "code_execution_result"
-                        ) {
+                        } else if matches!(stype, "code_execution_call" | "code_execution_result") {
                             if let Some(formatted) = format_interaction_code_step(stype, step_obj) {
                                 partial_text.push_str(&formatted);
                                 on_event(FfiStreamEvent::TextDelta { text: formatted });
@@ -527,7 +524,10 @@ fn content_to_interaction_steps(content: &FfiContent) -> Vec<Value> {
                     let mut st = Map::new();
                     st.insert("type".to_owned(), json!("thought"));
                     if !text.is_empty() {
-                        st.insert("summary".to_owned(), json!([{ "type": "text", "text": text }]));
+                        st.insert(
+                            "summary".to_owned(),
+                            json!([{ "type": "text", "text": text }]),
+                        );
                     }
                     if let Some(sig) = thought_signature {
                         st.insert("signature".to_owned(), json!(sig));
@@ -885,7 +885,10 @@ fn format_interaction_code_step(stype: &str, obj: &Map<String, Value>) -> Option
                 .get("result")
                 .and_then(Value::as_str)
                 .filter(|s| !s.is_empty())?;
-            let is_error = obj.get("is_error").and_then(Value::as_bool).unwrap_or(false);
+            let is_error = obj
+                .get("is_error")
+                .and_then(Value::as_bool)
+                .unwrap_or(false);
             let label = if is_error { "text" } else { "output" };
             Some(format_fenced_code(label, result))
         }

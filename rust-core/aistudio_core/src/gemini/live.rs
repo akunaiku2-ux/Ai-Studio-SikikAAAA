@@ -317,7 +317,7 @@ async fn run_session_loop<F>(
         let mut ping_interval = tokio::time::interval(cfg.ws_ping_interval);
         ping_interval.tick().await; // skip immediate tick
         let mut wants_reconnect = false;
-        let mut last_error: Option<CoreError> = None;
+        let mut last_error: Option<CoreError>;
         let mut close_code: Option<u16> = None;
 
         loop {
@@ -909,7 +909,7 @@ mod tests {
         let modern = build_setup_message(
             &FfiLiveConfig {
                 model: "gemini-4-live".to_owned(),
-                ..base
+                ..base.clone()
             },
             None,
         );
@@ -952,7 +952,9 @@ mod tests {
             attempts_c.fetch_add(1, Ordering::SeqCst);
             let mut ws1 = accept_async(stream1).await.unwrap();
             let _ = ws1.next().await;
-            let _ = ws1.send(Message::Text(r#"{"setupComplete":{}}"#.into())).await;
+            let _ = ws1
+                .send(Message::Text(r#"{"setupComplete":{}}"#.into()))
+                .await;
             let _ = ws1.send(Message::Text(r#"{"goAway":{}}"#.into())).await;
 
             // Subsequent connections get HTTP 401.

@@ -751,7 +751,10 @@ mod tests {
                 _ => None,
             })
             .collect();
-        assert_eq!(nat_results, vec![("image/png".to_owned(), b"FINAL".to_vec())]);
+        assert_eq!(
+            nat_results,
+            vec![("image/png".to_owned(), b"FINAL".to_vec())]
+        );
 
         // Multi-speaker TTS
         Mock::given(method("POST"))
