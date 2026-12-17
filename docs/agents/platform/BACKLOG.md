@@ -67,8 +67,10 @@ kosong bila semua butir Definition of Done (C.11) hijau.
 - [x] Configuration-cache: percobaan pertama terblokir (D17, Issue #22);
       RUST memperbaiki `onlyIf` (PR #23) dan platform mengaktifkan CC lagi
       dengan verifikasi CI (D18). Riwayat lengkap di D17+D18.
-- [x] Tes graf Hilt :app (C.7): HiltGraphTest (@BindValue CoreGateway
-      palsu) + FakeCoreGatewayForApp; robolectric + hilt-android-testing.
+- [x] Tes graf :app (C.7): AppModuleGraphTest memanggil
+      AppModule.provideUiDependencies nyata dengan CoreGateway palsu;
+      robolectric di :app. (Pendekatan @HiltAndroidTest gagal KSP
+      PROCESSING_ERROR dua kali di CI — lihat DECISIONS D19.)
 - [x] Tes retry 401 sinkron Drive (C.5.4/C.7): DriveSync401RetryTest.
 - [ ] Tes instrumentasi/emulator (membutuhkan emulator; sandbox sesi ini
       tidak memilikinya — CI hanya menjalankan unit test JVM + Robolectric).
