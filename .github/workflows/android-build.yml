@@ -265,6 +265,87 @@ jobs:
           if-no-files-found: ignore
 
 
+      - name: Post CI diagnostic comment to PR
+        if: failure()
+        env:
+          GH_TOKEN: ${{ github.token }}
+          PR_NUMBER: ${{ github.event.pull_request.number }}
+        run: |
+          python3 - <<'PY'
+          import json, os, subprocess, pathlib
+
+          def tail(path, lines):
+              p = pathlib.Path(path)
+              if not p.exists():
+                  return f"(tidak ada: {path})"
+              data = p.read_text(errors="replace").splitlines()
+              return "\n".join(data[-lines:])
+
+          def grep_lines(path, needle, limit=40):
+              p = pathlib.Path(path)
+              if not p.exists():
+                  return f"(tidak ada: {path})"
+              hits = [l for l in p.read_text(errors="replace").splitlines() if needle in l]
+              return "\n".join(hits[:limit]) if hits else "(tidak ditemukan)"
+
+          body = "\n".join([
+              "### Diagnostik CI (otomatis dari workflow)",
+              "",
+              "Run: " + os.environ.get("GITHUB_SERVER_URL", "https://github.com") + "/" + os.environ.get("GITHUB_REPOSITORY", "") + "/actions/runs/" + os.environ.get("GITHUB_RUN_ID", ""),
+              "",
+              "#### Baris task :app: (assemble log)",
+              "```",
+              grep_lines("/tmp/gradle-assemble.log", "> Task :app:", 60),
+              "```",
+              "",
+              "#### Dry-run: package/assemble",
+              "```",
+              grep_lines("/tmp/diag-dryrun.log", "packageDebug", 10),
+              grep_lines("/tmp/diag-dryrun.log", "assembleDebug", 10),
+              "```",
+              "",
+              "#### Dry-run 25 baris pertama",
+              "```",
+              "\n".join(pathlib.Path("/tmp/diag-dryrun.log").read_text(errors="replace").splitlines()[:25]) if pathlib.Path("/tmp/diag-dryrun.log").exists() else "(tidak ada dryrun log)",
+              "```",
+              "",
+              "#### Projects",
+              "```",
+              grep_lines("/tmp/diag-projects.log", "Project", 15),
+              "```",
+              "",
+              "#### Ekor assemble log (60 baris)",
+              "```",
+              tail("/tmp/gradle-assemble.log", 60),
+              "```",
+              "",
+              "#### APK di workspace",
+              "```",
+              "\n".join(str(p) for p in pathlib.Path(".").rglob("*.apk") if ".git" not in p.parts) or "(tidak ada)",
+              "```",
+          ])
+          body = body[:60000]
+          pr = os.environ.get("PR_NUMBER", "")
+          payload = {"body": body}
+          pathlib.Path("/tmp/comment-payload.json").write_text(json.dumps(payload))
+          if pr:
+              url = f"https://api.github.com/repos/{os.environ['GITHUB_REPOSITORY']}/issues/{pr}/comments"
+          else:
+              url = f"https://api.github.com/repos/{os.environ['GITHUB_REPOSITORY']}/issues"
+              payload = {"title": "CI failure diagnostics " + os.environ.get("GITHUB_RUN_ID", ""), "body": body}
+              pathlib.Path("/tmp/comment-payload.json").write_text(json.dumps(payload))
+          result = subprocess.run(
+              ["curl", "-sS", "-X", "POST", url,
+               "-H", f"Authorization: Bearer {os.environ['GH_TOKEN']}",
+               "-H", "Accept: application/vnd.github+json",
+               "-H", "Content-Type: application/json",
+               "--data", "@/tmp/comment-payload.json"],
+              capture_output=True, text=True, timeout=60,
+          )
+          print("comment POST status:", result.returncode)
+          print(result.stdout[:500])
+          PY
+
       - name: Upload Room schemas (generated, untuk di-commit)
         if: github.event_name == 'push'
         uses: actions/upload-artifact@v4
