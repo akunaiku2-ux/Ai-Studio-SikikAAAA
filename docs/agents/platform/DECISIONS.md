@@ -137,3 +137,26 @@ terpisah yang diverifikasi CI penuh sebelum merge:
   sepihak platform di `gradle.properties`.
 - Migrasi AGP 9.5 tetap menunggu koordinasi antar-agen (D1) karena
   menyentuh build file semua modul.
+
+## D17 — Build-cache aktif; configuration-cache terbukti terblokir di wilayah RUST (Issue #22)
+
+Konteks: C.4 mewajibkan "aktifkan configuration-cache dan build-cache yang
+aman". Keduanya dicoba nyata di PR #19, bukan disimpulkan dari dugaan:
+
+- **Build-cache: AKTIF.** `org.gradle.caching=true` + flag `--no-build-cache`
+  dibuang dari semua invocation CI. Hijau di CI; aman karena `pipefail`
+  aktif dan input task ter-hash. `setup-gradle@v4` memulihkan build cache.
+- **Configuration-cache: DITOLAK berdasarkan bukti.** Dengan
+  `org.gradle.configuration-cache=true`, CI gagal:
+  `Configuration cache entry discarded with 1 problem` —
+  `Build_gradle$buildRust...isSatisfiedBy(build.gradle.kts:76)` pada
+  `onlyIf { !project.hasProperty("skipRustBuild") }` di
+  `rustbridge/build.gradle.kts` (file RUST). Mengakses `project` dari
+  spesifikasi task saat eksekusi adalah masalah configuration-cache klasik.
+  Workaround `configuration-cache.problems=warn` tidak memberi nilai:
+  entry selalu dibuang untuk build yang menyentuh `:rustbridge`, sehingga
+  cache tak pernah terpakai ulang.
+- Perbaikan yang benar milik RUST, diusulkan persis di Issue #22:
+  tangkap `val skipRustBuild = providers.gradleProperty("skipRustBuild").isPresent`
+  saat konfigurasi, lalu `onlyIf { !skipRustBuild }`. Setelah RUST
+  menerapkannya, platform mengaktifkan CC lagi lewat satu baris properties.

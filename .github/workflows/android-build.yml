@@ -146,24 +146,24 @@ jobs:
       - name: Unit tests (semua modul)
         env:
           GOOGLE_WEB_CLIENT_ID: ${{ secrets.GOOGLE_WEB_CLIENT_ID }}
-        run: set -o pipefail; ./gradlew testDebugUnitTest -PGOOGLE_WEB_CLIENT_ID="$GOOGLE_WEB_CLIENT_ID" --stacktrace --no-build-cache 2>&1 | tee /tmp/gradle-test.log
+        run: set -o pipefail; ./gradlew testDebugUnitTest -PGOOGLE_WEB_CLIENT_ID="$GOOGLE_WEB_CLIENT_ID" --stacktrace 2>&1 | tee /tmp/gradle-test.log
 
       - name: Lint debug
         env:
           GOOGLE_WEB_CLIENT_ID: ${{ secrets.GOOGLE_WEB_CLIENT_ID }}
-        run: set -o pipefail; ./gradlew lintDebug -PGOOGLE_WEB_CLIENT_ID="$GOOGLE_WEB_CLIENT_ID" --stacktrace --no-build-cache 2>&1 | tee /tmp/gradle-lint.log
+        run: set -o pipefail; ./gradlew lintDebug -PGOOGLE_WEB_CLIENT_ID="$GOOGLE_WEB_CLIENT_ID" --stacktrace 2>&1 | tee /tmp/gradle-lint.log
 
       - name: Assemble debug (pull request)
         if: github.event_name == 'pull_request'
         env:
           GOOGLE_WEB_CLIENT_ID: ${{ secrets.GOOGLE_WEB_CLIENT_ID }}
-        run: set -o pipefail; ./gradlew clean assembleDebug -PGOOGLE_WEB_CLIENT_ID="$GOOGLE_WEB_CLIENT_ID" --stacktrace --no-build-cache 2>&1 | tee /tmp/gradle-assemble.log
+        run: set -o pipefail; ./gradlew clean assembleDebug -PGOOGLE_WEB_CLIENT_ID="$GOOGLE_WEB_CLIENT_ID" --stacktrace 2>&1 | tee /tmp/gradle-assemble.log
 
       - name: Assemble release + verifikasi R8 (push ke main)
         if: github.event_name == 'push'
         env:
           GOOGLE_WEB_CLIENT_ID: ${{ secrets.GOOGLE_WEB_CLIENT_ID }}
-        run: set -o pipefail; ./gradlew clean assembleRelease -PrustBuildType=release -PGOOGLE_WEB_CLIENT_ID="$GOOGLE_WEB_CLIENT_ID" --stacktrace --no-build-cache 2>&1 | tee /tmp/gradle-assemble.log
+        run: set -o pipefail; ./gradlew clean assembleRelease -PrustBuildType=release -PGOOGLE_WEB_CLIENT_ID="$GOOGLE_WEB_CLIENT_ID" --stacktrace 2>&1 | tee /tmp/gradle-assemble.log
 
       - name: Diagnose assemble output
         if: always()
@@ -171,8 +171,8 @@ jobs:
           GOOGLE_WEB_CLIENT_ID: ${{ secrets.GOOGLE_WEB_CLIENT_ID }}
         run: |
           set +e
-          ./gradlew projects --no-build-cache -PGOOGLE_WEB_CLIENT_ID="$GOOGLE_WEB_CLIENT_ID" 2>&1 | tee /tmp/diag-projects.log
-          ./gradlew :app:assembleDebug --dry-run --no-build-cache -PGOOGLE_WEB_CLIENT_ID="$GOOGLE_WEB_CLIENT_ID" 2>&1 | tee /tmp/diag-dryrun.log
+          ./gradlew projects -PGOOGLE_WEB_CLIENT_ID="$GOOGLE_WEB_CLIENT_ID" 2>&1 | tee /tmp/diag-projects.log
+          ./gradlew :app:assembleDebug --dry-run -PGOOGLE_WEB_CLIENT_ID="$GOOGLE_WEB_CLIENT_ID" 2>&1 | tee /tmp/diag-dryrun.log
           echo "--- projects (annotated) ---"
           grep -E "Project|Root project" /tmp/diag-projects.log | head -n 12 | while IFS= read -r line; do echo "::error::PROJ $line"; done
           echo "--- dryrun package/assemble tasks (annotated) ---"
