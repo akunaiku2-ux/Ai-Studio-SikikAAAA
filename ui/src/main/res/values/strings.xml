@@ -193,4 +193,5 @@
     <string name="safety_dangerous">Konten berbahaya</string>
     <string name="chat_jump_latest">Ke pesan terbaru</string>
     <string name="pick_model_current">Model untuk chat ini</string>
+    <string name="media_aspect_ratio">Rasio aspek (dukungan bergantung pada model)</string>
 </resources>

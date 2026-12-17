@@ -27,6 +27,9 @@ import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import java.io.File
 
+internal val IMAGE_ASPECT_RATIOS = listOf("1:1", "3:4", "4:3", "9:16", "16:9")
+internal val VIDEO_ASPECT_RATIOS = listOf("16:9", "9:16")
+
 internal enum class MediaMode(val label: Int) {
     IMAGE(R.string.media_image), VIDEO(R.string.media_video), SPEECH(R.string.media_speech), MUSIC(R.string.media_music)
 }
@@ -39,7 +42,8 @@ internal fun GenerateMediaScreen(deps: UiDependencies, onBack: () -> Unit) {
     var mode by rememberSaveable { mutableStateOf(MediaMode.IMAGE) }
     var selected by rememberSaveable { mutableStateOf<String?>(null) }
     var prompt by rememberSaveable { mutableStateOf("") }
-    var portrait by rememberSaveable { mutableStateOf(false) }
+    var imageAspectRatio by rememberSaveable { mutableStateOf("1:1") }
+    var videoAspectRatio by rememberSaveable { mutableStateOf("16:9") }
     var multiSpeaker by rememberSaveable { mutableStateOf(false) }
     var firstSpeaker by rememberSaveable { mutableStateOf("Speaker 1") }
     var secondSpeaker by rememberSaveable { mutableStateOf("Speaker 2") }
@@ -51,7 +55,8 @@ internal fun GenerateMediaScreen(deps: UiDependencies, onBack: () -> Unit) {
     var saving by remember { mutableStateOf(false) }
     var notice by remember { mutableStateOf<Int?>(null) }
     val model = candidates.firstOrNull { it.id == selected }
-    val request = buildMediaRequest(mode, model?.id, prompt, portrait, multiSpeaker,
+    val ratio = if (mode == MediaMode.VIDEO) videoAspectRatio else imageAspectRatio
+    val request = buildMediaRequest(mode, model?.id, prompt, ratio, multiSpeaker,
         firstSpeaker to voice, secondSpeaker to otherVoice)
     val busy = generation != null
 
@@ -67,8 +72,13 @@ internal fun GenerateMediaScreen(deps: UiDependencies, onBack: () -> Unit) {
         OutlinedTextField(prompt, { prompt = it }, Modifier.fillMaxWidth(), enabled = !busy, maxLines = 8,
             label = { Text(stringResource(if (mode == MediaMode.SPEECH) R.string.media_speech_text else R.string.composer_hint)) })
         if (mode == MediaMode.IMAGE || mode == MediaMode.VIDEO) {
-            val ratios = if (mode == MediaMode.IMAGE) listOf("1:1", "9:16") else listOf("16:9", "9:16")
-            SegmentedGroup(ratios, ratios[if (portrait) 1 else 0], { it }, { if (!busy) portrait = it == "9:16" })
+            val ratios = if (mode == MediaMode.IMAGE) IMAGE_ASPECT_RATIOS else VIDEO_ASPECT_RATIOS
+            Text(stringResource(R.string.media_aspect_ratio))
+            SegmentedGroup(ratios, ratio, { it }, { selectedRatio ->
+                if (!busy) {
+                    if (mode == MediaMode.IMAGE) imageAspectRatio = selectedRatio else videoAspectRatio = selectedRatio
+                }
+            })
         }
         if (mode == MediaMode.SPEECH) {
             FilterChip(multiSpeaker, enabled = !busy, onClick = { multiSpeaker = !multiSpeaker },
@@ -168,13 +178,13 @@ private fun PlaybackPreview(result: MediaEvent.Result) {
     if (failed) Text(stringResource(R.string.media_preview_failure))
 }
 
-internal fun buildMediaRequest(mode: MediaMode, model: String?, prompt: String, portrait: Boolean, multiSpeaker: Boolean,
+internal fun buildMediaRequest(mode: MediaMode, model: String?, prompt: String, aspectRatio: String, multiSpeaker: Boolean,
     first: Pair<String, String>, second: Pair<String, String>): MediaRequest? {
     val text = prompt.trim()
     if (model.isNullOrBlank() || text.isBlank()) return null
     return when (mode) {
-        MediaMode.IMAGE -> MediaRequest.Image(model, text, if (portrait) "9:16" else "1:1")
-        MediaMode.VIDEO -> MediaRequest.Video(model, text, if (portrait) "9:16" else "16:9")
+        MediaMode.IMAGE -> if (aspectRatio in IMAGE_ASPECT_RATIOS) MediaRequest.Image(model, text, aspectRatio) else null
+        MediaMode.VIDEO -> if (aspectRatio in VIDEO_ASPECT_RATIOS) MediaRequest.Video(model, text, aspectRatio) else null
         MediaMode.MUSIC -> MediaRequest.Music(model, text)
         MediaMode.SPEECH -> {
             val a = first.first.trim()

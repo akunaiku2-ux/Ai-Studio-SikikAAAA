@@ -193,4 +193,5 @@
     <string name="safety_dangerous">Dangerous content</string>
     <string name="chat_jump_latest">Jump to latest</string>
     <string name="pick_model_current">Model for this chat</string>
+    <string name="media_aspect_ratio">Aspect ratio (support depends on the model)</string>
 </resources>
