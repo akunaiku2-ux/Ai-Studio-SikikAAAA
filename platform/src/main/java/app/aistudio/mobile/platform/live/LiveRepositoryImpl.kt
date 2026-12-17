@@ -140,6 +140,7 @@ class LiveRepositoryImpl(
             capture.takePicture(
                 ContextCompat.getMainExecutor(appContext),
                 object : ImageCapture.OnImageCapturedCallback() {
+                    @OptIn(ExperimentalGetImage::class)
                     override fun onCaptureSuccess(image: ImageProxy) {
                         try {
                             val buffer = image.image?.planes?.firstOrNull()?.buffer
