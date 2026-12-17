@@ -61,7 +61,7 @@ kosong bila semua butir Definition of Done (C.11) hijau.
 ## Pemeliharaan terjadwal (bukan DoD)
 
 - [ ] Migrasi AGP 9.5 + Gradle 9.6 terkoordinasi (DECISIONS D1).
-- [ ] Naikkan Room 2.7.2 → 2.8.5 dan CameraX 1.5.1 → 1.7.x (RESEARCH.md).
+- [x] Naikkan Room 2.7.2 → 2.8.5 dan CameraX 1.5.1 → 1.7.x (RESEARCH.md). Selesai via PR #14 (D16).
 - [ ] Aktifkan `org.gradle.configuration-cache` setelah CI stabil (D5).
 - [ ] Tes instrumentasi/emulator (membutuhkan emulator; sandbox sesi ini
       tidak memilikinya — CI hanya menjalankan unit test JVM + Robolectric).
