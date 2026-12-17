@@ -168,9 +168,26 @@ jobs:
           import os, sys, zipfile
           from pathlib import Path
 
-          apks = sorted(Path("app/build/outputs/apk").rglob("*.apk"), key=lambda p: p.stat().st_mtime, reverse=True)
+          print(f"::notice::cwd={os.getcwd()}")
+          roots = [Path("app/build/outputs/apk"), Path(".")]
+          seen = {}
+          for root in roots:
+              if root.exists():
+                  for candidate in root.rglob("*.apk"):
+                      parts = set(candidate.parts)
+                      if "build" in parts and "outputs" in parts:
+                          seen[str(candidate)] = candidate
+          apks = sorted(seen.values(), key=lambda p: p.stat().st_mtime, reverse=True)
           if not apks:
               print("::error::Tidak ada APK ditemukan untuk diverifikasi")
+              outputs = Path("app/build/outputs")
+              if outputs.exists():
+                  for candidate in outputs.rglob("*"):
+                      print(f"::notice::output: {candidate}")
+              else:
+                  print("::error::Direktori app/build/outputs tidak ada")
+                  for candidate in Path("app/build").rglob("*.apk"):
+                      print(f"::notice::apk-lain: {candidate}")
               sys.exit(1)
           apk = apks[0]
           names = zipfile.ZipFile(apk).namelist()
