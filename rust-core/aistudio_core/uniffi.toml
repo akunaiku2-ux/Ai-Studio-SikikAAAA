@@ -1,0 +1,5 @@
+[bindings.kotlin]
+package_name = "uniffi.aistudio_core"
+cdylib_name = "aistudio_core"
+generate_immutable_records = true
+android = true

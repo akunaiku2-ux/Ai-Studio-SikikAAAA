@@ -1,0 +1,787 @@
+#![cfg_attr(not(test), deny(clippy::unwrap_used, clippy::expect_used, clippy::panic))]
+
+use std::ops::Range;
+
+use pulldown_cmark::{CodeBlockKind, Event, HeadingLevel, Options, Parser, Tag, TagEnd};
+
+use crate::types::{FfiMdBlock, FfiMdBlockList, FfiMdInline, FfiMdInlineList, FfiMdTableRow};
+
+/// Incremental CommonMark + GFM Table + Math lexer built on `pulldown-cmark`.
+///
+/// Commits completed top-level blocks at provably safe boundaries so streaming parses only the
+/// active tail in O(tail) time while guaranteeing exact equivalence with single-pass parsing on
+/// [`MarkdownLexer::finish`].
+#[derive(Debug, Default)]
+pub struct MarkdownLexer {
+    committed_blocks: Vec<FfiMdBlock>,
+    committed_text: String,
+    committed_has_bracket: bool,
+    pending: String,
+    scan_pos: usize,
+    in_fence: Option<(u8, usize)>,
+    in_math: bool,
+    saw_multiline_html: bool,
+    pending_has_link_def: bool,
+    pending_has_content: bool,
+    last_blank_end: Option<usize>,
+    #[cfg(test)]
+    total_bytes_parsed: usize,
+}
+
+impl MarkdownLexer {
+    pub fn new() -> Self {
+        Self::default()
+    }
+
+    pub fn append(&mut self, chunk: &str) -> Vec<FfiMdBlock> {
+        if !chunk.is_empty() {
+            self.pending.push_str(chunk);
+            self.advance_scanner();
+        }
+        let mut snapshot = self.committed_blocks.clone();
+        if !self.pending.is_empty() {
+            #[cfg(test)]
+            {
+                self.total_bytes_parsed += self.pending.len();
+            }
+            snapshot.extend(parse_markdown(&self.pending));
+        }
+        snapshot
+    }
+
+    pub fn finish(&mut self) -> Vec<FfiMdBlock> {
+        if !self.pending.is_empty() {
+            self.advance_scanner();
+            let tail = std::mem::take(&mut self.pending);
+            #[cfg(test)]
+            {
+                self.total_bytes_parsed += tail.len();
+            }
+            self.committed_blocks.extend(parse_markdown(&tail));
+            self.committed_text.push_str(&tail);
+            self.reset_pending_state();
+        }
+        self.committed_blocks.clone()
+    }
+
+    fn reset_pending_state(&mut self) {
+        self.scan_pos = 0;
+        self.in_fence = None;
+        self.in_math = false;
+        self.saw_multiline_html = false;
+        self.pending_has_link_def = false;
+        self.pending_has_content = false;
+        self.last_blank_end = None;
+    }
+
+    fn advance_scanner(&mut self) {
+        let mut commit_at: Option<(usize, Vec<FfiMdBlock>)> = None;
+        let mut trigger_full_reparse = false;
+
+        let mut pos = self.scan_pos;
+        while let Some(rel_nl) = self.pending[pos..].find('\n') {
+            let line_end = pos + rel_nl + 1;
+            let raw_line = &self.pending[pos..pos + rel_nl];
+            let line = raw_line.strip_suffix('\r').unwrap_or(raw_line);
+            pos = line_end;
+
+            if let Some((fc, flen)) = self.in_fence {
+                if is_closing_fence(line, fc, flen) {
+                    self.in_fence = None;
+                }
+                self.pending_has_content = true;
+                continue;
+            }
+
+            let trimmed = line.trim();
+            if self.in_math {
+                if trimmed.contains("$$") {
+                    self.in_math = false;
+                }
+                self.pending_has_content = true;
+                continue;
+            }
+
+            if trimmed.is_empty() {
+                if self.pending_has_content {
+                    self.last_blank_end = Some(line_end);
+                }
+                continue;
+            }
+
+            // A retroactive link reference definition can alter earlier `[label]` blocks.
+            if looks_like_link_ref_def(line) {
+                self.pending_has_link_def = true;
+                if self.committed_has_bracket && !self.committed_text.is_empty() {
+                    trigger_full_reparse = true;
+                    break;
+                }
+            }
+
+            if let Some(split) = self.last_blank_end {
+                if !self.saw_multiline_html
+                    && !self.pending_has_link_def
+                    && is_safe_commit_trigger(line)
+                {
+                    let prefix = &self.pending[..split];
+                    #[cfg(test)]
+                    {
+                        self.total_bytes_parsed += prefix.len();
+                    }
+                    let parsed = parse_markdown(prefix);
+                    if !ends_with_unclosed_code_block(&parsed) {
+                        commit_at = Some((split, parsed));
+                    }
+                }
+                self.last_blank_end = None;
+            }
+
+            if starts_multiline_html(line) {
+                self.saw_multiline_html = true;
+            }
+
+            if let Some(fence) = parse_opening_fence(line) {
+                self.in_fence = Some(fence);
+            } else if count_double_dollar(line) % 2 == 1 {
+                self.in_math = true;
+            }
+
+            self.pending_has_content = true;
+        }
+        self.scan_pos = pos;
+
+        if trigger_full_reparse {
+            let mut full = std::mem::take(&mut self.committed_text);
+            full.push_str(&self.pending);
+            self.committed_blocks.clear();
+            self.committed_has_bracket = false;
+            self.pending = full;
+            self.reset_pending_state();
+            self.pending_has_link_def = true;
+            return;
+        }
+
+        if let Some((split, parsed)) = commit_at {
+            let rest = self.pending.split_off(split);
+            let prefix = std::mem::replace(&mut self.pending, rest);
+            if prefix.contains('[') {
+                self.committed_has_bracket = true;
+            }
+            self.committed_blocks.extend(parsed);
+            self.committed_text.push_str(&prefix);
+            self.reset_pending_state();
+            self.advance_scanner();
+        }
+    }
+}
+
+fn markdown_options() -> Options {
+    Options::ENABLE_TABLES | Options::ENABLE_MATH
+}
+
+/// Parses a complete Markdown document into contract-aligned [`FfiMdBlock`] nodes.
+pub fn parse_markdown(src: &str) -> Vec<FfiMdBlock> {
+    if src.is_empty() {
+        return Vec::new();
+    }
+    let parser = Parser::new_ext(src, markdown_options()).into_offset_iter();
+    let mut builder = AstBuilder::new(src);
+    for (event, range) in parser {
+        builder.handle(event, range);
+    }
+    builder.finish()
+}
+
+fn is_safe_commit_trigger(line: &str) -> bool {
+    let Some(first) = line.chars().next() else {
+        return false;
+    };
+    if first.is_alphabetic() {
+        return true;
+    }
+    if first == '#' {
+        let hashes = line.bytes().take_while(|&b| b == b'#').count();
+        if (1..=6).contains(&hashes) {
+            return matches!(line.as_bytes().get(hashes), None | Some(b' ' | b'\t'));
+        }
+    }
+    false
+}
+
+fn strip_up_to_three_spaces(line: &str) -> Option<&str> {
+    let bytes = line.as_bytes();
+    let mut i = 0;
+    while i < bytes.len() && i < 3 && bytes[i] == b' ' {
+        i += 1;
+    }
+    if bytes.get(i) == Some(&b' ') || bytes.get(i) == Some(&b'\t') {
+        return None;
+    }
+    Some(&line[i..])
+}
+
+fn parse_opening_fence(line: &str) -> Option<(u8, usize)> {
+    let rest = strip_up_to_three_spaces(line)?;
+    let first = *rest.as_bytes().first()?;
+    if first != b'`' && first != b'~' {
+        return None;
+    }
+    let count = rest.bytes().take_while(|&b| b == first).count();
+    if count < 3 {
+        return None;
+    }
+    let info = &rest[count..];
+    if first == b'`' && info.as_bytes().contains(&b'`') {
+        return None;
+    }
+    Some((first, count))
+}
+
+fn is_closing_fence(line: &str, fc: u8, min_len: usize) -> bool {
+    let Some(rest) = strip_up_to_three_spaces(line) else {
+        return false;
+    };
+    let count = rest.bytes().take_while(|&b| b == fc).count();
+    count >= min_len && rest[count..].bytes().all(|b| b == b' ' || b == b'\t')
+}
+
+fn count_double_dollar(line: &str) -> usize {
+    let bytes = line.as_bytes();
+    let mut count = 0;
+    let mut i = 0;
+    while i + 1 < bytes.len() {
+        if bytes[i] == b'\\' {
+            i += 2;
+            continue;
+        }
+        if bytes[i] == b'$' && bytes[i + 1] == b'$' {
+            count += 1;
+            i += 2;
+        } else {
+            i += 1;
+        }
+    }
+    count
+}
+
+fn looks_like_link_ref_def(line: &str) -> bool {
+    let Some(rest) = strip_up_to_three_spaces(line) else {
+        return false;
+    };
+    rest.starts_with('[') && rest.contains("]:")
+}
+
+fn starts_multiline_html(line: &str) -> bool {
+    let Some(rest) = strip_up_to_three_spaces(line) else {
+        return false;
+    };
+    let lower = rest.to_ascii_lowercase();
+    lower.starts_with("<!--")
+        || lower.starts_with("<?")
+        || lower.starts_with("<!")
+        || lower.starts_with("<pre")
+        || lower.starts_with("<script")
+        || lower.starts_with("<style")
+        || lower.starts_with("<textarea")
+}
+
+fn ends_with_unclosed_code_block(blocks: &[FfiMdBlock]) -> bool {
+    match blocks.last() {
+        Some(FfiMdBlock::CodeBlock { closed: false, .. }) => true,
+        Some(FfiMdBlock::Quote { children }) => ends_with_unclosed_code_block(children),
+        Some(FfiMdBlock::ListBlock { items, .. }) => items
+            .last()
+            .is_some_and(|item| ends_with_unclosed_code_block(&item.blocks)),
+        _ => false,
+    }
+}
+
+fn fenced_block_is_closed(src: &str, range: &Range<usize>) -> bool {
+    let slice = src.get(range.start..range.end).unwrap_or_default();
+    let trimmed_end = slice.trim_end_matches(['\r', '\n']);
+    let mut lines = trimmed_end.lines();
+    let Some(first_raw) = lines.next() else {
+        return false;
+    };
+    let Some(last_raw) = lines.last() else {
+        return false;
+    };
+    let first = strip_container_prefix(first_raw);
+    let Some((fc, flen)) = parse_opening_fence(first) else {
+        return true;
+    };
+    let last = strip_container_prefix(last_raw);
+    is_closing_fence(last, fc, flen)
+}
+
+fn strip_container_prefix(mut line: &str) -> &str {
+    loop {
+        let trimmed = line.trim_start_matches([' ', '\t']);
+        if let Some(after) = trimmed.strip_prefix('>') {
+            line = after.strip_prefix(' ').unwrap_or(after);
+            continue;
+        }
+        if let Some(after) = trimmed
+            .strip_prefix("- ")
+            .or_else(|| trimmed.strip_prefix("* "))
+            .or_else(|| trimmed.strip_prefix("+ "))
+        {
+            line = after;
+            continue;
+        }
+        let digits = trimmed.bytes().take_while(u8::is_ascii_digit).count();
+        if digits > 0 {
+            let rest = &trimmed[digits..];
+            if let Some(after) = rest.strip_prefix(". ").or_else(|| rest.strip_prefix(") ")) {
+                line = after;
+                continue;
+            }
+        }
+        return line.strip_suffix('\r').unwrap_or(line);
+    }
+}
+
+enum InlineContainer {
+    Bold(Vec<FfiMdInline>),
+    Italic(Vec<FfiMdInline>),
+    Link { url: String, children: Vec<FfiMdInline> },
+}
+
+enum BlockContainer {
+    Root(Vec<FfiMdBlock>),
+    Quote(Vec<FfiMdBlock>),
+    List {
+        ordered: bool,
+        items: Vec<FfiMdBlockList>,
+    },
+    ListItem(Vec<FfiMdBlock>),
+    Table {
+        header: Vec<FfiMdInlineList>,
+        rows: Vec<FfiMdTableRow>,
+    },
+    TableHead(Vec<FfiMdInlineList>),
+    TableRow(Vec<FfiMdInlineList>),
+    Heading {
+        level: i32,
+        inlines: Vec<FfiMdInline>,
+    },
+    Paragraph(Vec<FfiMdInline>),
+    TableCell(Vec<FfiMdInline>),
+    CodeBlock {
+        language: Option<String>,
+        code: String,
+        fenced: bool,
+        start_offset: usize,
+    },
+}
+
+struct AstBuilder<'a> {
+    src: &'a str,
+    blocks: Vec<BlockContainer>,
+    inlines: Vec<InlineContainer>,
+}
+
+impl<'a> AstBuilder<'a> {
+    fn new(src: &'a str) -> Self {
+        Self {
+            src,
+            blocks: vec![BlockContainer::Root(Vec::new())],
+            inlines: Vec::new(),
+        }
+    }
+
+    fn finish(mut self) -> Vec<FfiMdBlock> {
+        while self.blocks.len() > 1 {
+            if let Some(frame) = self.blocks.pop() {
+                self.commit_frame(frame, None);
+            }
+        }
+        match self.blocks.pop() {
+            Some(BlockContainer::Root(v)) => v,
+            _ => Vec::new(),
+        }
+    }
+
+    fn handle(&mut self, event: Event<'_>, range: Range<usize>) {
+        match event {
+            Event::Start(tag) => match tag {
+                Tag::Heading { level, .. } => {
+                    self.blocks.push(BlockContainer::Heading {
+                        level: heading_level(level),
+                        inlines: Vec::new(),
+                    });
+                }
+                Tag::Paragraph => self.blocks.push(BlockContainer::Paragraph(Vec::new())),
+                Tag::BlockQuote(_) => self.blocks.push(BlockContainer::Quote(Vec::new())),
+                Tag::CodeBlock(kind) => {
+                    let (language, fenced) = match kind {
+                        CodeBlockKind::Fenced(info) => {
+                            let lang = info
+                                .split_whitespace()
+                                .next()
+                                .filter(|s| !s.is_empty())
+                                .map(ToOwned::to_owned);
+                            (lang, true)
+                        }
+                        CodeBlockKind::Indented => (None, false),
+                    };
+                    self.blocks.push(BlockContainer::CodeBlock {
+                        language,
+                        code: String::new(),
+                        fenced,
+                        start_offset: range.start,
+                    });
+                }
+                Tag::List(start) => self.blocks.push(BlockContainer::List {
+                    ordered: start.is_some(),
+                    items: Vec::new(),
+                }),
+                Tag::Item => self.blocks.push(BlockContainer::ListItem(Vec::new())),
+                Tag::Table(_) => self.blocks.push(BlockContainer::Table {
+                    header: Vec::new(),
+                    rows: Vec::new(),
+                }),
+                Tag::TableHead => self.blocks.push(BlockContainer::TableHead(Vec::new())),
+                Tag::TableRow => self.blocks.push(BlockContainer::TableRow(Vec::new())),
+                Tag::TableCell => self.blocks.push(BlockContainer::TableCell(Vec::new())),
+                Tag::Strong => self.inlines.push(InlineContainer::Bold(Vec::new())),
+                Tag::Emphasis => self.inlines.push(InlineContainer::Italic(Vec::new())),
+                Tag::Link { dest_url, .. } | Tag::Image { dest_url, .. } => {
+                    self.inlines.push(InlineContainer::Link {
+                        url: dest_url.into_string(),
+                        children: Vec::new(),
+                    });
+                }
+                _ => {}
+            },
+            Event::End(tag_end) => match tag_end {
+                TagEnd::Strong | TagEnd::Emphasis | TagEnd::Link | TagEnd::Image => {
+                    if let Some(frame) = self.inlines.pop() {
+                        let node = match frame {
+                            InlineContainer::Bold(children) => FfiMdInline::Bold { children },
+                            InlineContainer::Italic(children) => FfiMdInline::Italic { children },
+                            InlineContainer::Link { url, children } => {
+                                FfiMdInline::Link { url, children }
+                            }
+                        };
+                        self.push_inline(node);
+                    }
+                }
+                TagEnd::Heading(_)
+                | TagEnd::Paragraph
+                | TagEnd::BlockQuote(_)
+                | TagEnd::CodeBlock
+                | TagEnd::List(_)
+                | TagEnd::Item
+                | TagEnd::Table
+                | TagEnd::TableHead
+                | TagEnd::TableRow
+                | TagEnd::TableCell => {
+                    if let Some(frame) = self.blocks.pop() {
+                        self.commit_frame(frame, Some(range));
+                    }
+                }
+                _ => {}
+            },
+            Event::Text(text) | Event::Html(text) | Event::InlineHtml(text) => {
+                if let Some(BlockContainer::CodeBlock { code, .. }) = self.blocks.last_mut() {
+                    code.push_str(&text);
+                } else {
+                    self.push_text(&text);
+                }
+            }
+            Event::Code(code) => {
+                self.push_inline(FfiMdInline::Code {
+                    text: code.into_string(),
+                });
+            }
+            Event::InlineMath(latex) => {
+                self.push_text(&format!("${latex}$"));
+            }
+            Event::DisplayMath(latex) => {
+                let is_table_cell = matches!(self.blocks.last(), Some(BlockContainer::TableCell(_)));
+                if is_table_cell {
+                    self.push_text(&format!("$${latex}$$"));
+                } else {
+                    let flushed = match self.blocks.last_mut() {
+                        Some(BlockContainer::Paragraph(inlines)) if !inlines.is_empty() => {
+                            Some(std::mem::take(inlines))
+                        }
+                        _ => None,
+                    };
+                    if let Some(inlines) = flushed {
+                        self.push_block_past_paragraph(FfiMdBlock::Paragraph { inlines });
+                    }
+                    self.push_block_past_paragraph(FfiMdBlock::MathBlock {
+                        latex: latex.trim().to_owned(),
+                    });
+                }
+            }
+            Event::SoftBreak | Event::HardBreak => {
+                self.push_text("\n");
+            }
+            Event::Rule => {
+                self.push_block(FfiMdBlock::Rule);
+            }
+            _ => {}
+        }
+    }
+
+    fn commit_frame(&mut self, frame: BlockContainer, end_range: Option<Range<usize>>) {
+        match frame {
+            BlockContainer::Root(v) => {
+                self.blocks.push(BlockContainer::Root(v));
+            }
+            BlockContainer::Quote(children) => {
+                self.push_block(FfiMdBlock::Quote { children });
+            }
+            BlockContainer::List { ordered, items } => {
+                self.push_block(FfiMdBlock::ListBlock { ordered, items });
+            }
+            BlockContainer::ListItem(blocks) => {
+                if let Some(BlockContainer::List { items, .. }) = self.blocks.last_mut() {
+                    items.push(FfiMdBlockList { blocks });
+                }
+            }
+            BlockContainer::Table { header, rows } => {
+                self.push_block(FfiMdBlock::Table { header, rows });
+            }
+            BlockContainer::TableHead(cells) => {
+                if let Some(BlockContainer::Table { header, .. }) = self.blocks.last_mut() {
+                    *header = cells;
+                }
+            }
+            BlockContainer::TableRow(cells) => {
+                if let Some(BlockContainer::Table { rows, .. }) = self.blocks.last_mut() {
+                    rows.push(FfiMdTableRow { cells });
+                }
+            }
+            BlockContainer::TableCell(inlines) => {
+                let cell = FfiMdInlineList { inlines };
+                match self.blocks.last_mut() {
+                    Some(BlockContainer::TableHead(cells))
+                    | Some(BlockContainer::TableRow(cells)) => cells.push(cell),
+                    _ => {}
+                }
+            }
+            BlockContainer::Heading { level, inlines } => {
+                self.push_block(FfiMdBlock::Heading { level, inlines });
+            }
+            BlockContainer::Paragraph(inlines) => {
+                if !inlines.is_empty() {
+                    self.push_block(FfiMdBlock::Paragraph { inlines });
+                }
+            }
+            BlockContainer::CodeBlock {
+                language,
+                code,
+                fenced,
+                start_offset,
+            } => {
+                let closed = if !fenced {
+                    true
+                } else {
+                    let end = end_range.map(|r| r.end).unwrap_or(self.src.len());
+                    fenced_block_is_closed(self.src, &(start_offset..end))
+                };
+                self.push_block(FfiMdBlock::CodeBlock {
+                    language,
+                    code,
+                    closed,
+                });
+            }
+        }
+    }
+
+    fn push_block(&mut self, block: FfiMdBlock) {
+        match self.blocks.last_mut() {
+            Some(BlockContainer::Root(v))
+            | Some(BlockContainer::Quote(v))
+            | Some(BlockContainer::ListItem(v)) => v.push(block),
+            _ => {}
+        }
+    }
+
+    fn push_block_past_paragraph(&mut self, block: FfiMdBlock) {
+        for frame in self.blocks.iter_mut().rev() {
+            match frame {
+                BlockContainer::Root(v)
+                | BlockContainer::Quote(v)
+                | BlockContainer::ListItem(v) => {
+                    v.push(block);
+                    return;
+                }
+                _ => {}
+            }
+        }
+    }
+
+    fn push_text(&mut self, text: &str) {
+        if text.is_empty() {
+            return;
+        }
+        let target = self.current_inline_vec();
+        if let Some(target) = target {
+            if let Some(FfiMdInline::Text { text: prev }) = target.last_mut() {
+                prev.push_str(text);
+                return;
+            }
+            target.push(FfiMdInline::Text {
+                text: text.to_owned(),
+            });
+        }
+    }
+
+    fn push_inline(&mut self, node: FfiMdInline) {
+        if let Some(target) = self.current_inline_vec() {
+            target.push(node);
+        }
+    }
+
+    fn current_inline_vec(&mut self) -> Option<&mut Vec<FfiMdInline>> {
+        if let Some(frame) = self.inlines.last_mut() {
+            return Some(match frame {
+                InlineContainer::Bold(v)
+                | InlineContainer::Italic(v)
+                | InlineContainer::Link { children: v, .. } => v,
+            });
+        }
+        match self.blocks.last_mut() {
+            Some(BlockContainer::Heading { inlines, .. })
+            | Some(BlockContainer::Paragraph(inlines))
+            | Some(BlockContainer::TableCell(inlines)) => Some(inlines),
+            Some(BlockContainer::ListItem(blocks))
+            | Some(BlockContainer::Quote(blocks))
+            | Some(BlockContainer::Root(blocks)) => {
+                if !matches!(blocks.last(), Some(FfiMdBlock::Paragraph { .. })) {
+                    blocks.push(FfiMdBlock::Paragraph {
+                        inlines: Vec::new(),
+                    });
+                }
+                match blocks.last_mut() {
+                    Some(FfiMdBlock::Paragraph { inlines }) => Some(inlines),
+                    _ => None,
+                }
+            }
+            _ => None,
+        }
+    }
+}
+
+fn heading_level(level: HeadingLevel) -> i32 {
+    match level {
+        HeadingLevel::H1 => 1,
+        HeadingLevel::H2 => 2,
+        HeadingLevel::H3 => 3,
+        HeadingLevel::H4 => 4,
+        HeadingLevel::H5 => 5,
+        HeadingLevel::H6 => 6,
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use proptest::prelude::*;
+
+    #[test]
+    fn parses_all_supported_blocks_and_unclosed_fence() {
+        let mut lexer = MarkdownLexer::new();
+        let snap1 = lexer.append("# Judul\n\nParagraf **tebal** *miring* `kode` [link](https://a.id)\n\n```rust\nfn main() {\n");
+        assert!(matches!(snap1[0], FfiMdBlock::Heading { level: 1, .. }));
+        assert!(matches!(snap1[1], FfiMdBlock::Paragraph { .. }));
+        assert!(matches!(
+            &snap1[2],
+            FfiMdBlock::CodeBlock { language: Some(l), closed: false, .. } if l == "rust"
+        ));
+
+        let snap2 = lexer.append("}\n```\n\n> Kutipan\n\n- satu\n  1. sub\n\n| A | B |\n|---|---|\n| 1 | 2 |\n\n$$\nx^2 + y^2 = z^2\n$$\n\n---\n");
+        let final_blocks = lexer.finish();
+        assert_eq!(snap2, final_blocks);
+
+        assert!(matches!(final_blocks[2], FfiMdBlock::CodeBlock { closed: true, .. }));
+        assert!(matches!(final_blocks[3], FfiMdBlock::Quote { .. }));
+        assert!(matches!(final_blocks[4], FfiMdBlock::ListBlock { ordered: false, .. }));
+        assert!(matches!(final_blocks[5], FfiMdBlock::Table { .. }));
+        assert!(matches!(&final_blocks[6], FfiMdBlock::MathBlock { latex } if latex == "x^2 + y^2 = z^2"));
+        assert!(matches!(final_blocks[7], FfiMdBlock::Rule));
+    }
+
+    #[test]
+    fn incremental_parsing_is_subquadratic_for_large_stream() {
+        let mut lexer = MarkdownLexer::new();
+        let mut doc = String::new();
+        for i in 0..400 {
+            let para = format!("Paragraph number {i} with some **bold** text and `code`.\n\n");
+            doc.push_str(&para);
+            lexer.append(&para);
+        }
+        let blocks = lexer.finish();
+        assert_eq!(blocks.len(), 400);
+        // Quadratic re-parsing would parse ~400*400/2 * 56 = ~4.5 MB; incremental stays < 6x doc len.
+        assert!(
+            lexer.total_bytes_parsed < doc.len() * 6,
+            "parsed {} bytes for {} byte doc",
+            lexer.total_bytes_parsed,
+            doc.len()
+        );
+    }
+
+    #[test]
+    fn handles_retroactive_link_reference_definition() {
+        let mut lexer = MarkdownLexer::new();
+        lexer.append("See [guide] for details.\n\nAnother paragraph.\n\n");
+        lexer.append("[guide]: https://example.com\n");
+        let inc = lexer.finish();
+        let full = parse_markdown("See [guide] for details.\n\nAnother paragraph.\n\n[guide]: https://example.com\n");
+        assert_eq!(inc, full);
+    }
+
+    fn markdown_block_strategy() -> impl Strategy<Value = String> {
+        prop_oneof![
+            Just("# Heading 1\n\n".to_owned()),
+            Just("## Heading 2\n\n".to_owned()),
+            Just("Plain paragraph with **bold**, *italic*, `code`, and emoji 🚀.\n\n".to_owned()),
+            Just("Paragraph [ref] text.\n\n".to_owned()),
+            Just("[ref]: https://example.com\n\n".to_owned()),
+            Just("```kotlin\nval x = 1\n```\n\n".to_owned()),
+            Just("~~~\nraw\n\ntilde\n~~~\n\n".to_owned()),
+            Just("> quoted line\n\n".to_owned()),
+            Just("- item one\n- item two\n  - nested\n\n".to_owned()),
+            Just("1. first\n2. second\n\n".to_owned()),
+            Just("| K | V |\n|---|---|\n| a | b |\n\n".to_owned()),
+            Just("$$\na + b\n$$\n\n".to_owned()),
+            Just("---\n\n".to_owned()),
+            Just("Line with\r\nCRLF break.\r\n\r\n".to_owned()),
+            Just("<!-- html\n\ncomment -->\n\n".to_owned()),
+        ]
+    }
+
+    proptest! {
+        #[test]
+        fn incremental_matches_single_pass_across_random_splits(
+            parts in prop::collection::vec(markdown_block_strategy(), 1..15),
+            raw_cuts in prop::collection::vec(any::<usize>(), 0..30),
+        ) {
+            let doc = parts.concat();
+            let char_offsets: Vec<usize> = doc.char_indices().map(|(i, _)| i).chain(std::iter::once(doc.len())).collect();
+            let mut cuts: Vec<usize> = raw_cuts
+                .into_iter()
+                .map(|c| char_offsets[c % char_offsets.len()])
+                .collect();
+            cuts.sort_unstable();
+            cuts.dedup();
+
+            let mut lexer = MarkdownLexer::new();
+            let mut prev = 0;
+            for cut in cuts {
+                lexer.append(&doc[prev..cut]);
+                prev = cut;
+            }
+            lexer.append(&doc[prev..]);
+            let inc = lexer.finish();
+            let full = parse_markdown(&doc);
+            prop_assert_eq!(inc, full);
+        }
+    }
+}

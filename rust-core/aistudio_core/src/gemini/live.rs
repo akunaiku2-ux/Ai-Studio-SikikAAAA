@@ -1,0 +1,670 @@
+#![cfg_attr(not(test), deny(clippy::unwrap_used, clippy::expect_used, clippy::panic))]
+
+use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::Arc;
+
+use base64::engine::general_purpose::STANDARD as BASE64;
+use base64::Engine;
+use bytes::Bytes;
+use futures_util::{SinkExt, StreamExt};
+use serde_json::{json, Map, Value};
+use tokio::net::TcpStream;
+use tokio::sync::mpsc;
+use tokio_tungstenite::tungstenite::http::Uri;
+use tokio_tungstenite::tungstenite::protocol::frame::coding::CloseCode;
+use tokio_tungstenite::tungstenite::protocol::CloseFrame;
+use tokio_tungstenite::tungstenite::{ClientRequestBuilder, Error as WsError, Message};
+use tokio_tungstenite::{connect_async, MaybeTlsStream, WebSocketStream};
+
+use crate::error::{sanitize_error_text, CoreError, CoreResult};
+use crate::gemini::wire::{normalize_model_path, strip_model_prefix};
+use crate::gemini::{GeminiClient, API_KEY_HEADER};
+use crate::runtime::{install_crypto_provider, RuntimeConfig};
+use crate::types::{FfiAuthContext, FfiLiveConfig, FfiLiveEvent};
+
+const OUTBOUND_CHANNEL_CAPACITY: usize = 64;
+const LIVE_WS_PATH: &str =
+    "/ws/google.ai.generativelanguage.v1beta.GenerativeService.BidiGenerateContent";
+
+type WsStream = WebSocketStream<MaybeTlsStream<TcpStream>>;
+
+#[derive(Debug)]
+enum LiveCommand {
+    Json(String),
+    Close,
+}
+
+#[derive(Debug)]
+pub struct LiveSessionHandle {
+    tx: mpsc::Sender<LiveCommand>,
+    closed: Arc<AtomicBool>,
+}
+
+impl LiveSessionHandle {
+    pub async fn send_audio(&self, pcm16k: Vec<u8>) -> CoreResult<()> {
+        let msg = json!({
+            "realtimeInput": {
+                "audio": {
+                    "mimeType": "audio/pcm;rate=16000",
+                    "data": BASE64.encode(pcm16k),
+                }
+            }
+        });
+        self.send_json(msg).await
+    }
+
+    pub async fn send_video_frame(&self, jpeg: Vec<u8>) -> CoreResult<()> {
+        let msg = json!({
+            "realtimeInput": {
+                "video": {
+                    "mimeType": "image/jpeg",
+                    "data": BASE64.encode(jpeg),
+                }
+            }
+        });
+        self.send_json(msg).await
+    }
+
+    pub async fn send_text(&self, text: String) -> CoreResult<()> {
+        let msg = json!({ "realtimeInput": { "text": text } });
+        self.send_json(msg).await
+    }
+
+    pub async fn close(&self) -> CoreResult<()> {
+        self.closed.store(true, Ordering::SeqCst);
+        let _ = self.tx.send(LiveCommand::Close).await;
+        Ok(())
+    }
+
+    async fn send_json(&self, val: Value) -> CoreResult<()> {
+        if self.closed.load(Ordering::SeqCst) {
+            return Err(CoreError::Network {
+                detail: "live session is closed".to_owned(),
+            });
+        }
+        let text = serde_json::to_string(&val).map_err(|e| CoreError::Parse {
+            detail: format!("failed to encode live message: {e}"),
+        })?;
+        self.tx
+            .send(LiveCommand::Json(text))
+            .await
+            .map_err(|_| CoreError::Network {
+                detail: "live session channel closed".to_owned(),
+            })
+    }
+}
+
+pub async fn connect<F>(
+    cfg: Arc<RuntimeConfig>,
+    auth: &FfiAuthContext,
+    live_cfg: FfiLiveConfig,
+    on_event: F,
+) -> CoreResult<LiveSessionHandle>
+where
+    F: Fn(FfiLiveEvent) + Send + Sync + 'static,
+{
+    let api_key = GeminiClient::require_api_key(auth)?.to_owned();
+    let ws = dial_and_setup(&cfg, &api_key, &live_cfg, None).await?;
+    let (tx, rx) = mpsc::channel(OUTBOUND_CHANNEL_CAPACITY);
+    let closed = Arc::new(AtomicBool::new(false));
+    let closed_loop = Arc::clone(&closed);
+
+    tokio::spawn(async move {
+        run_session_loop(ws, cfg, api_key, live_cfg, rx, closed_loop, on_event).await;
+    });
+
+    Ok(LiveSessionHandle { tx, closed })
+}
+
+async fn dial_and_setup(
+    cfg: &RuntimeConfig,
+    api_key: &str,
+    live_cfg: &FfiLiveConfig,
+    resume_handle: Option<&str>,
+) -> CoreResult<WsStream> {
+    install_crypto_provider();
+    let url = format!("{}{LIVE_WS_PATH}", cfg.gemini_ws_base_url.trim_end_matches('/'));
+    let uri: Uri = url.parse().map_err(|e| CoreError::BadRequest {
+        detail: format!("invalid Live API WebSocket URI: {e}"),
+    })?;
+    let req = ClientRequestBuilder::new(uri).with_header(API_KEY_HEADER, api_key);
+
+    let (mut ws, _resp) = tokio::time::timeout(cfg.connect_timeout, connect_async(req))
+        .await
+        .map_err(|_| CoreError::Timeout)?
+        .map_err(map_ws_error)?;
+
+    let setup_payload = build_setup_message(live_cfg, resume_handle);
+    let setup_str = serde_json::to_string(&setup_payload).map_err(|e| CoreError::Parse {
+        detail: format!("failed to encode live setup: {e}"),
+    })?;
+    ws.send(Message::Text(setup_str.into()))
+        .await
+        .map_err(map_ws_error)?;
+
+    // Wait for `setupComplete` before resolving `liveConnect`.
+    tokio::time::timeout(cfg.connect_timeout, async {
+        while let Some(frame) = ws.next().await {
+            let msg = frame.map_err(map_ws_error)?;
+            match msg {
+                Message::Text(txt) => {
+                    if is_setup_complete(txt.as_str())? {
+                        return Ok(());
+                    }
+                }
+                Message::Binary(bin) => {
+                    let s = std::str::from_utf8(&bin).map_err(|e| CoreError::Parse {
+                        detail: format!("invalid UTF-8 in setup frame: {e}"),
+                    })?;
+                    if is_setup_complete(s)? {
+                        return Ok(());
+                    }
+                }
+                Message::Ping(payload) => {
+                    let _ = ws.send(Message::Pong(payload)).await;
+                }
+                Message::Close(_) => {
+                    return Err(CoreError::Network {
+                        detail: "server closed live connection during setup".to_owned(),
+                    });
+                }
+                _ => {}
+            }
+        }
+        Err(CoreError::Network {
+            detail: "live connection ended before setupComplete".to_owned(),
+        })
+    })
+    .await
+    .map_err(|_| CoreError::Timeout)??;
+
+    Ok(ws)
+}
+
+fn is_setup_complete(raw: &str) -> CoreResult<bool> {
+    let val: Value = serde_json::from_str(raw).map_err(|e| CoreError::Parse {
+        detail: format!("invalid JSON during live setup: {e}"),
+    })?;
+    Ok(val.get("setupComplete").is_some())
+}
+
+fn build_setup_message(cfg: &FfiLiveConfig, resume_handle: Option<&str>) -> Value {
+    let short = strip_model_prefix(&cfg.model).to_ascii_lowercase();
+    // Per Oct 2026 Gemini Live API capabilities: enableAffectiveDialog was removed on Gemini 3/4
+    // Live models, and proactiveAudio is permanently enabled on Gemini 3.8/4 Live (unsupported on
+    // 3.1). Both are only sent for Gemini 2.5 Live models when explicitly enabled.
+    let supports_legacy_live_flags = short.starts_with("gemini-2.5");
+
+    let modality = if cfg.response_audio { "AUDIO" } else { "TEXT" };
+    let mut gen_cfg = Map::new();
+    gen_cfg.insert("responseModalities".to_owned(), json!([modality]));
+    if cfg.response_audio && !cfg.voice_name.trim().is_empty() {
+        gen_cfg.insert(
+            "speechConfig".to_owned(),
+            json!({
+                "voiceConfig": {
+                    "prebuiltVoiceConfig": { "voiceName": cfg.voice_name.trim() }
+                }
+            }),
+        );
+    }
+    if cfg.affective_dialog && supports_legacy_live_flags {
+        gen_cfg.insert("enableAffectiveDialog".to_owned(), json!(true));
+    }
+
+    let mut setup = Map::new();
+    setup.insert("model".to_owned(), json!(normalize_model_path(&cfg.model)));
+    setup.insert("generationConfig".to_owned(), Value::Object(gen_cfg));
+    setup.insert("inputAudioTranscription".to_owned(), json!({}));
+    setup.insert("outputAudioTranscription".to_owned(), json!({}));
+
+    if let Some(sys) = cfg.system_instruction.as_deref().filter(|s| !s.is_empty()) {
+        setup.insert(
+            "systemInstruction".to_owned(),
+            json!({ "parts": [{ "text": sys }] }),
+        );
+    }
+    if cfg.proactive_audio && supports_legacy_live_flags {
+        setup.insert("proactivity".to_owned(), json!({ "proactiveAudio": true }));
+    }
+    let mut resumption = Map::new();
+    if let Some(handle) = resume_handle {
+        resumption.insert("handle".to_owned(), json!(handle));
+    }
+    setup.insert("sessionResumption".to_owned(), Value::Object(resumption));
+
+    json!({ "setup": Value::Object(setup) })
+}
+
+async fn run_session_loop<F>(
+    mut ws: WsStream,
+    cfg: Arc<RuntimeConfig>,
+    api_key: String,
+    live_cfg: FfiLiveConfig,
+    mut rx: mpsc::Receiver<LiveCommand>,
+    closed: Arc<AtomicBool>,
+    on_event: F,
+) where
+    F: Fn(FfiLiveEvent) + Send + Sync + 'static,
+{
+    let mut resume_handle: Option<String> = None;
+    let mut reconnects: usize = 0;
+
+    loop {
+        let mut ping_interval = tokio::time::interval(cfg.ws_ping_interval);
+        ping_interval.tick().await; // skip immediate tick
+        let mut wants_reconnect = false;
+        let mut last_error: Option<CoreError> = None;
+
+        loop {
+            tokio::select! {
+                biased;
+                cmd = rx.recv() => {
+                    match cmd {
+                        Some(LiveCommand::Json(txt)) => {
+                            if let Err(e) = ws.send(Message::Text(txt.into())).await {
+                                last_error = Some(map_ws_error(e));
+                                break;
+                            }
+                        }
+                        Some(LiveCommand::Close) | None => {
+                            closed.store(true, Ordering::SeqCst);
+                            let _ = ws.send(Message::Close(Some(CloseFrame {
+                                code: CloseCode::Normal,
+                                reason: "client closed".into(),
+                            }))).await;
+                            let _ = ws.close(None).await;
+                            return;
+                        }
+                    }
+                }
+                _ = ping_interval.tick() => {
+                    if let Err(e) = ws.send(Message::Ping(Bytes::new())).await {
+                        last_error = Some(map_ws_error(e));
+                        break;
+                    }
+                }
+                incoming = ws.next() => {
+                    match incoming {
+                        Some(Ok(Message::Text(txt))) => {
+                            if handle_server_json(
+                                txt.as_str(),
+                                &live_cfg,
+                                &mut resume_handle,
+                                &on_event,
+                            ) {
+                                wants_reconnect = true;
+                                break;
+                            }
+                        }
+                        Some(Ok(Message::Binary(bin))) => {
+                            if let Ok(txt) = std::str::from_utf8(&bin) {
+                                if handle_server_json(
+                                    txt,
+                                    &live_cfg,
+                                    &mut resume_handle,
+                                    &on_event,
+                                ) {
+                                    wants_reconnect = true;
+                                    break;
+                                }
+                            }
+                        }
+                        Some(Ok(Message::Ping(payload))) => {
+                            let _ = ws.send(Message::Pong(payload)).await;
+                        }
+                        Some(Ok(Message::Close(frame))) => {
+                            if closed.load(Ordering::SeqCst) {
+                                return;
+                            }
+                            let code = frame.as_ref().map(|f| u16::from(f.code)).unwrap_or(1000);
+                            if code == 1000 && !wants_reconnect {
+                                closed.store(true, Ordering::SeqCst);
+                                return;
+                            }
+                            let reason = frame
+                                .map(|f| format!("ws close {code}: {}", f.reason))
+                                .unwrap_or_else(|| format!("ws close {code}"));
+                            last_error = Some(CoreError::Network { detail: reason });
+                            if matches!(code, 1006 | 1011 | 1012 | 1013) {
+                                wants_reconnect = true;
+                            }
+                            break;
+                        }
+                        Some(Err(e)) => {
+                            last_error = Some(map_ws_error(e));
+                            wants_reconnect = true;
+                            break;
+                        }
+                        None => {
+                            if closed.load(Ordering::SeqCst) {
+                                return;
+                            }
+                            last_error = Some(CoreError::Network {
+                                detail: "live WebSocket stream ended unexpectedly".to_owned(),
+                            });
+                            wants_reconnect = true;
+                            break;
+                        }
+                        Some(Ok(_)) => {}
+                    }
+                }
+            }
+        }
+
+        if closed.load(Ordering::SeqCst) {
+            return;
+        }
+        if !wants_reconnect || reconnects >= cfg.ws_max_reconnects {
+            closed.store(true, Ordering::SeqCst);
+            if let Some(err) = last_error {
+                on_event(FfiLiveEvent::Failed { error: err });
+            }
+            return;
+        }
+
+        let _ = ws.close(None).await;
+        let reconnected = loop {
+            if closed.load(Ordering::SeqCst) {
+                return;
+            }
+            if reconnects >= cfg.ws_max_reconnects {
+                break None;
+            }
+            reconnects += 1;
+            let backoff = cfg.retry_base_delay.saturating_mul(reconnects as u32);
+            tokio::time::sleep(backoff).await;
+            if closed.load(Ordering::SeqCst) {
+                return;
+            }
+            match dial_and_setup(&cfg, &api_key, &live_cfg, resume_handle.as_deref()).await {
+                Ok(new_ws) => break Some(new_ws),
+                Err(err) => last_error = Some(err),
+            }
+        };
+        match reconnected {
+            Some(new_ws) => {
+                ws = new_ws;
+                reconnects = 0;
+            }
+            None => {
+                closed.store(true, Ordering::SeqCst);
+                if let Some(err) = last_error {
+                    on_event(FfiLiveEvent::Failed { error: err });
+                }
+                return;
+            }
+        }
+    }
+}
+
+/// Returns `true` when the server requests a planned disconnect (`goAway`).
+fn handle_server_json<F: Fn(FfiLiveEvent)>(
+    raw: &str,
+    live_cfg: &FfiLiveConfig,
+    resume_handle: &mut Option<String>,
+    on_event: &F,
+) -> bool {
+    let Ok(val) = serde_json::from_str::<Value>(raw) else {
+        on_event(FfiLiveEvent::Failed {
+            error: CoreError::Parse {
+                detail: "invalid JSON from Live API server".to_owned(),
+            },
+        });
+        return false;
+    };
+
+    if let Some(handle) = val
+        .get("sessionResumptionUpdate")
+        .and_then(|u| u.get("newHandle"))
+        .and_then(Value::as_str)
+        .filter(|s| !s.is_empty())
+    {
+        *resume_handle = Some(handle.to_owned());
+    }
+
+    if let Some(sc) = val.get("serverContent").and_then(Value::as_object) {
+        if let Some(txt) = sc
+            .get("inputTranscription")
+            .and_then(|t| t.get("text"))
+            .and_then(Value::as_str)
+            .filter(|s| !s.is_empty())
+        {
+            on_event(FfiLiveEvent::Transcript {
+                text: txt.to_owned(),
+                from_user: true,
+            });
+        }
+        if let Some(parts) = sc
+            .get("modelTurn")
+            .and_then(|m| m.get("parts"))
+            .and_then(Value::as_array)
+        {
+            for part in parts {
+                if let Some(inline) = part.get("inlineData").and_then(Value::as_object) {
+                    if let Some(b64) = inline.get("data").and_then(Value::as_str) {
+                        if let Ok(bytes) = BASE64.decode(b64.trim()) {
+                            on_event(FfiLiveEvent::AudioChunk { pcm24k: bytes });
+                        }
+                    }
+                } else if !live_cfg.response_audio
+                    && !part.get("thought").and_then(Value::as_bool).unwrap_or(false)
+                {
+                    if let Some(txt) = part.get("text").and_then(Value::as_str).filter(|s| !s.is_empty())
+                    {
+                        on_event(FfiLiveEvent::Transcript {
+                            text: txt.to_owned(),
+                            from_user: false,
+                        });
+                    }
+                }
+            }
+        }
+        if let Some(txt) = sc
+            .get("outputTranscription")
+            .and_then(|t| t.get("text"))
+            .and_then(Value::as_str)
+            .filter(|s| !s.is_empty())
+        {
+            on_event(FfiLiveEvent::Transcript {
+                text: txt.to_owned(),
+                from_user: false,
+            });
+        }
+        if sc.get("interrupted").and_then(Value::as_bool).unwrap_or(false) {
+            on_event(FfiLiveEvent::Interrupted);
+        }
+        if sc.get("turnComplete").and_then(Value::as_bool).unwrap_or(false) {
+            on_event(FfiLiveEvent::TurnComplete);
+        }
+    }
+
+    val.get("goAway").is_some()
+}
+
+fn map_ws_error(err: WsError) -> CoreError {
+    match err {
+        WsError::Http(resp) => {
+            let code = resp.status().as_u16();
+            match code {
+                400 => CoreError::BadRequest {
+                    detail: "live WebSocket HTTP 400".to_owned(),
+                },
+                401 => CoreError::Unauthorized {
+                    detail: "live WebSocket HTTP 401".to_owned(),
+                },
+                403 => CoreError::Forbidden {
+                    detail: "live WebSocket HTTP 403".to_owned(),
+                },
+                429 => CoreError::RateLimited {
+                    retry_after_seconds: None,
+                },
+                _ => CoreError::Network {
+                    detail: format!("live WebSocket HTTP {code}"),
+                },
+            }
+        }
+        other => CoreError::Network {
+            detail: sanitize_error_text(&other.to_string()),
+        },
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use std::sync::Mutex;
+    use std::time::Duration;
+    use tokio::net::TcpListener;
+    use tokio_tungstenite::accept_async;
+
+    #[tokio::test]
+    async fn live_session_handshake_io_and_go_away_reconnect() {
+        let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
+        let addr = listener.local_addr().unwrap();
+
+        tokio::spawn(async move {
+            // Connection 1: setup -> receive audio -> emit audio + transcript + resumption + goAway
+            let (stream1, _) = listener.accept().await.unwrap();
+            let mut ws1 = accept_async(stream1).await.unwrap();
+            let setup1 = ws1.next().await.unwrap().unwrap();
+            let setup1_json: Value = serde_json::from_str(setup1.to_text().unwrap()).unwrap();
+            assert_eq!(setup1_json["setup"]["model"], "models/gemini-3.8-live");
+            assert!(setup1_json["setup"]["generationConfig"]
+                .get("enableAffectiveDialog")
+                .is_none());
+            assert!(setup1_json["setup"].get("proactivity").is_none());
+
+            ws1.send(Message::Text(r#"{"setupComplete":{}}"#.into()))
+                .await
+                .unwrap();
+
+            let audio_in = ws1.next().await.unwrap().unwrap();
+            assert!(audio_in.to_text().unwrap().contains("audio/pcm;rate=16000"));
+
+            let reply = json!({
+                "sessionResumptionUpdate": {"newHandle": "handle-v2"},
+                "serverContent": {
+                    "inputTranscription": {"text": "Halo"},
+                    "modelTurn": {"parts": [{"inlineData": {"mimeType": "audio/pcm;rate=24000", "data": BASE64.encode(b"\x01\x02")}}]},
+                    "outputTranscription": {"text": "Hai"},
+                    "interrupted": true,
+                    "turnComplete": true
+                }
+            });
+            ws1.send(Message::Text(reply.to_string().into()))
+                .await
+                .unwrap();
+            ws1.send(Message::Text(r#"{"goAway":{"timeLeft":"1s"}}"#.into()))
+                .await
+                .unwrap();
+
+            // Connection 2: verify resume handle passed and respond to text.
+            let (stream2, _) = listener.accept().await.unwrap();
+            let mut ws2 = accept_async(stream2).await.unwrap();
+            let setup2 = ws2.next().await.unwrap().unwrap();
+            let setup2_json: Value = serde_json::from_str(setup2.to_text().unwrap()).unwrap();
+            assert_eq!(
+                setup2_json["setup"]["sessionResumption"]["handle"],
+                "handle-v2"
+            );
+            ws2.send(Message::Text(r#"{"setupComplete":{}}"#.into()))
+                .await
+                .unwrap();
+
+            let txt_in = ws2.next().await.unwrap().unwrap();
+            assert!(txt_in.to_text().unwrap().contains("after-reconnect"));
+            ws2.send(Message::Text(
+                r#"{"serverContent":{"outputTranscription":{"text":"resumed"}}}"#.into(),
+            ))
+            .await
+            .unwrap();
+            let _ = ws2.next().await; // close frame
+        });
+
+        let cfg = Arc::new(RuntimeConfig {
+            gemini_ws_base_url: format!("ws://{addr}"),
+            retry_base_delay: Duration::from_millis(5),
+            ws_ping_interval: Duration::from_secs(60),
+            ws_max_reconnects: 2,
+            ..Default::default()
+        });
+        let auth = FfiAuthContext {
+            api_key: Some("k".to_owned()),
+            drive_access_token: None,
+        };
+        let live_cfg = FfiLiveConfig {
+            model: "gemini-3.8-live".to_owned(),
+            voice_name: "Puck".to_owned(),
+            response_audio: true,
+            system_instruction: Some("Helpful".to_owned()),
+            affective_dialog: true,
+            proactive_audio: true,
+            with_video: false,
+        };
+
+        let events = Arc::new(Mutex::new(Vec::<FfiLiveEvent>::new()));
+        let ev_clone = Arc::clone(&events);
+        let session = connect(cfg, &auth, live_cfg, move |e| {
+            ev_clone.lock().unwrap().push(e);
+        })
+        .await
+        .unwrap();
+
+        session.send_audio(vec![0, 1, 2, 3]).await.unwrap();
+        tokio::time::sleep(Duration::from_millis(80)).await;
+        session.send_text("after-reconnect".to_owned()).await.unwrap();
+        tokio::time::sleep(Duration::from_millis(80)).await;
+        session.close().await.unwrap();
+
+        let captured = events.lock().unwrap().clone();
+        assert!(captured.contains(&FfiLiveEvent::AudioChunk {
+            pcm24k: vec![1, 2]
+        }));
+        assert!(captured.contains(&FfiLiveEvent::Transcript {
+            text: "Halo".to_owned(),
+            from_user: true
+        }));
+        assert!(captured.contains(&FfiLiveEvent::Transcript {
+            text: "Hai".to_owned(),
+            from_user: false
+        }));
+        assert!(captured.contains(&FfiLiveEvent::Interrupted));
+        assert!(captured.contains(&FfiLiveEvent::TurnComplete));
+        assert!(captured.contains(&FfiLiveEvent::Transcript {
+            text: "resumed".to_owned(),
+            from_user: false
+        }));
+    }
+
+    #[test]
+    fn setup_includes_affective_and_proactive_only_for_gemini_2_5() {
+        let base = FfiLiveConfig {
+            model: "gemini-2.5-flash-live-preview".to_owned(),
+            voice_name: "Puck".to_owned(),
+            response_audio: true,
+            system_instruction: None,
+            affective_dialog: true,
+            proactive_audio: true,
+            with_video: false,
+        };
+        let legacy = build_setup_message(&base, None);
+        assert_eq!(
+            legacy["setup"]["generationConfig"]["enableAffectiveDialog"],
+            true
+        );
+        assert_eq!(legacy["setup"]["proactivity"]["proactiveAudio"], true);
+
+        let modern = build_setup_message(
+            &FfiLiveConfig {
+                model: "gemini-4-live".to_owned(),
+                ..base
+            },
+            None,
+        );
+        assert!(modern["setup"]["generationConfig"]
+            .get("enableAffectiveDialog")
+            .is_none());
+        assert!(modern["setup"].get("proactivity").is_none());
+    }
+}

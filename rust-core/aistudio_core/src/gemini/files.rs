@@ -1,0 +1,396 @@
+#![cfg_attr(not(test), deny(clippy::unwrap_used, clippy::expect_used, clippy::panic))]
+
+use std::io::SeekFrom;
+use std::sync::Arc;
+use std::time::Instant;
+
+use reqwest::header::{CONTENT_LENGTH, CONTENT_TYPE, LOCATION};
+use serde_json::{json, Value};
+use tokio::fs::File;
+use tokio::io::{AsyncReadExt, AsyncSeekExt};
+
+use crate::error::{CoreError, CoreResult};
+use crate::gemini::{sleep_or_cancel, GeminiClient, API_KEY_HEADER};
+use crate::runtime::with_retry;
+use crate::types::{CancelToken, FfiAuthContext, FfiUploadEvent};
+
+pub async fn upload_file<F>(
+    client: &GeminiClient,
+    auth: &FfiAuthContext,
+    local_path: &str,
+    mime_type: &str,
+    display_name: &str,
+    cancel: &Arc<CancelToken>,
+    mut on_event: F,
+) -> CoreResult<()>
+where
+    F: FnMut(FfiUploadEvent),
+{
+    let api_key = GeminiClient::require_api_key(auth)?;
+    let mut file = File::open(local_path).await.map_err(|e| CoreError::BadRequest {
+        detail: format!("cannot open local file: {e}"),
+    })?;
+    let meta = file.metadata().await.map_err(|e| CoreError::Internal {
+        detail: format!("cannot read file metadata: {e}"),
+    })?;
+    let total_bytes = meta.len();
+    let total_i64 = i64::try_from(total_bytes).map_err(|_| CoreError::BadRequest {
+        detail: "file exceeds supported size".to_owned(),
+    })?;
+
+    if cancel.is_cancelled() {
+        return Err(CoreError::Cancelled {
+            partial_text: String::new(),
+        });
+    }
+
+    // 1. Initiate resumable upload session.
+    let start_url = format!("{}/upload/v1beta/files", client.cfg.gemini_base_url);
+    let init_body = json!({ "file": { "displayName": display_name } });
+    let upload_url = with_retry(&client.cfg, || async {
+        let resp = client
+            .http
+            .post(&start_url)
+            .header(API_KEY_HEADER, api_key)
+            .header("X-Goog-Upload-Protocol", "resumable")
+            .header("X-Goog-Upload-Command", "start")
+            .header("X-Goog-Upload-Header-Content-Length", total_bytes.to_string())
+            .header("X-Goog-Upload-Header-Content-Type", mime_type)
+            .header(CONTENT_TYPE, "application/json")
+            .query(&[("uploadType", "resumable")])
+            .timeout(client.cfg.request_timeout)
+            .json(&init_body)
+            .send()
+            .await
+            .map_err(CoreError::from_reqwest)?;
+        let status = resp.status();
+        let headers = resp.headers().clone();
+        if !status.is_success() {
+            let text = resp.text().await.unwrap_or_default();
+            return Err(CoreError::from_http(status, &headers, &text));
+        }
+        headers
+            .get("x-goog-upload-url")
+            .or_else(|| headers.get(LOCATION))
+            .and_then(|v| v.to_str().ok())
+            .map(ToOwned::to_owned)
+            .ok_or_else(|| CoreError::Parse {
+                detail: "missing X-Goog-Upload-URL header in upload session response".to_owned(),
+            })
+    })
+    .await?;
+
+    on_event(FfiUploadEvent::Progress {
+        sent_bytes: 0,
+        total_bytes: total_i64,
+    });
+
+    // 2. Stream chunks from disk without loading the full file into memory.
+    let chunk_size = client.cfg.upload_chunk_bytes.max(1);
+    let mut offset: u64 = 0;
+    let mut buf = vec![0u8; chunk_size];
+    let mut final_json: Option<Value> = None;
+
+    loop {
+        if cancel.is_cancelled() {
+            return Err(CoreError::Cancelled {
+                partial_text: String::new(),
+            });
+        }
+        let read_len = read_full_chunk(&mut file, &mut buf).await?;
+        let is_last = offset.saturating_add(read_len as u64) >= total_bytes || read_len == 0;
+        let command = if is_last { "upload, finalize" } else { "upload" };
+        let payload = buf[..read_len].to_vec();
+
+        let mut attempt = 0usize;
+        let (next_offset, resp_body) = loop {
+            let send_fut = client
+                .http
+                .post(&upload_url)
+                .header(CONTENT_LENGTH, payload.len().to_string())
+                .header("X-Goog-Upload-Offset", offset.to_string())
+                .header("X-Goog-Upload-Command", command)
+                .timeout(client.cfg.request_timeout)
+                .body(payload.clone())
+                .send();
+
+            let resp_res = tokio::select! {
+                biased;
+                () = cancel.cancelled() => {
+                    return Err(CoreError::Cancelled { partial_text: String::new() });
+                }
+                r = send_fut => r,
+            };
+
+            let outcome = match resp_res {
+                Ok(resp) => {
+                    let status = resp.status();
+                    let headers = resp.headers().clone();
+                    let text = resp.text().await.unwrap_or_default();
+                    if status.is_success() {
+                        Ok(text)
+                    } else {
+                        Err(CoreError::from_http(status, &headers, &text))
+                    }
+                }
+                Err(e) => Err(CoreError::from_reqwest(e)),
+            };
+
+            match outcome {
+                Ok(text) => break (offset.saturating_add(read_len as u64), text),
+                Err(err) if attempt < client.cfg.max_retries && err.is_retryable() => {
+                    attempt += 1;
+                    sleep_or_cancel(client.cfg.retry_base_delay, cancel).await?;
+                    if let Ok(Some(server_offset)) = query_upload_offset(client, &upload_url).await {
+                        if server_offset != offset {
+                            file.seek(SeekFrom::Start(server_offset))
+                                .await
+                                .map_err(|e| CoreError::Internal {
+                                    detail: format!("failed to seek file during resume: {e}"),
+                                })?;
+                            break (server_offset, String::new());
+                        }
+                    }
+                }
+                Err(err) => return Err(err),
+            }
+        };
+
+        offset = next_offset;
+        on_event(FfiUploadEvent::Progress {
+            sent_bytes: i64::try_from(offset).unwrap_or(total_i64),
+            total_bytes: total_i64,
+        });
+
+        if is_last && offset >= total_bytes {
+            if resp_body.trim().is_empty() {
+                return Err(CoreError::Network {
+                    detail: "upload reached final offset without metadata response; please retry"
+                        .to_owned(),
+                });
+            }
+            let parsed: Value =
+                serde_json::from_str(resp_body.trim()).map_err(|e| CoreError::Parse {
+                    detail: format!("invalid file metadata JSON after upload finalize: {e}"),
+                })?;
+            final_json = Some(parsed);
+            break;
+        }
+    }
+
+    let created = final_json.ok_or_else(|| CoreError::Internal {
+        detail: "upload finalized without metadata".to_owned(),
+    })?;
+    let mut file_obj = created.get("file").cloned().unwrap_or(created);
+    let name = file_obj
+        .get("name")
+        .and_then(Value::as_str)
+        .ok_or_else(|| CoreError::Parse {
+            detail: "uploaded file metadata missing name".to_owned(),
+        })?
+        .to_owned();
+
+    // 3. Poll until file processing transitions to ACTIVE.
+    let start = Instant::now();
+    let mut delay = client.cfg.poll_initial_delay;
+    loop {
+        let state = file_obj
+            .get("state")
+            .and_then(Value::as_str)
+            .unwrap_or("ACTIVE");
+        match state {
+            "ACTIVE" => break,
+            "FAILED" => {
+                let msg = file_obj
+                    .get("error")
+                    .and_then(|e| e.get("message"))
+                    .and_then(Value::as_str)
+                    .unwrap_or("file processing failed");
+                return Err(CoreError::Internal {
+                    detail: msg.to_owned(),
+                });
+            }
+            _ => {
+                if start.elapsed() > client.cfg.poll_timeout {
+                    return Err(CoreError::Timeout);
+                }
+                sleep_or_cancel(delay, cancel).await?;
+                let poll_url = format!(
+                    "{}/v1beta/{}",
+                    client.cfg.gemini_base_url,
+                    name.trim_start_matches('/')
+                );
+                let polled = client.get_json_with_retry(&poll_url, api_key).await?;
+                file_obj = polled.get("file").cloned().unwrap_or(polled);
+                delay = (delay * 3 / 2).min(client.cfg.poll_max_delay);
+            }
+        }
+    }
+
+    let file_uri = file_obj
+        .get("uri")
+        .and_then(Value::as_str)
+        .unwrap_or_default()
+        .to_owned();
+    let resolved_mime = file_obj
+        .get("mimeType")
+        .and_then(Value::as_str)
+        .unwrap_or(mime_type)
+        .to_owned();
+    let resolved_name = file_obj
+        .get("name")
+        .and_then(Value::as_str)
+        .unwrap_or(&name)
+        .to_owned();
+
+    on_event(FfiUploadEvent::Done {
+        file_uri,
+        mime_type: resolved_mime,
+        name: resolved_name,
+    });
+    Ok(())
+}
+
+async fn read_full_chunk(file: &mut File, buf: &mut [u8]) -> CoreResult<usize> {
+    let mut filled = 0;
+    while filled < buf.len() {
+        let n = file
+            .read(&mut buf[filled..])
+            .await
+            .map_err(|e| CoreError::Internal {
+                detail: format!("failed reading local file: {e}"),
+            })?;
+        if n == 0 {
+            break;
+        }
+        filled += n;
+    }
+    Ok(filled)
+}
+
+async fn query_upload_offset(client: &GeminiClient, upload_url: &str) -> CoreResult<Option<u64>> {
+    let resp = client
+        .http
+        .post(upload_url)
+        .header("X-Goog-Upload-Command", "query")
+        .header(CONTENT_LENGTH, "0")
+        .timeout(client.cfg.request_timeout)
+        .send()
+        .await
+        .map_err(CoreError::from_reqwest)?;
+    if !resp.status().is_success() {
+        return Ok(None);
+    }
+    let offset = resp
+        .headers()
+        .get("x-goog-upload-size-received")
+        .and_then(|v| v.to_str().ok())
+        .and_then(|s| s.trim().parse::<u64>().ok());
+    Ok(offset)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::gemini::tests::{auth, mock_gemini};
+    use std::io::Write;
+    use tempfile::NamedTempFile;
+    use wiremock::matchers::{header, method, path};
+    use wiremock::{Mock, MockServer, ResponseTemplate};
+
+    #[tokio::test]
+    async fn resumable_chunked_upload_and_poll_active() {
+        let server = MockServer::start().await;
+        let client = mock_gemini(&server.uri()); // chunk_size = 16
+        let mut tmp = NamedTempFile::new().unwrap();
+        let data = b"0123456789abcdefABCDEF0123456789xyz"; // 35 bytes -> 3 chunks (16 + 16 + 3)
+        tmp.write_all(data).unwrap();
+        tmp.flush().unwrap();
+
+        let upload_session = format!("{}/upload-session/abc", server.uri());
+        Mock::given(method("POST"))
+            .and(path("/upload/v1beta/files"))
+            .and(header("x-goog-upload-command", "start"))
+            .respond_with(
+                ResponseTemplate::new(200).insert_header("x-goog-upload-url", upload_session.as_str()),
+            )
+            .mount(&server)
+            .await;
+
+        Mock::given(method("POST"))
+            .and(path("/upload-session/abc"))
+            .and(header("x-goog-upload-offset", "0"))
+            .and(header("x-goog-upload-command", "upload"))
+            .respond_with(ResponseTemplate::new(200).insert_header("x-goog-upload-status", "active"))
+            .mount(&server)
+            .await;
+
+        Mock::given(method("POST"))
+            .and(path("/upload-session/abc"))
+            .and(header("x-goog-upload-offset", "16"))
+            .and(header("x-goog-upload-command", "upload"))
+            .respond_with(ResponseTemplate::new(200).insert_header("x-goog-upload-status", "active"))
+            .mount(&server)
+            .await;
+
+        Mock::given(method("POST"))
+            .and(path("/upload-session/abc"))
+            .and(header("x-goog-upload-offset", "32"))
+            .and(header("x-goog-upload-command", "upload, finalize"))
+            .respond_with(ResponseTemplate::new(200).set_body_json(json!({
+                "file": {
+                    "name": "files/demo1",
+                    "uri": "https://generativelanguage.googleapis.com/v1beta/files/demo1",
+                    "mimeType": "text/plain",
+                    "state": "PROCESSING"
+                }
+            })))
+            .mount(&server)
+            .await;
+
+        Mock::given(method("GET"))
+            .and(path("/v1beta/files/demo1"))
+            .respond_with(ResponseTemplate::new(200).set_body_json(json!({
+                "name": "files/demo1",
+                "uri": "https://generativelanguage.googleapis.com/v1beta/files/demo1",
+                "mimeType": "text/plain",
+                "state": "ACTIVE"
+            })))
+            .mount(&server)
+            .await;
+
+        let mut events = Vec::new();
+        upload_file(
+            &client,
+            &auth(),
+            tmp.path().to_str().unwrap(),
+            "text/plain",
+            "demo.txt",
+            &CancelToken::new(),
+            |e| events.push(e),
+        )
+        .await
+        .unwrap();
+
+        assert!(events.contains(&FfiUploadEvent::Progress {
+            sent_bytes: 0,
+            total_bytes: 35
+        }));
+        assert!(events.contains(&FfiUploadEvent::Progress {
+            sent_bytes: 16,
+            total_bytes: 35
+        }));
+        assert!(events.contains(&FfiUploadEvent::Progress {
+            sent_bytes: 32,
+            total_bytes: 35
+        }));
+        assert!(events.contains(&FfiUploadEvent::Progress {
+            sent_bytes: 35,
+            total_bytes: 35
+        }));
+        assert!(matches!(
+            events.last(),
+            Some(FfiUploadEvent::Done { name, mime_type, .. }) if name == "files/demo1" && mime_type == "text/plain"
+        ));
+    }
+}
