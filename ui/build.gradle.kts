@@ -19,6 +19,8 @@ android {
         buildConfig = false
     }
 
+    testOptions { unitTests.isIncludeAndroidResources = true }
+
     compileOptions {
         sourceCompatibility = JavaVersion.VERSION_17
         targetCompatibility = JavaVersion.VERSION_17
@@ -42,4 +44,7 @@ dependencies {
     implementation(ui.media.player)
     implementation(ui.media.ui)
     testImplementation(ui.junit)
+    testImplementation(libs.robolectric)
+    testImplementation(ui.compose.test.junit)
+    debugImplementation(ui.compose.test.manifest)
 }

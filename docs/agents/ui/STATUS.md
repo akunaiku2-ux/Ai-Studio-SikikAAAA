@@ -7,3 +7,5 @@ Pada `ce98699`, Ownership Guard gagal karena branch Arena UI dikenali sebagai PL
 Komponen `StudioProgress` kini dipakai untuk streaming, unggah, pembuatan media, dan sinkronisasi. Saat pengurangan animasi aktif, indikator memakai bar statis dengan semantik progres. Kompilasi dan lint revisi ini diuji ulang di PR; Ownership Guard tetap tidak dilewati.
 
 Run `50111549933` dan `50111550007` membuktikan unit/lint serta APK arm64-v8a hijau pada `518fe27`; Ownership Guard masih merah. Tahap berikutnya menambahkan pengujian Compose JVM dengan Robolectric untuk aksi/semantik pilihan tersegmentasi dan indikator progres saat reduce motion. Tes baru menunggu bukti CI; ini bukan screenshot golden.
+
+Run `50115444627` lulus pada `445d1c4`, membuktikan tes Compose JVM desain sistem dan lint. Iterasi C.8 berikutnya menambahkan dua tes layar utama berbasis fake: navigasi onboarding dari akun kosong dan retensi respons parsial saat stream gagal. Screenshot golden masih belum dibuktikan. Ownership Guard tetap terbuka di issue #4.
