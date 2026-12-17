@@ -70,6 +70,9 @@ private fun AccountPrompts(deps: UiDependencies, accountId: String, appliedSessi
         }
     }
     val sessions by sessionsFlow.collectAsState(emptyList())
+    val zone = java.time.ZoneId.systemDefault()
+    val today = java.time.LocalDate.now(zone)
+    val grouped = remember(sessions, today, zone) { groupHistory(sessions, today, zone) }
     val allSessionsFlow = remember(deps.chats) { deps.chats.sessions().catch { emit(emptyList()) } }
     val allSessions by allSessionsFlow.collectAsState(emptyList())
     val activeSession = allSessions.firstOrNull { it.id == sessionId }
@@ -88,9 +91,15 @@ private fun AccountPrompts(deps: UiDependencies, accountId: String, appliedSessi
             OutlinedTextField(search, { search = it }, Modifier.padding(16.dp), singleLine = true,
                 label = { Text(stringResource(R.string.search_history)) })
             LazyColumn(Modifier.weight(1f)) {
-                items(sessions, key = { it.id }) { session ->
-                    NavigationDrawerItem(label = { Text(session.title) }, selected = session.id == sessionId,
-                        onClick = { sessionId = session.id; scope.launch { drawer.close() } })
+                for ((bucket, entries) in grouped) {
+                    item(key = "history-heading-${bucket.name}") {
+                        Text(stringResource(bucket.label), Modifier.padding(horizontal = 16.dp, vertical = 8.dp),
+                            style = MaterialTheme.typography.labelLarge)
+                    }
+                    items(entries, key = { "history-session-${it.id}" }) { session ->
+                        NavigationDrawerItem(label = { Text(session.title) }, selected = session.id == sessionId,
+                            onClick = { sessionId = session.id; scope.launch { drawer.close() } })
+                    }
                 }
             }
             TextButton(onClick = { scope.launch { drawer.close(); navigate(StudioDestination.LIVE) } }) {

@@ -164,4 +164,8 @@
     <string name="setup_progress">Langkah %1$d dari 3</string>
     <string name="setup_key_note">Tambahkan API Key agar model dapat digunakan.</string>
     <string name="setup_drive_note">Drive opsional. Tautkan untuk sinkronisasi, atau kembali ke chat.</string>
+    <string name="history_today">Hari ini</string>
+    <string name="history_yesterday">Kemarin</string>
+    <string name="history_week">7 hari terakhir</string>
+    <string name="history_older">Lebih lama</string>
 </resources>

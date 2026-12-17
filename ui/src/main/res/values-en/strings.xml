@@ -164,4 +164,8 @@
     <string name="setup_progress">Step %1$d of 3</string>
     <string name="setup_key_note">Add an API key to use models.</string>
     <string name="setup_drive_note">Drive is optional. Link it to sync, or return to chat.</string>
+    <string name="history_today">Today</string>
+    <string name="history_yesterday">Yesterday</string>
+    <string name="history_week">Last 7 days</string>
+    <string name="history_older">Older</string>
 </resources>
