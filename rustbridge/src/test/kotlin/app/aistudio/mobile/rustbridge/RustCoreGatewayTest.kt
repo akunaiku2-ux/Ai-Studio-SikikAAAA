@@ -21,6 +21,7 @@ import app.aistudio.mobile.contract.ThinkingConfig
 import app.aistudio.mobile.contract.ThinkingLevel
 import app.aistudio.mobile.contract.ToolsConfig
 import app.aistudio.mobile.contract.UploadEvent
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.async
 import kotlinx.coroutines.flow.first
@@ -285,6 +286,24 @@ class RustCoreGatewayTest {
         }
         job.join()
         assertTrue(closed)
+    }
+
+    @Test
+    fun mapErrorsRethrowsCancellationAndWrapsUnexpectedFailures() {
+        val ce = CancellationException("stop")
+        try {
+            mapErrors { throw ce }
+            fail("expected CancellationException")
+        } catch (caught: CancellationException) {
+            assertEquals("stop", caught.message)
+        }
+
+        try {
+            mapErrors { throw IllegalStateException("boom") }
+            fail("expected CoreError.Internal")
+        } catch (caught: CoreError.Internal) {
+            assertEquals("boom", caught.detail)
+        }
     }
 
     private class FakeNativeBridge(

@@ -1,5 +1,6 @@
 package app.aistudio.mobile.rustbridge
 
+import java.util.concurrent.atomic.AtomicBoolean
 import uniffi.aistudio_core.CoreException
 import uniffi.aistudio_core.FfiAuthContext
 import uniffi.aistudio_core.FfiCoreBridge
@@ -102,8 +103,16 @@ internal interface NativeBridge {
 
 internal class UniffiNativeBridge(private val inner: FfiCoreBridge) : NativeBridge {
     private fun FfiTaskHandle.asCanceller(): TaskCanceller = object : TaskCanceller {
+        private val closed = AtomicBoolean(false)
+
         override fun cancel() {
-            this@asCanceller.cancel()
+            if (closed.compareAndSet(false, true)) {
+                try {
+                    this@asCanceller.cancel()
+                } finally {
+                    this@asCanceller.close()
+                }
+            }
         }
     }
 

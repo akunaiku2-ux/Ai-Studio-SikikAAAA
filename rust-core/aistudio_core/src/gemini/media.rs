@@ -11,7 +11,7 @@ use base64::Engine;
 use serde_json::{json, Map, Value};
 
 use crate::error::{CoreError, CoreResult};
-use crate::gemini::wire::{normalize_model_path, strip_model_prefix};
+use crate::gemini::wire::{require_model_path, strip_model_prefix};
 use crate::gemini::{sleep_or_cancel, GeminiClient, API_KEY_HEADER};
 use crate::runtime::with_retry;
 use crate::types::{CancelToken, FfiAuthContext, FfiMediaEvent, FfiMediaRequest, FfiVoiceSpec};
@@ -98,7 +98,7 @@ async fn generate_image<F: FnMut(FfiMediaEvent)>(
 ) -> CoreResult<()> {
     on_event(FfiMediaEvent::Progress { fraction: None });
     let short = strip_model_prefix(model).to_ascii_lowercase();
-    let model_path = normalize_model_path(model);
+    let model_path = require_model_path(model)?;
 
     if short.starts_with("imagen") {
         let url = format!("{}/v1beta/{model_path}:predict", client.cfg.gemini_base_url);
@@ -173,7 +173,7 @@ async fn generate_video<F: FnMut(FfiMediaEvent)>(
     on_event(FfiMediaEvent::Progress {
         fraction: Some(0.0),
     });
-    let model_path = normalize_model_path(model);
+    let model_path = require_model_path(model)?;
     let url = format!(
         "{}/v1beta/{model_path}:predictLongRunning",
         client.cfg.gemini_base_url
@@ -290,28 +290,54 @@ async fn download_video_safely(
     api_key: &str,
     uri: &str,
 ) -> CoreResult<Vec<u8>> {
-    let attach_key = is_same_origin_host(&client.cfg.gemini_base_url, uri);
     with_retry(&client.cfg, || async {
-        let mut rb = client.http.get(uri).timeout(client.cfg.request_timeout);
-        if attach_key {
-            rb = rb.header(API_KEY_HEADER, api_key);
-        }
-        let resp = rb.send().await.map_err(CoreError::from_reqwest)?;
-        let status = resp.status();
-        if !status.is_success() {
+        let mut current = uri.to_owned();
+        for _ in 0..6 {
+            let attach_key = is_same_origin_host(&client.cfg.gemini_base_url, &current);
+            let mut rb = client
+                .http
+                .get(&current)
+                .timeout(client.cfg.request_timeout);
+            if attach_key {
+                rb = rb.header(API_KEY_HEADER, api_key);
+            }
+            let resp = rb.send().await.map_err(CoreError::from_reqwest)?;
+            let status = resp.status();
             let headers = resp.headers().clone();
-            let text = resp.text().await.unwrap_or_default();
-            return Err(CoreError::from_http(status, &headers, &text));
+            if status.is_redirection() {
+                let Some(loc) = headers
+                    .get(reqwest::header::LOCATION)
+                    .and_then(|v| v.to_str().ok())
+                else {
+                    return Err(CoreError::from_http(status, &headers, ""));
+                };
+                let base = url::Url::parse(&current).map_err(|e| CoreError::Network {
+                    detail: format!("invalid redirect base URL: {e}"),
+                })?;
+                let next = base.join(loc).map_err(|e| CoreError::Network {
+                    detail: format!("invalid redirect Location URL: {e}"),
+                })?;
+                current = next.into();
+                continue;
+            }
+            if !status.is_success() {
+                let text = resp.text().await.unwrap_or_default();
+                return Err(CoreError::from_http(status, &headers, &text));
+            }
+            return resp
+                .bytes()
+                .await
+                .map(|b| b.to_vec())
+                .map_err(CoreError::from_reqwest);
         }
-        resp.bytes()
-            .await
-            .map(|b| b.to_vec())
-            .map_err(CoreError::from_reqwest)
+        Err(CoreError::Network {
+            detail: "too many redirects downloading video".to_owned(),
+        })
     })
     .await
 }
 
-fn is_same_origin_host(base_url: &str, target_url: &str) -> bool {
+pub(crate) fn is_same_origin_host(base_url: &str, target_url: &str) -> bool {
     let Ok(base) = url::Url::parse(base_url) else {
         return false;
     };
@@ -321,7 +347,7 @@ fn is_same_origin_host(base_url: &str, target_url: &str) -> bool {
     base.host_str().is_some()
         && base.host_str() == target.host_str()
         && base.port_or_known_default() == target.port_or_known_default()
-        && (target.scheme() == "https" || target.scheme() == base.scheme())
+        && target.scheme() == base.scheme()
 }
 
 async fn generate_speech<F: FnMut(FfiMediaEvent)>(
@@ -333,7 +359,7 @@ async fn generate_speech<F: FnMut(FfiMediaEvent)>(
     on_event: &mut F,
 ) -> CoreResult<()> {
     on_event(FfiMediaEvent::Progress { fraction: None });
-    let model_path = normalize_model_path(model);
+    let model_path = require_model_path(model)?;
     let url = format!(
         "{}/v1beta/{model_path}:generateContent",
         client.cfg.gemini_base_url
@@ -445,7 +471,7 @@ async fn generate_music<F: FnMut(FfiMediaEvent)>(
         });
     }
     on_event(FfiMediaEvent::Progress { fraction: None });
-    let model_path = normalize_model_path(model);
+    let model_path = require_model_path(model)?;
 
     if short.contains("lyria-002") {
         let url = format!("{}/v1beta/{model_path}:predict", client.cfg.gemini_base_url);
@@ -488,7 +514,14 @@ async fn generate_music<F: FnMut(FfiMediaEvent)>(
         "generationConfig": { "responseModalities": ["AUDIO", "TEXT"] },
     });
     let val = client.post_json_with_retry(&url, api_key, &body).await?;
-    emit_inline_media_from_generate(&val, "audio/mpeg", on_event)
+    let mut emit = |ev| match ev {
+        FfiMediaEvent::Result { mime_type, bytes } => {
+            let (mime_type, bytes) = wrap_raw_pcm_as_wav(mime_type, bytes);
+            on_event(FfiMediaEvent::Result { mime_type, bytes });
+        }
+        other => on_event(other),
+    };
+    emit_inline_media_from_generate(&val, "audio/mpeg", &mut emit)
 }
 
 fn emit_inline_media_from_generate<F: FnMut(FfiMediaEvent)>(
@@ -538,7 +571,16 @@ fn decode_base64(raw: &str) -> CoreResult<Vec<u8>> {
 }
 
 fn sniff_image_mime_from_base64(b64: &str) -> &'static str {
-    let Ok(bytes) = BASE64.decode(b64.trim()) else {
+    let prefix: Vec<u8> = b64
+        .bytes()
+        .filter(|b| !b.is_ascii_whitespace())
+        .take(16)
+        .collect();
+    if prefix.len() < 4 {
+        return "image/png";
+    }
+    let aligned = prefix.len() - (prefix.len() % 4);
+    let Ok(bytes) = BASE64.decode(&prefix[..aligned]) else {
         return "image/png";
     };
     if bytes.starts_with(&[0xFF, 0xD8, 0xFF]) {
@@ -759,5 +801,39 @@ mod tests {
         let (kept_mime, kept) = wrap_raw_pcm_as_wav("audio/wav".to_owned(), b"RIFF...".to_vec());
         assert_eq!(kept_mime, "audio/wav");
         assert_eq!(kept, b"RIFF...");
+    }
+
+    #[tokio::test]
+    async fn video_download_strips_api_key_across_cross_origin_redirect() {
+        let api_server = MockServer::start().await;
+        let cdn_server = MockServer::start().await;
+        let client = mock_gemini(&api_server.uri());
+        let cdn_url = format!("{}/signed.mp4", cdn_server.uri());
+
+        Mock::given(method("GET"))
+            .and(path("/v1beta/files/v1:download"))
+            .and(wiremock::matchers::header("x-goog-api-key", "test-api-key"))
+            .respond_with(ResponseTemplate::new(302).insert_header("location", cdn_url.as_str()))
+            .mount(&api_server)
+            .await;
+
+        Mock::given(method("GET"))
+            .and(path("/signed.mp4"))
+            .respond_with(ResponseTemplate::new(200).set_body_bytes(b"CDN_MP4".to_vec()))
+            .mount(&cdn_server)
+            .await;
+
+        let initial = format!("{}/v1beta/files/v1:download", api_server.uri());
+        let bytes = download_video_safely(&client, "test-api-key", &initial)
+            .await
+            .unwrap();
+        assert_eq!(bytes, b"CDN_MP4");
+
+        let cdn_reqs = cdn_server.received_requests().await.unwrap();
+        assert_eq!(cdn_reqs.len(), 1);
+        assert!(
+            !cdn_reqs[0].headers.contains_key("x-goog-api-key"),
+            "x-goog-api-key leaked to cross-origin redirect target"
+        );
     }
 }

@@ -61,6 +61,9 @@ impl MarkdownLexer {
                 self.total_bytes_parsed += tail.len();
             }
             self.committed_blocks.extend(parse_markdown(&tail));
+            if tail.contains('[') {
+                self.committed_has_bracket = true;
+            }
             self.committed_text.push_str(&tail);
             self.reset_pending_state();
         }
@@ -278,7 +281,7 @@ fn looks_like_link_ref_def(line: &str) -> bool {
     let Some(rest) = strip_up_to_three_spaces(line) else {
         return false;
     };
-    rest.starts_with('[') && rest.contains("]:")
+    rest.contains("]:")
 }
 
 fn starts_multiline_html(line: &str) -> bool {
@@ -307,7 +310,11 @@ fn ends_with_unclosed_code_block(blocks: &[FfiMdBlock]) -> bool {
 }
 
 fn fenced_block_is_closed(src: &str, range: &Range<usize>) -> bool {
-    let slice = src.get(range.start..range.end).unwrap_or_default();
+    let line_start = src
+        .get(..range.start)
+        .and_then(|s| s.rfind('\n'))
+        .map_or(0, |i| i + 1);
+    let slice = src.get(line_start..range.end).unwrap_or_default();
     let trimmed_end = slice.trim_end_matches(['\r', '\n']);
     let mut lines = trimmed_end.lines();
     let Some(first_raw) = lines.next() else {
@@ -316,11 +323,17 @@ fn fenced_block_is_closed(src: &str, range: &Range<usize>) -> bool {
     let Some(last_raw) = lines.last() else {
         return false;
     };
-    let first = strip_container_prefix(first_raw);
+    let first_stripped = strip_container_prefix(first_raw);
+    let first_indent = first_stripped.bytes().take_while(|&b| b == b' ').count();
+    let container_indent = first_indent.saturating_sub(3);
+    let first = &first_stripped[container_indent..];
     let Some((fc, flen)) = parse_opening_fence(first) else {
         return true;
     };
-    let last = strip_container_prefix(last_raw);
+    let last_stripped = strip_container_prefix(last_raw);
+    let last_leading = last_stripped.bytes().take_while(|&b| b == b' ').count();
+    let trim_last = last_leading.min(container_indent);
+    let last = &last_stripped[trim_last..];
     is_closing_fence(last, fc, flen)
 }
 
@@ -787,6 +800,22 @@ mod tests {
             "See [guide] for details.\n\nAnother paragraph.\n\n[guide]: https://example.com\n",
         );
         assert_eq!(inc, full);
+
+        // Multiline link reference definition.
+        let ml = "See [long\nlabel].\n\nMiddle.\n\n[long\nlabel]: https://example.com\n";
+        let mut ml_lexer = MarkdownLexer::new();
+        ml_lexer.append("See [long\nlabel].\n\nMiddle.\n\n");
+        ml_lexer.append("[long\nlabel]: https://example.com\n");
+        assert_eq!(ml_lexer.finish(), parse_markdown(ml));
+
+        // 4-space-indented fenced code block inside list continuation is reported closed.
+        let nested = "- item\n\n    ```rust\n    let x = 1;\n    ```\n";
+        let blocks = parse_markdown(nested);
+        assert!(!ends_with_unclosed_code_block(&blocks));
+
+        // 4-space-indented backticks inside an unindented fence remain unclosed.
+        let unclosed = "```rust\n    ```\n";
+        assert!(ends_with_unclosed_code_block(&parse_markdown(unclosed)));
     }
 
     fn markdown_block_strategy() -> impl Strategy<Value = String> {
