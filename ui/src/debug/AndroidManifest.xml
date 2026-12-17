@@ -1,0 +1,12 @@
+<manifest xmlns:android="http://schemas.android.com/apk/res/android">
+    <application>
+        <activity android:name="app.aistudio.mobile.ui.CatalogActivity" android:exported="false" />
+        <activity-alias android:name="app.aistudio.mobile.ui.DebugCatalog" android:targetActivity="app.aistudio.mobile.ui.CatalogActivity"
+            android:label="@string/catalog_title" android:exported="true">
+            <intent-filter>
+                <action android:name="android.intent.action.MAIN" />
+                <category android:name="android.intent.category.LAUNCHER" />
+            </intent-filter>
+        </activity-alias>
+    </application>
+</manifest>
