@@ -42,9 +42,19 @@ internal fun AccountSettings(deps: UiDependencies, account: Account?) {
         }
     }
 
+    val setupStep = accountSetupStep(account)
+    if (setupStep != AccountSetupStep.READY) {
+        Text(stringResource(R.string.setup_heading), style = MaterialTheme.typography.titleLarge)
+        Text(stringResource(R.string.setup_progress, setupStep.ordinal + 1))
+        Text(stringResource(when (setupStep) {
+            AccountSetupStep.ACCOUNT -> R.string.settings_sign_in_note
+            AccountSetupStep.KEY -> R.string.setup_key_note
+            AccountSetupStep.DRIVE -> R.string.setup_drive_note
+            AccountSetupStep.READY -> error("Setup is already complete")
+        }))
+    }
     Text(stringResource(R.string.settings_account), style = MaterialTheme.typography.titleLarge)
     if (account == null) {
-        Text(stringResource(R.string.settings_sign_in_note))
         Button(enabled = activity != null && !pending, onClick = {
             if (activity != null) act(null) { deps.accounts.signIn(activity).getOrThrow() }
         }) { Text(stringResource(R.string.settings_sign_in)) }
@@ -94,4 +104,13 @@ internal fun AccountSettings(deps: UiDependencies, account: Account?) {
     if (pending) LinearProgressIndicator(Modifier.fillMaxWidth())
     message?.let { Text(stringResource(it), color = if (error) MaterialTheme.colorScheme.error else MaterialTheme.colorScheme.onSurface) }
     HorizontalDivider()
+}
+
+internal enum class AccountSetupStep { ACCOUNT, KEY, DRIVE, READY }
+
+internal fun accountSetupStep(account: Account?): AccountSetupStep = when {
+    account == null -> AccountSetupStep.ACCOUNT
+    !account.hasApiKey -> AccountSetupStep.KEY
+    !account.driveLinked -> AccountSetupStep.DRIVE
+    else -> AccountSetupStep.READY
 }

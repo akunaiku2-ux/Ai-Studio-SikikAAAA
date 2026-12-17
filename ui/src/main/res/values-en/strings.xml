@@ -160,4 +160,8 @@
     <string name="settings_json_limit">The file exceeds 4 MiB.</string>
     <string name="settings_json_failure">JSON import or export failed. Check the file and try again.</string>
     <string name="settings_json_saved">JSON backup saved.</string>
+    <string name="setup_heading">Set up AI Studio</string>
+    <string name="setup_progress">Step %1$d of 3</string>
+    <string name="setup_key_note">Add an API key to use models.</string>
+    <string name="setup_drive_note">Drive is optional. Link it to sync, or return to chat.</string>
 </resources>

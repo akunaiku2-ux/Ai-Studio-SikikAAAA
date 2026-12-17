@@ -160,4 +160,8 @@
     <string name="settings_json_limit">Ukuran berkas melebihi 4 MiB.</string>
     <string name="settings_json_failure">Impor atau ekspor JSON gagal. Periksa berkas dan coba lagi.</string>
     <string name="settings_json_saved">Cadangan JSON disimpan.</string>
+    <string name="setup_heading">Siapkan AI Studio</string>
+    <string name="setup_progress">Langkah %1$d dari 3</string>
+    <string name="setup_key_note">Tambahkan API Key agar model dapat digunakan.</string>
+    <string name="setup_drive_note">Drive opsional. Tautkan untuk sinkronisasi, atau kembali ke chat.</string>
 </resources>
