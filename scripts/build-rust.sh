@@ -14,9 +14,20 @@ JNI_LIBS_DIR="$ROOT_DIR/rustbridge/src/main/jniLibs"
 ARM64_DIR="$JNI_LIBS_DIR/arm64-v8a"
 SO_PATH="$ARM64_DIR/libaistudio_core.so"
 BINDINGS_DIR="$ROOT_DIR/rustbridge/build/generated/source/uniffi/main/kotlin"
+STAMP_FILE="$ROOT_DIR/rustbridge/build/generated/source/uniffi/.build-stamp"
 EXPECTED_KT="$BINDINGS_DIR/uniffi/aistudio_core/aistudio_core.kt"
 CARGO_NDK_VERSION="4.1.2"
 ANDROID_PLATFORM="28"
+
+file_sha256() {
+  if command -v sha256sum >/dev/null 2>&1; then
+    sha256sum "$1" | awk '{print $1}'
+  elif command -v shasum >/dev/null 2>&1; then
+    shasum -a 256 "$1" | awk '{print $1}'
+  else
+    stat -c '%Y:%s' "$1" 2>/dev/null || stat -f '%m:%z' "$1"
+  fi
+}
 
 # Resolve and validate ANDROID_NDK_HOME.
 if [[ -z "${ANDROID_NDK_HOME:-}" ]]; then
@@ -48,7 +59,7 @@ if ! cargo ndk --version >/dev/null 2>&1; then
   cargo install cargo-ndk --version "$CARGO_NDK_VERSION" --locked
 fi
 
-mkdir -p "$ARM64_DIR" "$BINDINGS_DIR"
+mkdir -p "$ARM64_DIR" "$BINDINGS_DIR" "$(dirname "$STAMP_FILE")"
 
 # Keep jniLibs strictly arm64-v8a only.
 for abi_dir in "$JNI_LIBS_DIR"/*; do
@@ -62,10 +73,6 @@ TARGET_RUSTFLAGS="${CARGO_TARGET_AARCH64_LINUX_ANDROID_RUSTFLAGS:-}"
 if [[ "$TARGET_RUSTFLAGS" != *"max-page-size=16384"* ]]; then
   TARGET_RUSTFLAGS="${TARGET_RUSTFLAGS:+$TARGET_RUSTFLAGS }-C link-arg=-Wl,-z,max-page-size=16384"
 fi
-
-# Remove previous output so cargo-ndk's mtime freshness check never skips copying
-# an unstripped binary (e.g. after llvm-strip or switching debug <-> release).
-rm -f "$SO_PATH"
 
 echo "Building aistudio_core (${PROFILE}) for arm64-v8a (API ${ANDROID_PLATFORM})..."
 CARGO_ARGS=(-p aistudio_core --lib)
@@ -86,45 +93,71 @@ else
   )
 fi
 
-if [[ ! -f "$SO_PATH" ]]; then
-  echo "ERROR: Expected shared library not found at $SO_PATH" >&2
-  exit 1
-fi
-
-UNSTRIPPED_SO="${CARGO_TARGET_DIR:-$RUST_DIR/target}/aarch64-linux-android/${PROFILE}/libaistudio_core.so"
-BINDGEN_SOURCE="$SO_PATH"
-if [[ -f "$UNSTRIPPED_SO" ]]; then
-  BINDGEN_SOURCE="$UNSTRIPPED_SO"
-fi
-
-echo "Generating UniFFI Kotlin bindings from ${BINDGEN_SOURCE}..."
-(
-  cd "$RUST_DIR"
-  cargo run -p aistudio_core --features bindgen-cli --bin uniffi-bindgen -- \
-    generate "$BINDGEN_SOURCE" --language kotlin --no-format --crate aistudio_core \
-    --metadata-no-deps --out-dir "$BINDINGS_DIR"
-)
-
-if [[ ! -f "$EXPECTED_KT" ]]; then
-  echo "ERROR: Expected Kotlin bindings not generated at $EXPECTED_KT" >&2
-  exit 1
-fi
-if ! grep -q "class FfiCoreBridge" "$EXPECTED_KT"; then
-  echo "ERROR: Generated Kotlin bindings appear empty or missing FfiCoreBridge." >&2
-  exit 1
-fi
-
-if [[ "$PROFILE" == "release" ]]; then
-  LLVM_STRIP="$(find "$ANDROID_NDK_HOME/toolchains/llvm/prebuilt" -maxdepth 3 -name llvm-strip \( -type f -o -type l \) | head -n 1 || true)"
-  if [[ -z "$LLVM_STRIP" || ! -x "$LLVM_STRIP" ]]; then
-    LLVM_STRIP="$(command -v llvm-strip || true)"
-  fi
-  if [[ -z "$LLVM_STRIP" || ! -x "$LLVM_STRIP" ]]; then
-    echo "ERROR: llvm-strip not found inside $ANDROID_NDK_HOME" >&2
+TARGET_DIR="${CARGO_TARGET_DIR:-${CARGO_BUILD_TARGET_DIR:-$RUST_DIR/target}}"
+UNSTRIPPED_SO="${TARGET_DIR}/aarch64-linux-android/${PROFILE}/libaistudio_core.so"
+if [[ ! -f "$UNSTRIPPED_SO" ]]; then
+  if [[ ! -f "$SO_PATH" ]]; then
+    echo "ERROR: Expected shared library not found at $UNSTRIPPED_SO or $SO_PATH" >&2
     exit 1
   fi
-  echo "Stripping release library with $LLVM_STRIP..."
-  "$LLVM_STRIP" --strip-unneeded "$SO_PATH"
+  UNSTRIPPED_SO="$SO_PATH"
+fi
+
+UNSTRIPPED_SHA="$(file_sha256 "$UNSTRIPPED_SO")"
+UNIFFI_TOML_SHA="$(file_sha256 "$RUST_DIR/aistudio_core/uniffi.toml")"
+CURRENT_OUT_SHA=""
+if [[ -f "$SO_PATH" ]]; then
+  CURRENT_OUT_SHA="$(file_sha256 "$SO_PATH")"
+fi
+EXPECTED_STAMP="${PROFILE}|${UNSTRIPPED_SHA}|${UNIFFI_TOML_SHA}|${CURRENT_OUT_SHA}"
+
+if [[ -f "$STAMP_FILE" && -f "$SO_PATH" && -f "$EXPECTED_KT" ]] \
+  && [[ "$(cat "$STAMP_FILE")" == "$EXPECTED_STAMP" ]] \
+  && grep -q "class FfiCoreBridge" "$EXPECTED_KT"; then
+  echo "Up-to-date: ${SO_PATH} and UniFFI bindings match current ${PROFILE} build."
+else
+  # Ensure jniLibs gets a fresh unstripped copy before stripping (guards against cargo-ndk
+  # mtime freshness skips after in-place llvm-strip or switching debug <-> release).
+  if [[ "$UNSTRIPPED_SO" != "$SO_PATH" && "$CURRENT_OUT_SHA" != "$UNSTRIPPED_SHA" ]]; then
+    cp -f "$UNSTRIPPED_SO" "$SO_PATH"
+  fi
+  if [[ ! -f "$SO_PATH" ]]; then
+    echo "ERROR: Expected shared library not found at $SO_PATH" >&2
+    exit 1
+  fi
+
+  echo "Generating UniFFI Kotlin bindings from ${UNSTRIPPED_SO}..."
+  (
+    cd "$RUST_DIR"
+    cargo run -p aistudio_core --features bindgen-cli --bin uniffi-bindgen -- \
+      generate "$UNSTRIPPED_SO" --language kotlin --no-format --crate aistudio_core \
+      --metadata-no-deps --out-dir "$BINDINGS_DIR"
+  )
+
+  if [[ ! -f "$EXPECTED_KT" ]]; then
+    echo "ERROR: Expected Kotlin bindings not generated at $EXPECTED_KT" >&2
+    exit 1
+  fi
+  if ! grep -q "class FfiCoreBridge" "$EXPECTED_KT"; then
+    echo "ERROR: Generated Kotlin bindings appear empty or missing FfiCoreBridge." >&2
+    exit 1
+  fi
+
+  if [[ "$PROFILE" == "release" ]]; then
+    LLVM_STRIP="$(find "$ANDROID_NDK_HOME/toolchains/llvm/prebuilt" -maxdepth 3 -name llvm-strip \( -type f -o -type l \) | head -n 1 || true)"
+    if [[ -z "$LLVM_STRIP" || ! -x "$LLVM_STRIP" ]]; then
+      LLVM_STRIP="$(command -v llvm-strip || true)"
+    fi
+    if [[ -z "$LLVM_STRIP" || ! -x "$LLVM_STRIP" ]]; then
+      echo "ERROR: llvm-strip not found inside $ANDROID_NDK_HOME" >&2
+      exit 1
+    fi
+    echo "Stripping release library with $LLVM_STRIP..."
+    "$LLVM_STRIP" --strip-unneeded "$SO_PATH"
+  fi
+
+  FINAL_OUT_SHA="$(file_sha256 "$SO_PATH")"
+  printf '%s\n' "${PROFILE}|${UNSTRIPPED_SHA}|${UNIFFI_TOML_SHA}|${FINAL_OUT_SHA}" > "$STAMP_FILE"
 fi
 
 echo "Built artifact:"

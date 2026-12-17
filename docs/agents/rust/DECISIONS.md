@@ -65,6 +65,14 @@
 - **Konteks**: Saat audit dan uji CI release ditemukan tiga kendala konkret: (1) objek UniFFI 0.33.0 di Kotlin mengimplementasikan `java.lang.AutoCloseable`, sehingga metode Rust bernama `close` bentrok dengan `AutoCloseable.close()`; (2) `cargo-ndk v4.1.2` melewati penyalinan `.so` ketika fungsi `is_fresh` menganggap file tujuan di `jniLibs/` masih baru (mis. setelah `llvm-strip` in-place atau perpindahan `debug` ↔ `release`); (3) pada Android NDK 27 (`27.3.13750724`), `toolchains/llvm/prebuilt/linux-x86_64/bin/llvm-strip` berupa *symlink* ke `llvm-objcopy` sehingga `find -type f` melewatkannya.
 - **Keputusan**:
   1. Ganti nama metode FFI penutupan sesi WebSocket menjadi `FfiLiveChannel::close_session`, yang di-map kembali ke `suspend fun close()` pada adapter Kotlin `LiveChannel` di `NativeBridge.kt` (tanpa mengubah kontrak B.5).
-  2. Hapus `SO_PATH` lama (`rm -f "$SO_PATH"`) sebelum `cargo ndk` berjalan dan arahkan `uniffi-bindgen generate` ke salinan belum di-strip di `target/aarch64-linux-android/<profile>/libaistudio_core.so` bila ada.
+  2. Simpan stamp SHA-256 (`profile|unstripped_sha|uniffi_toml_sha|output_sha`) di `rustbridge/build/generated/source/uniffi/.build-stamp` (di luar `jniLibs/`). Jika stamp, `.so` tujuan, dan binding Kotlin masih cocok, `scripts/build-rust.sh` melewati penyalinan, `uniffi-bindgen`, dan `llvm-strip` secara instan; jika berbeda (termasuk saat perpindahan `debug` ↔ `release` atau pasca-`gradlew clean`), salin ulang dari `target/aarch64-linux-android/<profile>/libaistudio_core.so`, regenerasi binding, dan strip bila `release`. Task `:rustbridge:buildRust` juga mendeklarasikan `inputs`/`outputs` Gradle dan menerima `-PrustBuildType` selain `-PrustProfile`.
   3. Cari `llvm-strip` dengan `\( -type f -o -type l \)` disertai fallback `command -v llvm-strip`.
+
+## ADR-013: Pemisahan `responseId` vs `interactionId` & Aturan R8 Full Mode
+- **Konteks**: Audit lintas-agen terhadap `ChatRepositoryImpl` (PR `#2` Platform) menunjukkan bahwa `useInteractionsApi = session.interactionId != null` dan `previousInteractionId = session.interactionId` aktif otomatis begitu `interactionId` terisi. Selain itu `:app` mengaktifkan `isMinifyEnabled = true` dengan R8 full mode (AGP 8.13.2).
+- **Keputusan**:
+  1. `wire::parse_generate_response` hanya membaca `interactionId` eksplisit (tidak lagi memetakan `responseId` milik `:generateContent` ke `GenerateResult.interactionId`, karena `responseId` bukan `previous_interaction_id` yang valid untuk `/v1beta/interactions`).
+  2. `interactions::stream_generate` memakai `BTreeMap` untuk `pending_calls` agar urutan flush panggilan fungsi saat EOF deterministik.
+  3. `rustbridge/consumer-rules.pro` menambahkan `-keepattributes RuntimeVisibleAnnotations,InnerClasses,EnclosingMethod,Signature`, keep untuk `Structure$ByValue`/`ByReference`, dan `-dontwarn` untuk `java.lang.foreign.**` / `java.nio.file.**` agar JNA 5.19.1 + UniFFI 0.33.0 aman di R8 full mode.
+
 

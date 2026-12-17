@@ -280,10 +280,12 @@ pub fn parse_generate_response(val: &Value) -> CoreResult<FfiGenerateResult> {
     }
 
     let usage = extract_usage(val);
+    // Only record an explicit Interactions API `interactionId`; `:generateContent` returns
+    // `responseId`, which is not a valid `previous_interaction_id` for `/v1beta/interactions`.
     let interaction_id = val
-        .get("responseId")
-        .or_else(|| val.get("interactionId"))
+        .get("interactionId")
         .and_then(Value::as_str)
+        .filter(|s| !s.is_empty())
         .map(ToOwned::to_owned);
 
     Ok(FfiGenerateResult {
@@ -625,5 +627,22 @@ mod tests {
             thinking: None,
         });
         assert!(!emb.supports_thinking && !emb.supports_multimodal && !emb.is_fast);
+    }
+
+    #[test]
+    fn parse_generate_response_ignores_response_id_for_interaction_id() {
+        let with_response_id = json!({
+            "responseId": "resp_abc123",
+            "candidates": []
+        });
+        let parsed = parse_generate_response(&with_response_id).unwrap();
+        assert_eq!(parsed.interaction_id, None);
+
+        let with_interaction_id = json!({
+            "interactionId": "int_xyz789",
+            "candidates": []
+        });
+        let parsed2 = parse_generate_response(&with_interaction_id).unwrap();
+        assert_eq!(parsed2.interaction_id.as_deref(), Some("int_xyz789"));
     }
 }
