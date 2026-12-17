@@ -77,6 +77,8 @@ internal inline fun <T> mapErrors(block: () -> T): T = try {
     throw e
 } catch (e: CoreException) {
     throw e.toContract()
+} catch (e: VirtualMachineError) {
+    throw e
 } catch (e: Throwable) {
     throw CoreError.Internal(e.message ?: e::class.java.simpleName)
 }

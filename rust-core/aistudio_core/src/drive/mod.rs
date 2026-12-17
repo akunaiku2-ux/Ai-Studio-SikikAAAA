@@ -7,6 +7,7 @@ pub mod codec;
 
 use std::sync::Arc;
 
+use bytes::Bytes;
 use reqwest::header::CONTENT_TYPE;
 use serde::Deserialize;
 use serde_json::{json, Value};
@@ -68,6 +69,16 @@ impl DriveClient {
         Ok(body.files.into_iter().next().map(|f| f.id))
     }
 
+    fn require_non_empty_id<'a>(value: &'a str, label: &str) -> CoreResult<&'a str> {
+        let trimmed = value.trim();
+        if trimmed.is_empty() {
+            return Err(CoreError::BadRequest {
+                detail: format!("missing or empty Drive {label}"),
+            });
+        }
+        Ok(trimmed)
+    }
+
     pub async fn list(
         &self,
         auth: &FfiAuthContext,
@@ -75,6 +86,7 @@ impl DriveClient {
         page_token: Option<&str>,
     ) -> CoreResult<FfiDriveListPage> {
         let token = Self::require_token(auth)?;
+        let folder_id = Self::require_non_empty_id(folder_id, "folderId")?;
         let url = format!("{}/drive/v3/files", self.cfg.drive_base_url);
         let query = format!(
             "'{}' in parents and trashed = false and (mimeType = '{}' or mimeType = '{}')",
@@ -118,6 +130,7 @@ impl DriveClient {
         file_id: &str,
     ) -> CoreResult<FfiStudioPrompt> {
         let token = Self::require_token(auth)?;
+        let file_id = Self::require_non_empty_id(file_id, "fileId")?;
         let encoded_id = encode_path_segment(file_id);
         let url = format!("{}/drive/v3/files/{encoded_id}", self.cfg.drive_base_url);
 
@@ -213,11 +226,12 @@ impl DriveClient {
     ) -> CoreResult<FfiDriveFileMeta> {
         let token = Self::require_token(auth)?;
         let payload_json = codec::serialize_prompt_json(prompt)?;
-        let target_id = file_id.filter(|s| !s.is_empty());
+        let target_id = file_id.map(str::trim).filter(|s| !s.is_empty());
         let metadata: Value = if target_id.is_some() {
             // Preserve the existing file's mimeType (e.g. Google AI Studio's prompt MIME).
             json!({ "name": name })
         } else {
+            let folder_id = Self::require_non_empty_id(folder_id, "folderId")?;
             json!({ "name": name, "parents": [folder_id], "mimeType": JSON_MIME })
         };
         let meta_str = serde_json::to_string(&metadata).map_err(|e| CoreError::Parse {
@@ -231,7 +245,8 @@ impl DriveClient {
         while meta_str.contains(&boundary) || payload_json.contains(&boundary) {
             boundary.push('x');
         }
-        let multipart_body = build_multipart_related(&boundary, &meta_str, &payload_json);
+        let multipart_body =
+            Bytes::from(build_multipart_related(&boundary, &meta_str, &payload_json));
         let content_type = format!("multipart/related; boundary={boundary}");
 
         let (is_update, url) = match target_id {
@@ -277,6 +292,7 @@ impl DriveClient {
         new_name: &str,
     ) -> CoreResult<()> {
         let token = Self::require_token(auth)?;
+        let file_id = Self::require_non_empty_id(file_id, "fileId")?;
         let url = format!(
             "{}/drive/v3/files/{}",
             self.cfg.drive_base_url,
@@ -297,6 +313,7 @@ impl DriveClient {
 
     pub async fn delete(&self, auth: &FfiAuthContext, file_id: &str) -> CoreResult<()> {
         let token = Self::require_token(auth)?;
+        let file_id = Self::require_non_empty_id(file_id, "fileId")?;
         let url = format!(
             "{}/drive/v3/files/{}",
             self.cfg.drive_base_url,
@@ -450,6 +467,15 @@ mod tests {
         assert!(matches!(
             client.find_studio_folder(&FfiAuthContext::default()).await,
             Err(CoreError::Unauthorized { .. })
+        ));
+        // Empty folderId / fileId -> BadRequest without hitting the collection endpoint
+        assert!(matches!(
+            client.list(&auth(), "  ", None).await,
+            Err(CoreError::BadRequest { .. })
+        ));
+        assert!(matches!(
+            client.delete(&auth(), "").await,
+            Err(CoreError::BadRequest { .. })
         ));
 
         Mock::given(method("GET"))

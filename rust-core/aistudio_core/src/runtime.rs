@@ -149,7 +149,7 @@ pub fn build_http_client(cfg: &RuntimeConfig) -> CoreResult<reqwest::Client> {
     // Follow up to 10 same-origin redirects automatically, but stop on cross-origin redirects so
     // custom auth headers such as `x-goog-api-key` are never forwarded to third-party hosts.
     let redirect_policy = reqwest::redirect::Policy::custom(|attempt| {
-        if attempt.previous().len() > 10 {
+        if attempt.previous().len() >= 10 {
             return attempt.error("too many redirects");
         }
         if let Some(prev) = attempt.previous().last() {
@@ -198,7 +198,11 @@ where
     }
 }
 
-fn compute_retry_delay(cfg: &RuntimeConfig, attempt: usize, err: &CoreError) -> Duration {
+pub(crate) fn compute_retry_delay(
+    cfg: &RuntimeConfig,
+    attempt: usize,
+    err: &CoreError,
+) -> Duration {
     if let CoreError::RateLimited {
         retry_after_seconds: Some(secs),
     } = err
@@ -208,9 +212,9 @@ fn compute_retry_delay(cfg: &RuntimeConfig, attempt: usize, err: &CoreError) -> 
         }
     }
     let shift = attempt.min(10) as u32;
-    let base_ms = cfg.retry_base_delay.as_millis() as u64;
+    let base_ms = u64::try_from(cfg.retry_base_delay.as_millis()).unwrap_or(u64::MAX);
     let exp_ms = base_ms.saturating_mul(1u64 << shift);
-    let max_ms = cfg.retry_max_delay.as_millis() as u64;
+    let max_ms = u64::try_from(cfg.retry_max_delay.as_millis()).unwrap_or(u64::MAX);
     let capped = exp_ms.min(max_ms).max(1);
     let jitter_ratio = pseudo_unit_f64();
     let jittered = ((capped as f64) * (0.5 + jitter_ratio * 0.5)) as u64;

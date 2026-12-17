@@ -128,6 +128,12 @@ impl GeminiClient {
                 let val: Value = serde_json::from_str(data).map_err(|e| CoreError::Parse {
                     detail: format!("invalid JSON in Gemini SSE chunk: {e}"),
                 })?;
+                if let Some(err_val) = val.get("error") {
+                    return Err(CoreError::from_api_error_value(
+                        err_val,
+                        "Gemini stream error",
+                    ));
+                }
                 for ev in wire::parse_stream_chunk(&val, &mut seen_citations) {
                     if cancel.is_cancelled() {
                         return Err(CoreError::Cancelled { partial_text });
@@ -185,6 +191,7 @@ impl GeminiClient {
         const MAX_MODEL_PAGES: usize = 50;
         let mut all = Vec::new();
         let mut page_token: Option<String> = None;
+        let mut seen_tokens: HashSet<String> = HashSet::new();
 
         for _ in 0..MAX_MODEL_PAGES {
             let token_ref = page_token.clone();
@@ -211,10 +218,15 @@ impl GeminiClient {
             })
             .await?;
 
-            all.extend(page.models.into_iter().map(wire::classify_model));
+            all.extend(
+                page.models
+                    .into_iter()
+                    .map(wire::classify_model)
+                    .filter(|m| !m.id.is_empty()),
+            );
             match page.next_page_token.filter(|s| !s.is_empty()) {
-                Some(next) => page_token = Some(next),
-                None => break,
+                Some(next) if seen_tokens.insert(next.clone()) => page_token = Some(next),
+                _ => break,
             }
         }
         Ok(all)
@@ -299,7 +311,11 @@ impl GeminiClient {
                 let status = resp.status();
                 if !status.is_success() {
                     let headers = resp.headers().clone();
-                    let text = resp.text().await.unwrap_or_default();
+                    let text = tokio::time::timeout(self.cfg.request_timeout, resp.text())
+                        .await
+                        .ok()
+                        .and_then(Result::ok)
+                        .unwrap_or_default();
                     return Err(CoreError::from_http(status, &headers, &text));
                 }
                 Ok(resp)
@@ -514,6 +530,51 @@ mod tests {
         assert_eq!(models.len(), 2);
         assert_eq!(models[0].id, "gemini-4-argon");
         assert_eq!(models[1].id, "lyria-3.5");
+    }
+
+    #[tokio::test]
+    async fn stream_generate_surfaces_mid_stream_error_and_list_stops_on_repeat_token() {
+        let server = MockServer::start().await;
+        let client = mock_gemini(&server.uri());
+        let sse = "data: {\"error\":{\"code\":429,\"status\":\"RESOURCE_EXHAUSTED\",\"message\":\"limit\"}}\n\n";
+        Mock::given(method("POST"))
+            .and(path(
+                "/v1beta/models/gemini-3.8-flash:streamGenerateContent",
+            ))
+            .respond_with(
+                ResponseTemplate::new(200)
+                    .insert_header("content-type", "text/event-stream")
+                    .set_body_string(sse),
+            )
+            .mount(&server)
+            .await;
+        let err = client
+            .stream_generate(
+                &auth(),
+                &FfiGenerateRequest {
+                    model: "gemini-3.8-flash".to_owned(),
+                    ..Default::default()
+                },
+                &CancelToken::new(),
+                |_| {},
+            )
+            .await
+            .unwrap_err();
+        assert!(matches!(err, CoreError::RateLimited { .. }));
+
+        Mock::given(method("GET"))
+            .and(path("/v1beta/models"))
+            .respond_with(ResponseTemplate::new(200).set_body_json(json!({
+                "models": [
+                    {"name": ""},
+                    {"name": "models/gemini-3.8-flash"}
+                ],
+                "nextPageToken": "loop"
+            })))
+            .mount(&server)
+            .await;
+        let models = client.list_models(&auth()).await.unwrap();
+        assert_eq!(models.len(), 2);
     }
 
     #[tokio::test]

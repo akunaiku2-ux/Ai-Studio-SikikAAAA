@@ -53,10 +53,15 @@ if ! rustup target list --installed | grep -qx "aarch64-linux-android"; then
   rustup target add aarch64-linux-android
 fi
 
-# Ensure cargo-ndk is installed.
+# Ensure cargo-ndk is installed and matches the pinned version.
 if ! cargo ndk --version >/dev/null 2>&1; then
   echo "Installing cargo-ndk ${CARGO_NDK_VERSION}..."
   cargo install cargo-ndk --version "$CARGO_NDK_VERSION" --locked
+else
+  INSTALLED_NDK_VER="$(cargo ndk --version 2>/dev/null || true)"
+  if [[ "$INSTALLED_NDK_VER" != *"$CARGO_NDK_VERSION"* ]]; then
+    echo "WARNING: expected cargo-ndk ${CARGO_NDK_VERSION}, found '${INSTALLED_NDK_VER}'." >&2
+  fi
 fi
 
 mkdir -p "$ARM64_DIR" "$BINDINGS_DIR" "$(dirname "$STAMP_FILE")"
@@ -94,6 +99,9 @@ else
 fi
 
 TARGET_DIR="${CARGO_TARGET_DIR:-${CARGO_BUILD_TARGET_DIR:-$RUST_DIR/target}}"
+if [[ "$TARGET_DIR" != /* ]]; then
+  TARGET_DIR="$RUST_DIR/$TARGET_DIR"
+fi
 UNSTRIPPED_SO="${TARGET_DIR}/aarch64-linux-android/${PROFILE}/libaistudio_core.so"
 if [[ ! -f "$UNSTRIPPED_SO" ]]; then
   if [[ ! -f "$SO_PATH" ]]; then

@@ -306,9 +306,129 @@ class RustCoreGatewayTest {
         }
     }
 
+    @Test
+    fun uploadAndMediaCancelNativeTaskAndPropagateErrors() = runTest {
+        val uploadCancelled = AtomicBoolean(false)
+        val mediaCancelled = AtomicBoolean(false)
+        val capturedMedia = mutableListOf<FfiMediaRequest>()
+        val fake = FakeNativeBridge(
+            onUpload = { _, _, _, _, onEvent, _, _ ->
+                onEvent(FfiUploadEvent.Progress(1, 10))
+                object : TaskCanceller {
+                    override fun cancel() {
+                        uploadCancelled.set(true)
+                    }
+                }
+            },
+            onMedia = { _, req, onEvent, onError, _ ->
+                capturedMedia.add(req)
+                if (req is FfiMediaRequest.Music) {
+                    onError(CoreException.BadRequest("deprecated"))
+                } else {
+                    onEvent(FfiMediaEvent.Progress(null))
+                }
+                object : TaskCanceller {
+                    override fun cancel() {
+                        mediaCancelled.set(true)
+                    }
+                }
+            },
+            onStream = { _, _, _, _, _ -> throw CoreException.Unauthorized("missing key") },
+        )
+        val gw = RustCoreGateway(fake)
+        val auth = AuthContext(apiKey = "k")
+
+        gw.uploadFile(auth, "/tmp/x", "text/plain", "x").take(1).toList()
+        assertTrue(uploadCancelled.get())
+
+        gw.generateMedia(auth, MediaRequest.Image("imagen-4", "p", "1:1", 2)).take(1).toList()
+        gw.generateMedia(auth, MediaRequest.Video("veo-3", "p", "16:9", "AA==")).take(1).toList()
+        gw.generateMedia(auth, MediaRequest.Speech("tts", "hi", listOf("A" to "Puck"))).take(1).toList()
+        assertTrue(mediaCancelled.get())
+        assertTrue(capturedMedia[0] is FfiMediaRequest.Image)
+        assertTrue(capturedMedia[1] is FfiMediaRequest.Video)
+        assertTrue(capturedMedia[2] is FfiMediaRequest.Speech)
+
+        try {
+            gw.generateMedia(auth, MediaRequest.Music("lyria-realtime-exp", "x")).toList()
+            fail("expected CoreError.BadRequest")
+        } catch (err: CoreError.BadRequest) {
+            assertEquals("deprecated", err.detail)
+        }
+
+        try {
+            gw.streamGenerate(auth, GenerateRequest("m", contents = emptyList())).toList()
+            fail("expected CoreError.Unauthorized")
+        } catch (err: CoreError.Unauthorized) {
+            assertEquals("missing key", err.detail)
+        }
+    }
+
+    @Test
+    fun liveChannelDropsOldestWhenEarlyBufferOverflowsAndMapsAudioVideo() = runTest {
+        var audioBytes: ByteArray? = null
+        var videoBytes: ByteArray? = null
+        var emitter: ((FfiLiveEvent) -> Unit)? = null
+        val fake = FakeNativeBridge(
+            onLiveConnect = { _, _, onEvent ->
+                emitter = onEvent
+                object : NativeLiveChannel {
+                    override suspend fun sendAudio(pcm16k: ByteArray) {
+                        audioBytes = pcm16k
+                    }
+                    override suspend fun sendVideoFrame(jpeg: ByteArray) {
+                        videoBytes = jpeg
+                    }
+                    override suspend fun sendText(text: String) {}
+                    override suspend fun close() {}
+                }
+            },
+        )
+        val gw = RustCoreGateway(fake)
+        val ch = gw.liveConnect(AuthContext(apiKey = "k"), LiveConfig("gemini-3.8-live", withVideo = true))
+        for (i in 0 until 260) {
+            emitter?.invoke(FfiLiveEvent.Transcript("msg-$i", fromUser = false))
+        }
+        val first = ch.events.first() as LiveEvent.Transcript
+        assertEquals("msg-4", first.text)
+
+        ch.sendAudio(byteArrayOf(9, 8))
+        ch.sendVideoFrame(byteArrayOf(7, 6))
+        assertArrayEquals(byteArrayOf(9, 8), audioBytes)
+        assertArrayEquals(byteArrayOf(7, 6), videoBytes)
+    }
+
+    @Test
+    fun mapsAllEnumVariantsAndMarkdownNodes() {
+        for (lvl in ThinkingLevel.entries) {
+            assertEquals(lvl, lvl.toFfi().toContract())
+        }
+        for (res in MediaResolution.entries) {
+            assertEquals(res, res.toFfi().toContract())
+        }
+        assertTrue(FfiLiveEvent.AudioChunk(byteArrayOf(1)).toContract() is LiveEvent.AudioChunk)
+        assertEquals(LiveEvent.Interrupted, FfiLiveEvent.Interrupted.toContract())
+        assertEquals(LiveEvent.TurnComplete, FfiLiveEvent.TurnComplete.toContract())
+
+        val link = FfiMdInline.Link("https://e", listOf(FfiMdInline.Italic(listOf(FfiMdInline.Text("t"))))).toContract()
+        assertTrue(link is MdInline.Link && link.children.single() is MdInline.Italic)
+        val para = FfiMdBlock.Paragraph(listOf(FfiMdInline.Text("p"))).toContract()
+        assertTrue(para is MdBlock.Paragraph)
+        val code = FfiMdBlock.CodeBlock("kt", "val x = 1", true).toContract()
+        assertTrue(code is MdBlock.CodeBlock && code.closed)
+        val quote = FfiMdBlock.Quote(listOf(FfiMdBlock.Rule)).toContract()
+        assertTrue(quote is MdBlock.Quote)
+    }
+
     private class FakeNativeBridge(
         private val onStream: (
             (FfiAuthContext, FfiGenerateRequest, (FfiStreamEvent) -> Unit, (CoreException) -> Unit, () -> Unit) -> TaskCanceller
+        )? = null,
+        private val onUpload: (
+            (FfiAuthContext, String, String, String, (FfiUploadEvent) -> Unit, (CoreException) -> Unit, () -> Unit) -> TaskCanceller
+        )? = null,
+        private val onMedia: (
+            (FfiAuthContext, FfiMediaRequest, (FfiMediaEvent) -> Unit, (CoreException) -> Unit, () -> Unit) -> TaskCanceller
         )? = null,
         private val onLiveConnect: (
             (FfiAuthContext, FfiLiveConfig, (FfiLiveEvent) -> Unit) -> NativeLiveChannel
@@ -358,14 +478,14 @@ class RustCoreGatewayTest {
             onEvent: (FfiUploadEvent) -> Unit,
             onError: (CoreException) -> Unit,
             onComplete: () -> Unit,
-        ): TaskCanceller {
-            onEvent(FfiUploadEvent.Progress(5, 10))
-            onEvent(FfiUploadEvent.Done("https://f", mimeType, "files/1"))
-            onComplete()
-            return object : TaskCanceller {
+        ): TaskCanceller = onUpload?.invoke(auth, localPath, mimeType, displayName, onEvent, onError, onComplete)
+            ?: object : TaskCanceller {
                 override fun cancel() {}
+            }.also {
+                onEvent(FfiUploadEvent.Progress(5, 10))
+                onEvent(FfiUploadEvent.Done("https://f", mimeType, "files/1"))
+                onComplete()
             }
-        }
 
         override suspend fun liveConnect(
             auth: FfiAuthContext,
@@ -379,14 +499,14 @@ class RustCoreGatewayTest {
             onEvent: (FfiMediaEvent) -> Unit,
             onError: (CoreException) -> Unit,
             onComplete: () -> Unit,
-        ): TaskCanceller {
-            onEvent(FfiMediaEvent.Progress(0.5f))
-            onEvent(FfiMediaEvent.Result("audio/wav", byteArrayOf(1, 2)))
-            onComplete()
-            return object : TaskCanceller {
+        ): TaskCanceller = onMedia?.invoke(auth, req, onEvent, onError, onComplete)
+            ?: object : TaskCanceller {
                 override fun cancel() {}
+            }.also {
+                onEvent(FfiMediaEvent.Progress(0.5f))
+                onEvent(FfiMediaEvent.Result("audio/wav", byteArrayOf(1, 2)))
+                onComplete()
             }
-        }
 
         override suspend fun driveFindStudioFolder(auth: FfiAuthContext) = "folder-1"
         override suspend fun driveList(auth: FfiAuthContext, folderId: String, pageToken: String?) =

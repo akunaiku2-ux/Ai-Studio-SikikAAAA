@@ -51,6 +51,24 @@ pub fn require_model_path(model: &str) -> CoreResult<String> {
     Ok(format!("models/{id}"))
 }
 
+/// Validates a multi-segment API resource name (such as `files/abc` or `operations/123`) before
+/// interpolating it into a request URL path.
+pub fn validate_resource_name(name: &str) -> CoreResult<&str> {
+    let trimmed = name.trim().trim_start_matches('/');
+    if trimmed.is_empty()
+        || trimmed.contains("..")
+        || trimmed.contains('?')
+        || trimmed.contains('#')
+        || trimmed.chars().any(char::is_whitespace)
+        || trimmed.split('/').any(str::is_empty)
+    {
+        return Err(CoreError::Parse {
+            detail: "invalid resource name returned by server".to_owned(),
+        });
+    }
+    Ok(trimmed)
+}
+
 pub fn is_budget_generation_model(model: &str) -> bool {
     let id = strip_model_prefix(model).to_ascii_lowercase();
     id.starts_with("gemini-2.5") || id.starts_with("gemini-2.0")
@@ -106,7 +124,18 @@ pub fn build_count_tokens_body(req: &FfiGenerateRequest) -> CoreResult<Value> {
         .system_instruction
         .as_deref()
         .is_some_and(|s| !s.is_empty())
-        || has_any_tool(&req.tools);
+        || has_any_tool(&req.tools)
+        || req
+            .settings
+            .response_mime_type
+            .as_deref()
+            .is_some_and(|s| !s.is_empty())
+        || req
+            .settings
+            .response_schema_json
+            .as_deref()
+            .is_some_and(|s| !s.trim().is_empty())
+        || !req.settings.safety.is_empty();
 
     if has_extra {
         let mut inner = match build_generate_content_body(req)? {
@@ -286,7 +315,19 @@ pub fn parse_generate_response(val: &Value) -> CoreResult<FfiGenerateResult> {
                 let parts = content
                     .get("parts")
                     .and_then(Value::as_array)
-                    .map(|arr| arr.iter().filter_map(parse_part).collect::<Vec<_>>())
+                    .map(|arr| {
+                        arr.iter()
+                            .filter_map(|raw| {
+                                parse_part(raw).or_else(|| {
+                                    format_code_execution_part(raw).map(|text| FfiPart::Text {
+                                        text,
+                                        is_thought: false,
+                                        thought_signature: None,
+                                    })
+                                })
+                            })
+                            .collect::<Vec<_>>()
+                    })
                     .unwrap_or_default();
                 contents.push(FfiContent { role, parts });
             }
@@ -344,6 +385,11 @@ pub fn parse_stream_chunk(
                         }
                         Some(FfiPart::FunctionCall { name, args_json }) => {
                             events.push(FfiStreamEvent::Call { name, args_json });
+                        }
+                        None => {
+                            if let Some(text) = format_code_execution_part(raw_part) {
+                                events.push(FfiStreamEvent::TextDelta { text });
+                            }
                         }
                         _ => {}
                     }
@@ -498,6 +544,53 @@ pub struct ListModelsResponse {
     pub next_page_token: Option<String>,
 }
 
+pub(crate) fn format_fenced_code(language: &str, body: &str) -> String {
+    let mut fence_len = 3usize;
+    for line in body.lines() {
+        let ticks = line.trim_start().bytes().take_while(|&b| b == b'`').count();
+        if ticks >= fence_len {
+            fence_len = ticks + 1;
+        }
+    }
+    let fence = "`".repeat(fence_len);
+    let lang = language.trim().to_ascii_lowercase();
+    let trimmed_body = body.trim_end_matches('\n');
+    format!("\n{fence}{lang}\n{trimmed_body}\n{fence}\n")
+}
+
+fn format_code_execution_part(raw: &Value) -> Option<String> {
+    let obj = raw.as_object()?;
+    if let Some(exec) = obj.get("executableCode").and_then(Value::as_object) {
+        let code = exec
+            .get("code")
+            .and_then(Value::as_str)
+            .filter(|s| !s.trim().is_empty())?;
+        let lang = exec
+            .get("language")
+            .and_then(Value::as_str)
+            .filter(|s| !s.trim().is_empty() && !s.eq_ignore_ascii_case("LANGUAGE_UNSPECIFIED"))
+            .unwrap_or("python");
+        return Some(format_fenced_code(lang, code));
+    }
+    if let Some(res) = obj.get("codeExecutionResult").and_then(Value::as_object) {
+        let output = res
+            .get("output")
+            .and_then(Value::as_str)
+            .filter(|s| !s.is_empty())?;
+        let outcome = res
+            .get("outcome")
+            .and_then(Value::as_str)
+            .unwrap_or("OUTCOME_OK");
+        let label = if outcome.eq_ignore_ascii_case("OUTCOME_OK") {
+            "output"
+        } else {
+            "text"
+        };
+        return Some(format_fenced_code(label, output));
+    }
+    None
+}
+
 #[derive(Debug, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct ModelWire {
@@ -510,20 +603,42 @@ pub struct ModelWire {
     pub output_token_limit: Option<i64>,
     #[serde(default)]
     pub thinking: Option<bool>,
+    #[serde(default)]
+    pub supported_generation_methods: Vec<String>,
 }
 
-/// Classifies Gemini `models.list` entries using API metadata + defensive heuristics (ADR-007).
+/// Classifies Gemini `models.list` entries using API metadata (`thinking`,
+/// `supportedGenerationMethods`) with defensive name heuristics as fallback (ADR-007).
 pub fn classify_model(wire: ModelWire) -> FfiModelInfo {
     let id = strip_model_prefix(&wire.name).to_owned();
     let lower = id.to_ascii_lowercase();
-    let is_embedding = lower.contains("embedding") || lower == "aqa" || lower.contains("aqa-");
+    let has_methods = !wire.supported_generation_methods.is_empty();
+    let supports_method = |target: &str| {
+        wire.supported_generation_methods
+            .iter()
+            .any(|m| m.eq_ignore_ascii_case(target))
+    };
+    let can_generate = supports_method("generateContent");
+    let can_bidi = supports_method("bidiGenerateContent");
+    let can_predict = supports_method("predict") || supports_method("predictLongRunning");
+    let can_embed = supports_method("embedContent")
+        || supports_method("batchEmbedContents")
+        || supports_method("embedText")
+        || supports_method("generateAnswer");
+
+    let is_embedding = lower.contains("embedding")
+        || lower == "aqa"
+        || lower.contains("aqa-")
+        || (has_methods && can_embed && !can_generate && !can_bidi && !can_predict);
     let is_media = lower.contains("imagen")
         || lower.contains("veo")
         || lower.contains("lyria")
         || lower.contains("-image")
         || lower.contains("nano-banana")
         || lower.contains("-tts")
-        || lower.contains("-live");
+        || lower.contains("-live")
+        || lower.contains("native-audio")
+        || (has_methods && !can_generate && (can_bidi || can_predict));
     let supports_thinking = match wire.thinking {
         Some(flag) => flag,
         None => {
@@ -629,6 +744,7 @@ mod tests {
             input_token_limit: Some(1_048_576),
             output_token_limit: Some(65_536),
             thinking: None,
+            supported_generation_methods: vec!["generateContent".to_owned()],
         });
         assert_eq!(flash.id, "gemini-3.8-flash");
         assert!(
@@ -645,6 +761,7 @@ mod tests {
             input_token_limit: None,
             output_token_limit: None,
             thinking: None,
+            supported_generation_methods: vec!["predictLongRunning".to_owned()],
         });
         assert!(veo.is_media && !veo.supports_thinking);
 
@@ -655,8 +772,20 @@ mod tests {
             input_token_limit: None,
             output_token_limit: None,
             thinking: None,
+            supported_generation_methods: vec!["embedContent".to_owned()],
         });
         assert!(!emb.supports_thinking && !emb.supports_multimodal && !emb.is_fast);
+
+        let native_audio = classify_model(ModelWire {
+            name: "models/gemini-2.5-flash-native-audio-preview".to_owned(),
+            display_name: "Native Audio".to_owned(),
+            description: None,
+            input_token_limit: None,
+            output_token_limit: None,
+            thinking: None,
+            supported_generation_methods: vec!["bidiGenerateContent".to_owned()],
+        });
+        assert!(native_audio.is_media);
     }
 
     #[test]
@@ -697,6 +826,42 @@ mod tests {
         assert!(matches!(
             require_model_path("../secret?x=1"),
             Err(CoreError::BadRequest { .. })
+        ));
+        assert_eq!(
+            validate_resource_name("files/abc-123").unwrap(),
+            "files/abc-123"
+        );
+        assert!(validate_resource_name("files/../secret").is_err());
+        assert!(validate_resource_name("files/a?b=1").is_err());
+        assert!(validate_resource_name("").is_err());
+    }
+
+    #[test]
+    fn formats_code_execution_parts_with_safe_fence() {
+        let mut seen = HashSet::new();
+        let chunk = json!({
+            "candidates": [{
+                "content": {
+                    "parts": [
+                        {"executableCode": {"language": "PYTHON", "code": "print('```hi```')"}},
+                        {"codeExecutionResult": {"outcome": "OUTCOME_OK", "output": "```hi```\n"}}
+                    ]
+                }
+            }]
+        });
+        let evs = parse_stream_chunk(&chunk, &mut seen);
+        assert_eq!(evs.len(), 2);
+        let is_py_fence = match &evs[0] {
+            FfiStreamEvent::TextDelta { text } => {
+                text.contains("```python") && text.contains("print")
+            }
+            _ => false,
+        };
+        assert!(is_py_fence);
+        // Inner line starting with ``` forces a 4-backtick outer fence.
+        assert!(matches!(
+            &evs[1],
+            FfiStreamEvent::TextDelta { text } if text.contains("````output")
         ));
     }
 }

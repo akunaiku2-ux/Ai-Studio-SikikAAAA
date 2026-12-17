@@ -176,10 +176,20 @@ internal class UniffiNativeBridge(private val inner: FfiCoreBridge) : NativeBrid
             },
         )
         return object : NativeLiveChannel {
+            private val closed = AtomicBoolean(false)
+
             override suspend fun sendAudio(pcm16k: ByteArray) = ch.sendAudio(pcm16k)
             override suspend fun sendVideoFrame(jpeg: ByteArray) = ch.sendVideoFrame(jpeg)
             override suspend fun sendText(text: String) = ch.sendText(text)
-            override suspend fun close() = ch.closeSession()
+            override suspend fun close() {
+                if (closed.compareAndSet(false, true)) {
+                    try {
+                        ch.closeSession()
+                    } finally {
+                        ch.close()
+                    }
+                }
+            }
         }
     }
 
