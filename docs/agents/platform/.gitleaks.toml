@@ -1,0 +1,12 @@
+# Konfigurasi gitleaks untuk CI secret-scan (C.11.5).
+# Pemilik: PLATFORM. Dipakai job `secret-scan` di android-build.yml
+# dengan --config menunjuk berkas ini (bukan di root repo agar lolos
+# ownership-guard yang hanya mengizinkan path wilayah platform).
+title = "AI Studio Mobile - secret scan"
+
+[allowlist]
+description = "Nilai contoh dummy pada dokumentasi (bukan kredensial nyata)"
+regexes = [
+  '''123456789012-abcdefghijklmnopqrstuvwxyz1234\.apps\.googleusercontent\.com''',
+  '''123456789012-xxxx\.apps\.googleusercontent\.com''',
+]
