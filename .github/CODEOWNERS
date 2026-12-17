@@ -1,0 +1,40 @@
+# CODEOWNERS — pemilik: PLATFORM (Treaty B.2).
+# Ganti @akunaiku2-ux dengan username/team agen sungguhan bila sudah ada.
+# Pola mengikuti tabel kepemilikan Treaty B.2 persis.
+
+# RUST — Rust Core Engineer
+rust-core/** @akunaiku2-ux
+rustbridge/** @akunaiku2-ux
+scripts/build-rust.sh @akunaiku2-ux
+gradle/rust.versions.toml @akunaiku2-ux
+.github/workflows/rust-core.yml @akunaiku2-ux
+docs/agents/rust/** @akunaiku2-ux
+
+# PLATFORM — Android Platform, Data & Delivery Engineer
+app/** @akunaiku2-ux
+platform/** @akunaiku2-ux
+/build.gradle.kts @akunaiku2-ux
+/settings.gradle.kts @akunaiku2-ux
+/gradle.properties @akunaiku2-ux
+/.gitignore @akunaiku2-ux
+gradle/libs.versions.toml @akunaiku2-ux
+gradle/wrapper/** @akunaiku2-ux
+.github/workflows/android-build.yml @akunaiku2-ux
+.github/workflows/ownership-guard.yml @akunaiku2-ux
+.github/CODEOWNERS @akunaiku2-ux
+/README.md @akunaiku2-ux
+/README_SETUP_GCP.md @akunaiku2-ux
+proguard/** @akunaiku2-ux
+docs/agents/platform/** @akunaiku2-ux
+
+# UI — UI & Design System Engineer
+designsystem/** @akunaiku2-ux
+ui/** @akunaiku2-ux
+gradle/ui.versions.toml @akunaiku2-ux
+.github/workflows/ui-checks.yml @akunaiku2-ux
+docs/design/** @akunaiku2-ux
+docs/agents/ui/** @akunaiku2-ux
+
+# Kontrak bersama (hanya lewat amandemen B.6)
+contract/** @akunaiku2-ux
+docs/treaty/** @akunaiku2-ux

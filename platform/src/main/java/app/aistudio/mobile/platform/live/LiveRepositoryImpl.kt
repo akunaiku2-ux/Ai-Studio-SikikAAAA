@@ -1,0 +1,392 @@
+package app.aistudio.mobile.platform.live
+
+import android.Manifest
+import android.content.Context
+import android.content.pm.PackageManager
+import android.media.audiofx.AcousticEchoCanceler
+import android.media.AudioAttributes
+import android.media.AudioFormat
+import android.media.AudioRecord
+import android.media.AudioTrack
+import android.media.MediaRecorder
+import android.media.audiofx.NoiseSuppressor
+import androidx.annotation.RequiresPermission
+import androidx.camera.core.CameraSelector
+import androidx.camera.core.ImageCapture
+import androidx.camera.core.ImageCaptureException
+import androidx.camera.core.ImageProxy
+import androidx.camera.core.Preview
+import androidx.camera.core.UseCase
+import androidx.camera.lifecycle.ProcessCameraProvider
+import androidx.core.content.ContextCompat
+import app.aistudio.mobile.contract.CoreError
+import app.aistudio.mobile.contract.CoreGateway
+import app.aistudio.mobile.contract.LiveChannel
+import app.aistudio.mobile.contract.LiveConfig
+import app.aistudio.mobile.contract.LiveEvent
+import app.aistudio.mobile.contract.LiveRepository
+import app.aistudio.mobile.platform.data.AuthProvider
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.cancel
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.currentCoroutineContext
+import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.flow.MutableSharedFlow
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.flow
+import kotlinx.coroutines.flow.flowOf
+import kotlinx.coroutines.isActive
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.suspendCancellableCoroutine
+import java.nio.ByteBuffer
+import java.nio.ByteOrder
+import java.util.concurrent.atomic.AtomicLong
+import kotlin.coroutines.resume
+import kotlin.math.sqrt
+
+/**
+ * Mesin perangkat keras Live (C.5.8): AudioRecord PCM 16 kHz naik ke inti Rust,
+ * AudioTrack memutar PCM 24 kHz turun, CameraX mengirim frame JPEG terbatas laju.
+ * Izin mikrofon/kamera hanya diperiksa saat fitur dipakai; sesi sebelumnya selalu
+ * ditutup lebih dulu agar mikrofon/kamera tidak pernah bocor antar sesi.
+ */
+class LiveRepositoryImpl(
+    context: Context,
+    private val core: CoreGateway,
+    private val authProvider: AuthProvider,
+) : LiveRepository {
+
+    private val appContext: Context = context.applicationContext
+    private val cameraScope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
+    private val levelFlow = MutableStateFlow(0f)
+
+    @Volatile
+    private var session: LiveSession? = null
+
+    @Volatile
+    private var cameraProvider: ProcessCameraProvider? = null
+
+    override fun micLevel(): Flow<Float> = levelFlow
+
+    @RequiresPermission(Manifest.permission.RECORD_AUDIO)
+    override suspend fun start(config: LiveConfig): LiveChannel {
+        closeSession()
+        if (!hasPermission(Manifest.permission.RECORD_AUDIO)) {
+            return FailedLiveChannel(
+                CoreError.Internal("Izin mikrofon belum diberikan. Berikan izin mikrofon untuk memakai Live."),
+            )
+        }
+        val accountId = authProvider.activeAccountId()
+            ?: return FailedLiveChannel(CoreError.Internal("Belum ada akun aktif. Masuk dulu untuk memakai Live."))
+        val auth = authProvider.authFor(accountId)
+        val coreChannel = core.liveConnect(auth, config)
+        val liveSession = LiveSession(coreChannel, config)
+        session = liveSession
+        liveSession.begin()
+        return liveSession
+    }
+
+    override fun bindCameraPreview(
+        lifecycleOwner: androidx.lifecycle.LifecycleOwner,
+        surfaceProvider: Preview.SurfaceProvider,
+    ) {
+        if (!hasPermission(Manifest.permission.CAMERA)) return
+        cameraScope.launch {
+            val provider = runCatching { cameraProvider() }.getOrNull() ?: return@launch
+            val preview = Preview.Builder().build()
+            preview.setSurfaceProvider(surfaceProvider)
+            val useCases = mutableListOf<UseCase>(preview)
+            val activeSession = session
+            if (activeSession != null && activeSession.config.withVideo) {
+                // CameraX 1.5: ImageAnalysis tak menyediakan format JPEG; frame
+                // JPEG diambil berkala via ImageCapture (D8: ~400 ms, hanya
+                // saat withVideo).
+                val capture = ImageCapture.Builder()
+                    .setCaptureMode(ImageCapture.CAPTURE_MODE_MINIMIZE_LATENCY)
+                    .build()
+                useCases.add(capture)
+                cameraScope.launch {
+                    while (session === activeSession && !activeSession.isClosed()) {
+                        delay(FRAME_INTERVAL_MS)
+                        if (session !== activeSession || activeSession.isClosed()) break
+                        val jpeg = captureJpeg(capture) ?: continue
+                        activeSession.launchVideoFrame(jpeg)
+                    }
+                }
+            }
+            if (ContextCompat.checkSelfPermission(appContext, Manifest.permission.CAMERA) !=
+                PackageManager.PERMISSION_GRANTED
+            ) {
+                return@launch
+            }
+            runCatching {
+                provider.unbindAll()
+                provider.bindToLifecycle(
+                    lifecycleOwner,
+                    CameraSelector.DEFAULT_BACK_CAMERA,
+                    *useCases.toTypedArray(),
+                )
+            }
+        }
+    }
+
+    /** Satu frame JPEG via ImageCapture; null bila gagal (sesi tetap berjalan). */
+    private suspend fun captureJpeg(capture: ImageCapture): ByteArray? =
+        suspendCancellableCoroutine { continuation ->
+            capture.takePicture(
+                ContextCompat.getMainExecutor(appContext),
+                object : ImageCapture.OnImageCapturedCallback() {
+                    override fun onCaptureSuccess(image: ImageProxy) {
+                        try {
+                            val buffer = image.planes.firstOrNull()?.buffer
+                            val bytes = buffer?.let {
+                                val b = ByteArray(it.remaining())
+                                it.get(b)
+                                b
+                            }
+                            continuation.resume(bytes)
+                        } catch (e: Exception) {
+                            continuation.resume(null)
+                        } finally {
+                            image.close()
+                        }
+                    }
+
+                    override fun onError(exception: ImageCaptureException) {
+                        continuation.resume(null)
+                    }
+                },
+            )
+        }
+
+    private suspend fun cameraProvider(): ProcessCameraProvider {
+        cameraProvider?.let { return it }
+        val provider = suspendCancellableCoroutine { continuation ->
+            val future = ProcessCameraProvider.getInstance(appContext)
+            future.addListener(
+                { continuation.resume(future.get()) },
+                ContextCompat.getMainExecutor(appContext),
+            )
+        }
+        cameraProvider = provider
+        return provider
+    }
+
+    internal suspend fun closeSession() {
+        session?.close()
+        session = null
+        levelFlow.value = 0f
+        runCatching { cameraProvider?.unbindAll() }
+    }
+
+    private fun hasPermission(permission: String): Boolean =
+        ContextCompat.checkSelfPermission(appContext, permission) == PackageManager.PERMISSION_GRANTED
+
+    private companion object {
+        const val SAMPLE_RATE_IN_HZ = 16_000
+        const val SAMPLE_RATE_OUT_HZ = 24_000
+        const val FRAME_INTERVAL_MS = 400L
+    }
+
+    private inner class LiveSession(
+        private val coreChannel: LiveChannel,
+        val config: LiveConfig,
+    ) : LiveChannel {
+
+        private val downstream = MutableSharedFlow<LiveEvent>(extraBufferCapacity = 64)
+        override val events: Flow<LiveEvent> = downstream
+
+        private val scope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
+        @Volatile
+        private var closed = false
+
+        private var recorder: AudioRecord? = null
+        private var track: AudioTrack? = null
+        private var echoCanceler: AcousticEchoCanceler? = null
+        private var noiseSuppressor: NoiseSuppressor? = null
+
+        val lastVideoFrameMillis = AtomicLong(0L)
+
+        @RequiresPermission(Manifest.permission.RECORD_AUDIO)
+        fun begin() {
+            startPlayback()
+            startRecording()
+            scope.launch {
+                coreChannel.events.collect { event ->
+                    when (event) {
+                        is LiveEvent.AudioChunk -> {
+                            val player = track
+                            if (player != null && !closed) {
+                                runCatching { player.write(event.pcm24k, 0, event.pcm24k.size) }
+                            }
+                        }
+                        is LiveEvent.Interrupted -> {
+                            runCatching { track?.flush() }
+                            downstream.emit(event)
+                        }
+                        is LiveEvent.Failed -> {
+                            downstream.emit(event)
+                            close()
+                        }
+                        else -> downstream.emit(event)
+                    }
+                }
+            }
+        }
+
+        fun launchVideoFrame(jpeg: ByteArray) {
+            scope.launch {
+                runCatching { coreChannel.sendVideoFrame(jpeg) }
+            }
+        }
+
+        @RequiresPermission(Manifest.permission.RECORD_AUDIO)
+        private fun startRecording() {
+            val minBuffer = AudioRecord.getMinBufferSize(
+                SAMPLE_RATE_IN_HZ,
+                AudioFormat.CHANNEL_IN_MONO,
+                AudioFormat.ENCODING_PCM_16BIT,
+            )
+            if (minBuffer <= 0) {
+                scope.launch {
+                    downstream.emit(LiveEvent.Failed(CoreError.Internal("Mikrofon tidak tersedia di perangkat ini.")))
+                }
+                return
+            }
+            if (ContextCompat.checkSelfPermission(appContext, Manifest.permission.RECORD_AUDIO) !=
+                PackageManager.PERMISSION_GRANTED
+            ) {
+                scope.launch {
+                    downstream.emit(
+                        LiveEvent.Failed(CoreError.Internal("Izin mikrofon belum diberikan.")),
+                    )
+                }
+                return
+            }
+            val record = AudioRecord(
+                MediaRecorder.AudioSource.VOICE_COMMUNICATION,
+                SAMPLE_RATE_IN_HZ,
+                AudioFormat.CHANNEL_IN_MONO,
+                AudioFormat.ENCODING_PCM_16BIT,
+                minBuffer,
+            )
+            if (record.state != AudioRecord.STATE_INITIALIZED) {
+                runCatching { record.release() }
+                scope.launch {
+                    downstream.emit(LiveEvent.Failed(CoreError.Internal("Mikrofon gagal diinisialisasi.")))
+                }
+                return
+            }
+            recorder = record
+            // AEC/NS hanya bila didukung perangkat; kegagalan efek tidak boleh mematikan sesi.
+            runCatching {
+                if (AcousticEchoCanceler.isAvailable()) {
+                    echoCanceler = AcousticEchoCanceler.create(record.audioSessionId)
+                    echoCanceler?.enabled = true
+                }
+                if (NoiseSuppressor.isAvailable()) {
+                    noiseSuppressor = NoiseSuppressor.create(record.audioSessionId)
+                    noiseSuppressor?.enabled = true
+                }
+            }
+            record.startRecording()
+            scope.launch {
+                val shorts = ShortArray(minBuffer / 2)
+                val bytes = ByteArray(minBuffer)
+                while (!closed && currentCoroutineContext().isActive) {
+                    val read = runCatching { record.read(shorts, 0, shorts.size) }.getOrDefault(-1)
+                    if (read > 0) {
+                        levelFlow.value = rmsLevel(shorts, read)
+                        val buffer = ByteBuffer.wrap(bytes).order(ByteOrder.LITTLE_ENDIAN)
+                        for (i in 0 until read) buffer.putShort(shorts[i])
+                        runCatching { coreChannel.sendAudio(bytes.copyOf(read * 2)) }
+                    }
+                }
+            }
+        }
+
+        private fun startPlayback() {
+            if (!config.responseAudio) return
+            val minBuffer = AudioTrack.getMinBufferSize(
+                SAMPLE_RATE_OUT_HZ,
+                AudioFormat.CHANNEL_OUT_MONO,
+                AudioFormat.ENCODING_PCM_16BIT,
+            )
+            if (minBuffer <= 0) return
+            val audioTrack = AudioTrack.Builder()
+                .setAudioAttributes(
+                    AudioAttributes.Builder()
+                        .setUsage(AudioAttributes.USAGE_MEDIA)
+                        .setContentType(AudioAttributes.CONTENT_TYPE_SPEECH)
+                        .build(),
+                )
+                .setAudioFormat(
+                    AudioFormat.Builder()
+                        .setEncoding(AudioFormat.ENCODING_PCM_16BIT)
+                        .setSampleRate(SAMPLE_RATE_OUT_HZ)
+                        .setChannelMask(AudioFormat.CHANNEL_OUT_MONO)
+                        .build(),
+                )
+                .setBufferSizeInBytes(minBuffer)
+                .setTransferMode(AudioTrack.MODE_STREAM)
+                .build()
+            if (audioTrack.state == AudioTrack.STATE_INITIALIZED) {
+                track = audioTrack
+                audioTrack.play()
+            } else {
+                runCatching { audioTrack.release() }
+            }
+        }
+
+        private fun rmsLevel(samples: ShortArray, count: Int): Float {
+            if (count <= 0) return 0f
+            var sum = 0.0
+            for (i in 0 until count) {
+                val normalized = samples[i].toDouble() / Short.MAX_VALUE
+                sum += normalized * normalized
+            }
+            return (sqrt(sum / count)).toFloat().coerceIn(0f, 1f)
+        }
+
+        override suspend fun sendAudio(pcm16k: ByteArray) {
+            if (!closed) coreChannel.sendAudio(pcm16k)
+        }
+
+        override suspend fun sendVideoFrame(jpeg: ByteArray) {
+            if (!closed) coreChannel.sendVideoFrame(jpeg)
+        }
+
+        override suspend fun sendText(text: String) {
+            if (!closed) coreChannel.sendText(text)
+        }
+
+        fun isClosed(): Boolean = closed
+
+        override suspend fun close() {
+            if (closed) return
+            closed = true
+            scope.cancel()
+            runCatching { recorder?.stop() }
+            runCatching { recorder?.release() }
+            runCatching { echoCanceler?.release() }
+            runCatching { noiseSuppressor?.release() }
+            runCatching { track?.stop() }
+            runCatching { track?.release() }
+            recorder = null
+            track = null
+            levelFlow.value = 0f
+            runCatching { coreChannel.close() }
+        }
+    }
+
+    /** LiveChannel gagal lokal: satu event Failed lalu selesai, tanpa menyentuh jaringan. */
+    private class FailedLiveChannel(error: CoreError) : LiveChannel {
+        override val events: Flow<LiveEvent> = flowOf(LiveEvent.Failed(error))
+        override suspend fun sendAudio(pcm16k: ByteArray) = Unit
+        override suspend fun sendVideoFrame(jpeg: ByteArray) = Unit
+        override suspend fun sendText(text: String) = Unit
+        override suspend fun close() = Unit
+    }
+}
