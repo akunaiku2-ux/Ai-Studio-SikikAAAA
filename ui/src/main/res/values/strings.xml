@@ -153,4 +153,11 @@
     <string name="settings_accent">Warna aksen</string>
     <string name="settings_accent_ochre">Oker</string>
     <string name="settings_accent_default">Bawaan</string>
+    <string name="settings_json_title">Cadangan prompt JSON</string>
+    <string name="settings_json_import">Impor prompt JSON</string>
+    <string name="settings_json_export">Ekspor sesi aktif sebagai JSON</string>
+    <string name="settings_json_no_session">Buka sesi chat untuk mengaktifkan ekspor.</string>
+    <string name="settings_json_limit">Ukuran berkas melebihi 4 MiB.</string>
+    <string name="settings_json_failure">Impor atau ekspor JSON gagal. Periksa berkas dan coba lagi.</string>
+    <string name="settings_json_saved">Cadangan JSON disimpan.</string>
 </resources>

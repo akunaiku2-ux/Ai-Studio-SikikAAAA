@@ -44,6 +44,7 @@ public fun AiStudioAppRoot(deps: UiDependencies) {
     var destination by rememberSaveable(account?.id) { mutableStateOf(StudioDestination.CHAT) }
     var appliedSession by rememberSaveable(account?.id) { mutableStateOf<String?>(null) }
     var artifactSession by rememberSaveable(account?.id) { mutableStateOf<String?>(null) }
+    var settingsSession by rememberSaveable(account?.id) { mutableStateOf<String?>(null) }
     val holder = rememberSaveableStateHolder()
     BackHandler(enabled = destination != StudioDestination.CHAT) { destination = StudioDestination.CHAT }
     AiStudioTheme(prefs.themeMode.palette(), prefs.dynamicColor, prefs.accentId, prefs.reduceAnimations) {
@@ -59,7 +60,8 @@ public fun AiStudioAppRoot(deps: UiDependencies) {
             })
             StudioDestination.CHAT -> holder.SaveableStateProvider("prompts") {
                 PromptsScreen(deps, appliedSession, onAppliedSession = { appliedSession = null }, navigate = { destination = it },
-                    openArtifacts = { artifactSession = it; destination = StudioDestination.ARTIFACTS })
+                    openArtifacts = { artifactSession = it; destination = StudioDestination.ARTIFACTS },
+                    openSettings = { settingsSession = it; destination = StudioDestination.APPEARANCE })
             }
             StudioDestination.APPEARANCE -> Surface(Modifier.fillMaxSize()) {
                 Column(
@@ -68,7 +70,13 @@ public fun AiStudioAppRoot(deps: UiDependencies) {
                 ) {
                     TextButton(onClick = { destination = StudioDestination.CHAT }) { Text(stringResource(R.string.back_to_chat)) }
                     Text("AI Studio Mobile", style = MaterialTheme.typography.headlineMedium)
-                    AccountSettings(deps, account)
+                    key(account?.id) {
+                        AccountSettings(deps, account)
+                        if (account != null) DriveJsonTransfers(deps.library, settingsSession) {
+                            appliedSession = it
+                            destination = StudioDestination.CHAT
+                        }
+                    }
                     Text(stringResource(R.string.appearance), style = MaterialTheme.typography.titleLarge)
                     SegmentedGroup(ThemeMode.entries, prefs.themeMode, { stringResource(it.label()) },
                         { mode -> update { it.copy(themeMode = mode) } })

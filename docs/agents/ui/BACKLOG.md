@@ -18,7 +18,7 @@ Kotak dicentang hanya bila kriteria butir terbukti. `Parsial` berarti kode/dokum
 - [ ] C.6.8: formulir empat mode, progres, Coil/Media3, simpan lewat repository ditulis. Fake gambar tersedia; kompatibilitas per model, hasil audio/video dan verifikasi perangkat masih terbuka.
 - [ ] C.6.9: CRUD, cari, dan terapkan templat. Implementasi dan tes fake ditulis, belum dijalankan di Android CI.
 - [ ] C.6.10: pohon berkas, tampilan kode, share ZIP via URI konten, dan preview eksternal atas konfirmasi. Kode dan tes pohon ada; FileProvider Platform dan verifikasi UI belum terbukti.
-- [ ] C.6.11: akun/key/Drive, tema dan preferensi lengkap, bantuan dan diagnostik. Parsial: tema/gerak/aksen/wrap, masuk dan keluar, validasi key, scope serta sync Drive dan diagnostik. Impor/ekspor JSON dan panduan belum ada.
+- [ ] C.6.11: akun/key/Drive, tema dan preferensi lengkap, bantuan dan diagnostik. Parsial: tema/gerak/aksen/wrap, masuk dan keluar, validasi key, scope serta sync Drive dan diagnostik. Impor/ekspor prompt JSON lewat SAF telah ditulis (tes belum berjalan); panduan belum ada.
 - [ ] C.6.12: CTA masuk, pengaturan key serta penautan Drive tersedia; onboarding bertahap dan audit keadaan kosong/galat/luring semua mode belum tuntas.
 - [ ] C.8: tes reducer/ViewModel untuk stream, stop, draf, akun, pengaturan; jalankan lint. Parsial: empat tes reducer ditulis.
 - [ ] C.8–9: tes Compose JVM + golden empat tema, scan dependency, laporan CI dan audit performa/a11y.

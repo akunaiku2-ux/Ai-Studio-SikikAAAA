@@ -153,4 +153,11 @@
     <string name="settings_accent">Accent color</string>
     <string name="settings_accent_ochre">Ochre</string>
     <string name="settings_accent_default">Default</string>
+    <string name="settings_json_title">Prompt JSON backup</string>
+    <string name="settings_json_import">Import prompt JSON</string>
+    <string name="settings_json_export">Export active session as JSON</string>
+    <string name="settings_json_no_session">Open a chat session to enable export.</string>
+    <string name="settings_json_limit">The file exceeds 4 MiB.</string>
+    <string name="settings_json_failure">JSON import or export failed. Check the file and try again.</string>
+    <string name="settings_json_saved">JSON backup saved.</string>
 </resources>
