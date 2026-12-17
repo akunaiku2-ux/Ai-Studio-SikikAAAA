@@ -230,7 +230,7 @@ class AccountRepositoryImpl(
                 0,
             )
             val data = DriveAuthBridge.awaitResult() ?: return null
-            client.getAuthorizationResultFromIntent(data).awaitPlayServices()
+            client.getAuthorizationResultFromIntent(data)
         } else {
             result
         }
