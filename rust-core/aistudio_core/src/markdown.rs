@@ -115,6 +115,7 @@ impl MarkdownLexer {
             // A retroactive link reference definition can alter earlier `[label]` blocks.
             if looks_like_link_ref_def(line) {
                 self.pending_has_link_def = true;
+                candidate_splits.clear();
                 if self.committed_has_bracket && !self.committed_text.is_empty() {
                     trigger_full_reparse = true;
                     break;
@@ -764,6 +765,16 @@ mod tests {
             lexer.total_bytes_parsed,
             doc.len()
         );
+    }
+
+    #[test]
+    fn single_append_resolves_link_ref_def_after_multiple_paragraphs() {
+        let doc = "See [ref]\n\nMiddle paragraph.\n\n[ref]: https://example.com\n";
+        let mut lexer = MarkdownLexer::new();
+        let snap = lexer.append(doc);
+        let expected = parse_markdown(doc);
+        assert_eq!(snap, expected);
+        assert_eq!(lexer.finish(), expected);
     }
 
     #[test]

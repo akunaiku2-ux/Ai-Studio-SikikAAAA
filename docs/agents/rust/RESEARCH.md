@@ -67,7 +67,7 @@ Autentikasi: header HTTP `x-goog-api-key` (dan header `x-goog-api-key` pada hand
   - `POST /v1beta/models/{model}:generateContent` (wajib `v1beta`) dengan `responseModalities: ["AUDIO"]` dan `speechConfig`:
     - Single-speaker: `voiceConfig.prebuiltVoiceConfig.voiceName`.
     - Multi-speaker: `multiSpeakerVoiceConfig.speakerVoiceConfigs[{speaker, voiceConfig}]`.
-  - Gemini 3.8 TTS mengembalikan `audio/wav` (24 kHz mono PCM 16-bit dengan header RIFF); model 2.5/3.1 sebelumnya mengembalikan PCM mentah (`audio/L16;codec=pcm;rate=24000`). MIME type server diteruskan utuh.
+  - Gemini 3.8 TTS mengembalikan `audio/wav` (24 kHz mono PCM 16-bit *little-endian* dengan header RIFF); mode streaming serta model 2.5/3.1 sebelumnya mengembalikan PCM mentah 16-bit signed *little-endian* (`audio/L16;codec=pcm;rate=24000`, mono default 24 kHz; `rate=` dapat bervariasi). Mulai ADR-014, `audio/l16` dan `audio/pcm` dibungkus header RIFF/WAVE 44-byte menjadi `audio/wav`, sementara format terwadahi lain diteruskan utuh.
 - **Music (Lyria)**:
   - **Penting (Desember 2026)**: `lyria-realtime-exp` / Live Music API resmi dimatikan pada **15 Desember 2026**. Permintaan ke model `realtime` ditolak dengan `CoreError.BadRequest` yang jelas.
   - `lyria-3.5`, `lyria-3-pro-preview`, `lyria-3-clip-preview`: `POST /v1beta/models/{model}:generateContent` dengan `responseModalities: ["AUDIO", "TEXT"]` (default MP3 44.1 kHz stereo; MIME type server diteruskan utuh).
@@ -92,9 +92,9 @@ Autentikasi: header HTTP `x-goog-api-key` (dan header `x-goog-api-key` pada hand
 
 - Base URL: `https://www.googleapis.com`, autentikasi `Authorization: Bearer <driveAccessToken>`.
 - Pencarian folder: `GET /drive/v3/files?q=name = 'Google AI Studio' and mimeType = 'application/vnd.google-apps.folder' and trashed = false`.
-- Daftar berpaginasi: `GET /drive/v3/files?q='<id>' in parents and trashed = false&orderBy=modifiedTime desc`.
-- Baca isi: `GET /drive/v3/files/{fileId}?alt=media`.
-- Tulis/update atomik: `POST /upload/drive/v3/files?uploadType=multipart` (baru) atau `PATCH /upload/drive/v3/files/{fileId}?uploadType=multipart` (update).
+- Daftar berpaginasi: `GET /drive/v3/files?q='<id>' in parents and trashed = false and (mimeType = 'application/vnd.google-makersuite.prompt' or mimeType = 'application/json')&orderBy=modifiedTime desc` (menyaring subfolder dan lampiran non-prompt seperti PDF/gambar/Docs di folder `Google AI Studio`, karena prompt asli AI Studio memakai `application/vnd.google-makersuite.prompt`).
+- Baca isi: `GET /drive/v3/files/{fileId}?alt=media` (dengan fallback *best-effort* `GET /drive/v3/files/{fileId}?fields=name` bila JSON prompt tidak memiliki `title`).
+- Tulis/update atomik: `POST /upload/drive/v3/files?uploadType=multipart` (baru, `application/json`) atau `PATCH /upload/drive/v3/files/{fileId}?uploadType=multipart` (update, tanpa field `mimeType` agar `application/vnd.google-makersuite.prompt` asli tetap terjaga).
 - Rename/delete: `PATCH /drive/v3/files/{fileId}` dan `DELETE /drive/v3/files/{fileId}`.
 - Scope `drive.file` hanya melihat file yang dibuat/dibuka aplikasi; fallback impor/ekspor manual disediakan oleh `parsePromptJson` / `serializePromptJson`.
 - Skema JSON asli AI Studio:
@@ -118,4 +118,4 @@ Autentikasi: header HTTP `x-goog-api-key` (dan header `x-goog-api-key` pada hand
 | `sha2` / `hex` / `base64` / `zeroize` | `0.10` / `0.4` / `0.22` / `1.8` | Kriptografi & encoding murni Rust. |
 | `wiremock` / `proptest` / `tempfile` | `0.6` / `1` / `3` | Dev-dependencies untuk uji tiruan & uji berbasis properti. |
 | `net.java.dev.jna:jna` | `5.19.1` | Dirilis 2026-06-12 (`@aar` untuk Android, JAR untuk unit test JVM). |
-| Gradle / AGP / Kotlin | `8.14.8` / `8.13.2` / `2.2.21` | `compileSdk = 36`, `minSdk = 28`, Java 17 (stabil & kompatibel dengan ekosistem Compose/Hilt/KSP). |
+| Gradle / AGP / Kotlin | `8.14.8` / `8.13.2` / `2.2.20` | `compileSdk = 36`, `minSdk = 28`, Java 17 (scaffold awal `2.2.21`, diselaraskan ke `2.2.20` oleh katalog `libs.versions.toml` `:platform` di PR `#2`). |
