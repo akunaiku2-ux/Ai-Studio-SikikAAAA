@@ -65,7 +65,10 @@ internal class FakeUiDependencies(scenario: CatalogScenario) : UiDependencies {
         override suspend fun exportJson(sessionId: String): String = unsupported()
     }
     override val artifacts = object : ArtifactRepository {
-        override fun artifactsOf(sessionId: String) = flowOf(emptyList<ArtifactFile>())
+        override fun artifactsOf(sessionId: String) = flowOf(if (scenario == CatalogScenario.EMPTY) emptyList() else listOf(
+            ArtifactFile("src/Demo.kt", "kotlin", "fun main() = println(\"Halo dari katalog\")"),
+            ArtifactFile("docs/README.md", "markdown", "# Artefak demo\nContoh offline untuk File Explorer."),
+        ))
         override suspend fun export(sessionId: String): String = unsupported()
         override fun openInExternalBrowser(html: String): Unit = unsupported()
     }

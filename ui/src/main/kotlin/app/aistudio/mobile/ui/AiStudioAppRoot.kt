@@ -43,10 +43,14 @@ public fun AiStudioAppRoot(deps: UiDependencies) {
     }
     var destination by rememberSaveable(account?.id) { mutableStateOf(StudioDestination.CHAT) }
     var appliedSession by rememberSaveable(account?.id) { mutableStateOf<String?>(null) }
+    var artifactSession by rememberSaveable(account?.id) { mutableStateOf<String?>(null) }
     val holder = rememberSaveableStateHolder()
     BackHandler(enabled = destination != StudioDestination.CHAT) { destination = StudioDestination.CHAT }
     AiStudioTheme(prefs.themeMode.palette(), prefs.dynamicColor, prefs.accentId, prefs.reduceAnimations) {
         when (destination) {
+            StudioDestination.ARTIFACTS -> artifactSession?.let { session ->
+                ArtifactsScreen(deps, session) { destination = StudioDestination.CHAT }
+            }
             StudioDestination.MEDIA -> GenerateMediaScreen(deps) { destination = StudioDestination.CHAT }
             StudioDestination.LIVE -> LiveStreamScreen(deps) { destination = StudioDestination.CHAT }
             StudioDestination.TEMPLATES -> PromptTemplatesScreen(deps, onBack = { destination = StudioDestination.CHAT }, openChat = {
@@ -54,7 +58,8 @@ public fun AiStudioAppRoot(deps: UiDependencies) {
                 destination = StudioDestination.CHAT
             })
             StudioDestination.CHAT -> holder.SaveableStateProvider("prompts") {
-                PromptsScreen(deps, appliedSession, onAppliedSession = { appliedSession = null }, navigate = { destination = it })
+                PromptsScreen(deps, appliedSession, onAppliedSession = { appliedSession = null }, navigate = { destination = it },
+                    openArtifacts = { artifactSession = it; destination = StudioDestination.ARTIFACTS })
             }
             StudioDestination.APPEARANCE -> Surface(Modifier.fillMaxSize()) {
                 Column(
@@ -63,7 +68,7 @@ public fun AiStudioAppRoot(deps: UiDependencies) {
                 ) {
                     TextButton(onClick = { destination = StudioDestination.CHAT }) { Text(stringResource(R.string.back_to_chat)) }
                     Text("AI Studio Mobile", style = MaterialTheme.typography.headlineMedium)
-                    Text(account?.displayName ?: stringResource(R.string.no_active_account))
+                    AccountSettings(deps, account)
                     Text(stringResource(R.string.appearance), style = MaterialTheme.typography.titleLarge)
                     SegmentedGroup(ThemeMode.entries, prefs.themeMode, { stringResource(it.label()) },
                         { mode -> update { it.copy(themeMode = mode) } })
@@ -73,6 +78,13 @@ public fun AiStudioAppRoot(deps: UiDependencies) {
                     PreferenceSwitch(stringResource(R.string.reduce_motion), prefs.reduceAnimations) { enabled ->
                         update { it.copy(reduceAnimations = enabled) }
                     }
+                    PreferenceSwitch(stringResource(R.string.code_wrap), prefs.wrapCode) { enabled ->
+                        update { it.copy(wrapCode = enabled) }
+                    }
+                    Text(stringResource(R.string.settings_accent), style = MaterialTheme.typography.titleMedium)
+                    SegmentedGroup(listOf("default", "ochre"), prefs.accentId, {
+                        stringResource(if (it == "ochre") R.string.settings_accent_ochre else R.string.settings_accent_default)
+                    }, { accent -> update { it.copy(accentId = accent) } })
                     if (failed) Text(stringResource(R.string.preference_error), color = MaterialTheme.colorScheme.error)
                 }
             }
@@ -80,7 +92,7 @@ public fun AiStudioAppRoot(deps: UiDependencies) {
     }
 }
 
-internal enum class StudioDestination { CHAT, APPEARANCE, TEMPLATES, LIVE, MEDIA }
+internal enum class StudioDestination { CHAT, APPEARANCE, TEMPLATES, LIVE, MEDIA, ARTIFACTS }
 
 @Composable
 private fun PreferenceSwitch(label: String, value: Boolean, onChange: (Boolean) -> Unit) {

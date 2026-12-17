@@ -27,7 +27,7 @@ import kotlinx.coroutines.launch
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
 internal fun PromptsScreen(deps: UiDependencies, appliedSession: String?, onAppliedSession: () -> Unit,
-    navigate: (StudioDestination) -> Unit) {
+    navigate: (StudioDestination) -> Unit, openArtifacts: (String) -> Unit) {
     val account by deps.accounts.active.collectAsState(null)
     val accountId = account?.id
     // Never reuse remembered session/composer state across accounts.
@@ -35,16 +35,16 @@ internal fun PromptsScreen(deps: UiDependencies, appliedSession: String?, onAppl
         if (accountId == null) {
             Column(Modifier.safeDrawingPadding().padding(24.dp)) {
                 Text(stringResource(R.string.no_active_account))
-                TextButton(onClick = { navigate(StudioDestination.APPEARANCE) }) { Text(stringResource(R.string.appearance)) }
+                Button(onClick = { navigate(StudioDestination.APPEARANCE) }) { Text(stringResource(R.string.settings_sign_in)) }
             }
-        } else AccountPrompts(deps, accountId, appliedSession, onAppliedSession, navigate)
+        } else AccountPrompts(deps, accountId, appliedSession, onAppliedSession, navigate, openArtifacts)
     }
 }
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
 private fun AccountPrompts(deps: UiDependencies, accountId: String, appliedSession: String?, onAppliedSession: () -> Unit,
-    navigate: (StudioDestination) -> Unit) {
+    navigate: (StudioDestination) -> Unit, openArtifacts: (String) -> Unit) {
     val accounts by deps.accounts.accounts.collectAsState(emptyList())
     val activeAccount = accounts.firstOrNull { it.id == accountId }
     var switching by rememberSaveable { mutableStateOf(false) }
@@ -96,6 +96,10 @@ private fun AccountPrompts(deps: UiDependencies, accountId: String, appliedSessi
             TextButton(onClick = { scope.launch { drawer.close(); navigate(StudioDestination.LIVE) } }) {
                 Text(stringResource(R.string.live_title))
             }
+            TextButton(enabled = sessionId != null, onClick = {
+                val id = sessionId ?: return@TextButton
+                scope.launch { drawer.close(); openArtifacts(id) }
+            }) { Text(stringResource(R.string.artifacts_title)) }
             TextButton(onClick = { scope.launch { drawer.close(); navigate(StudioDestination.MEDIA) } }) {
                 Text(stringResource(R.string.media_title))
             }
@@ -103,7 +107,7 @@ private fun AccountPrompts(deps: UiDependencies, accountId: String, appliedSessi
                 Text(stringResource(R.string.templates_title))
             }
             TextButton(onClick = { scope.launch { drawer.close(); navigate(StudioDestination.APPEARANCE) } }) {
-                Text(stringResource(R.string.appearance))
+                Text(stringResource(R.string.settings_account))
             }
         }
     }) {
