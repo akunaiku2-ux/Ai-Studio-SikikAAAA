@@ -1,0 +1,900 @@
+#![cfg_attr(
+    not(test),
+    deny(clippy::unwrap_used, clippy::expect_used, clippy::panic)
+)]
+
+use serde_json::{Map, Value};
+
+use crate::error::{CoreError, CoreResult};
+use crate::types::{
+    FfiMediaResolution, FfiPart, FfiRunSettings, FfiSafetySetting, FfiStudioChunk, FfiStudioPrompt,
+    FfiThinkingConfig, FfiThinkingLevel,
+};
+
+const ENV_TOP: &str = "_top";
+const ENV_RUN_SETTINGS: &str = "_runSettings";
+const ENV_SYSTEM_INSTRUCTION: &str = "_systemInstruction";
+const ENV_CHUNKED_PROMPT: &str = "_chunkedPrompt";
+const ENV_CHUNKS: &str = "_chunks";
+
+/// Defensively parses a Google AI Studio prompt JSON export (current `chunkedPrompt.chunks`
+/// or legacy `contents`/`prompts`/`messages`/bare-array variants) while capturing all unknown
+/// fields across every nesting level inside `StudioPrompt.extra_json`.
+pub fn parse_prompt_json(json: &str) -> CoreResult<FfiStudioPrompt> {
+    let value: Value = serde_json::from_str(json).map_err(|e| CoreError::Parse {
+        detail: format!("invalid AI Studio prompt JSON: {e}"),
+    })?;
+
+    match value {
+        Value::Array(arr) => {
+            let (chunks, chunk_extras) = parse_chunks_array(arr);
+            let mut env = Map::new();
+            insert_chunk_extras(&mut env, chunk_extras);
+            Ok(FfiStudioPrompt {
+                title: String::new(),
+                system_instruction: None,
+                settings: FfiRunSettings::default(),
+                model: None,
+                chunks,
+                extra_json: encode_envelope(env),
+            })
+        }
+        Value::Object(mut obj) => {
+            let mut env = Map::new();
+
+            let title = obj
+                .remove("title")
+                .and_then(|v| v.as_str().map(ToOwned::to_owned))
+                .unwrap_or_default();
+            let top_model = obj
+                .remove("model")
+                .and_then(|v| v.as_str().map(ToOwned::to_owned));
+
+            let (settings, rs_model, rs_extra) = match obj.remove("runSettings") {
+                Some(Value::Object(rs)) => parse_run_settings(rs),
+                Some(other) => {
+                    let mut m = Map::new();
+                    m.insert("runSettings".to_owned(), other);
+                    (FfiRunSettings::default(), None, m)
+                }
+                None => (FfiRunSettings::default(), None, Map::new()),
+            };
+            if !rs_extra.is_empty() {
+                env.insert(ENV_RUN_SETTINGS.to_owned(), Value::Object(rs_extra));
+            }
+            let model = rs_model.or(top_model);
+
+            let (system_instruction, sys_extra) = match obj.remove("systemInstruction") {
+                Some(v) => parse_system_instruction(v),
+                None => (None, Map::new()),
+            };
+            if !sys_extra.is_empty() {
+                env.insert(ENV_SYSTEM_INSTRUCTION.to_owned(), Value::Object(sys_extra));
+            }
+
+            let (chunks, cp_extra, chunk_extras) = if let Some(cp_val) = obj.remove("chunkedPrompt")
+            {
+                match cp_val {
+                    Value::Object(mut cp) => {
+                        let raw_chunks = cp
+                            .remove("chunks")
+                            .and_then(|v| v.as_array().cloned())
+                            .unwrap_or_default();
+                        let (chunks, ce) = parse_chunks_array(raw_chunks);
+                        (chunks, cp, ce)
+                    }
+                    other => {
+                        let mut m = Map::new();
+                        m.insert("_raw".to_owned(), other);
+                        (Vec::new(), m, Vec::new())
+                    }
+                }
+            } else if let Some(legacy) = obj
+                .remove("contents")
+                .or_else(|| obj.remove("prompts"))
+                .or_else(|| obj.remove("messages"))
+                .or_else(|| obj.remove("chunks"))
+            {
+                match legacy {
+                    Value::Array(arr) => {
+                        let (chunks, ce) = parse_chunks_array(arr);
+                        (chunks, Map::new(), ce)
+                    }
+                    _ => (Vec::new(), Map::new(), Vec::new()),
+                }
+            } else {
+                (Vec::new(), Map::new(), Vec::new())
+            };
+
+            if !cp_extra.is_empty() {
+                env.insert(ENV_CHUNKED_PROMPT.to_owned(), Value::Object(cp_extra));
+            }
+            insert_chunk_extras(&mut env, chunk_extras);
+
+            if !obj.is_empty() {
+                env.insert(ENV_TOP.to_owned(), Value::Object(obj));
+            }
+
+            Ok(FfiStudioPrompt {
+                title,
+                system_instruction,
+                settings,
+                model,
+                chunks,
+                extra_json: encode_envelope(env),
+            })
+        }
+        _ => Err(CoreError::Parse {
+            detail: "expected JSON object or array for AI Studio prompt".to_owned(),
+        }),
+    }
+}
+
+/// Serializes a [`FfiStudioPrompt`] back into Google AI Studio JSON format while restoring
+/// all unknown fields captured in `extra_json`.
+pub fn serialize_prompt_json(prompt: &FfiStudioPrompt) -> CoreResult<String> {
+    let mut env = decode_envelope(&prompt.extra_json)?;
+
+    let mut root = match env.remove(ENV_TOP) {
+        Some(Value::Object(m)) => m,
+        _ => Map::new(),
+    };
+
+    if !prompt.title.is_empty() {
+        root.insert("title".to_owned(), Value::String(prompt.title.clone()));
+    }
+
+    let rs_extra = match env.remove(ENV_RUN_SETTINGS) {
+        Some(Value::Object(m)) => m,
+        _ => Map::new(),
+    };
+    let rs_obj = serialize_run_settings(&prompt.settings, prompt.model.as_deref(), rs_extra);
+    root.insert("runSettings".to_owned(), Value::Object(rs_obj));
+
+    let sys_extra = match env.remove(ENV_SYSTEM_INSTRUCTION) {
+        Some(Value::Object(m)) => m,
+        _ => Map::new(),
+    };
+    let sys_obj = serialize_system_instruction(prompt.system_instruction.as_deref(), sys_extra);
+    root.insert("systemInstruction".to_owned(), Value::Object(sys_obj));
+
+    let mut cp_obj = match env.remove(ENV_CHUNKED_PROMPT) {
+        Some(Value::Object(m)) => m,
+        _ => Map::new(),
+    };
+    let saved_chunk_extras = match env.remove(ENV_CHUNKS) {
+        Some(Value::Array(arr)) => arr,
+        _ => Vec::new(),
+    };
+
+    let mut out_chunks = Vec::with_capacity(prompt.chunks.len());
+    for (idx, chunk) in prompt.chunks.iter().enumerate() {
+        let extra = saved_chunk_extras
+            .get(idx)
+            .and_then(|v| v.as_object().cloned())
+            .unwrap_or_default();
+        out_chunks.push(Value::Object(serialize_chunk(chunk, extra)));
+    }
+    cp_obj.insert("chunks".to_owned(), Value::Array(out_chunks));
+    root.insert("chunkedPrompt".to_owned(), Value::Object(cp_obj));
+
+    // Merge any leftover keys if caller supplied non-envelope JSON directly.
+    for (k, v) in env {
+        root.entry(k).or_insert(v);
+    }
+
+    serde_json::to_string_pretty(&Value::Object(root)).map_err(|e| CoreError::Parse {
+        detail: format!("failed to serialize AI Studio prompt JSON: {e}"),
+    })
+}
+
+fn parse_run_settings(
+    mut rs: Map<String, Value>,
+) -> (FfiRunSettings, Option<String>, Map<String, Value>) {
+    let model = rs
+        .remove("model")
+        .and_then(|v| v.as_str().map(ToOwned::to_owned));
+    let temperature = rs.remove("temperature").and_then(|v| v.as_f64());
+    let top_p = rs.remove("topP").and_then(|v| v.as_f64());
+    let top_k = rs
+        .remove("topK")
+        .and_then(|v| v.as_i64())
+        .and_then(|n| i32::try_from(n).ok());
+    let max_output_tokens = rs
+        .remove("maxOutputTokens")
+        .and_then(|v| v.as_i64())
+        .and_then(|n| i32::try_from(n).ok());
+    let stop_sequences = rs
+        .remove("stopSequences")
+        .and_then(|v| v.as_array().cloned())
+        .map(|arr| {
+            arr.into_iter()
+                .filter_map(|v| v.as_str().map(ToOwned::to_owned))
+                .collect()
+        })
+        .unwrap_or_default();
+    let media_resolution = rs
+        .remove("mediaResolution")
+        .and_then(|v| v.as_str().map(parse_media_resolution))
+        .unwrap_or(FfiMediaResolution::Unspecified);
+    let response_mime_type = rs
+        .remove("responseMimeType")
+        .and_then(|v| v.as_str().map(ToOwned::to_owned));
+    let response_schema_json = rs.remove("responseSchema").and_then(|v| match v {
+        Value::Null => None,
+        Value::String(s) => Some(s),
+        other => serde_json::to_string(&other).ok(),
+    });
+    let safety = rs
+        .remove("safetySettings")
+        .and_then(|v| v.as_array().cloned())
+        .map(|arr| {
+            arr.into_iter()
+                .filter_map(|item| {
+                    let obj = item.as_object()?;
+                    Some(FfiSafetySetting {
+                        category: obj.get("category")?.as_str()?.to_owned(),
+                        threshold: obj.get("threshold")?.as_str()?.to_owned(),
+                    })
+                })
+                .collect()
+        })
+        .unwrap_or_default();
+
+    let thinking = parse_thinking_from_run_settings(&mut rs);
+
+    (
+        FfiRunSettings {
+            temperature,
+            top_p,
+            top_k,
+            max_output_tokens,
+            stop_sequences,
+            thinking,
+            media_resolution,
+            response_mime_type,
+            response_schema_json,
+            safety,
+        },
+        model,
+        rs,
+    )
+}
+
+fn parse_thinking_from_run_settings(rs: &mut Map<String, Value>) -> Option<FfiThinkingConfig> {
+    let nested = rs.remove("thinkingConfig");
+    let flat_level = rs.remove("thinkingLevel");
+    let flat_budget = rs.remove("thinkingBudget");
+    let flat_include = rs.remove("includeThoughts");
+
+    if let Some(Value::Object(tc)) = nested {
+        let level = tc
+            .get("thinkingLevel")
+            .or(flat_level.as_ref())
+            .and_then(Value::as_str)
+            .and_then(parse_thinking_level);
+        let budget_tokens = tc
+            .get("thinkingBudget")
+            .or(flat_budget.as_ref())
+            .and_then(Value::as_i64)
+            .and_then(|n| i32::try_from(n).ok());
+        let include_thoughts = tc
+            .get("includeThoughts")
+            .or(flat_include.as_ref())
+            .and_then(Value::as_bool)
+            .unwrap_or(true);
+        return Some(FfiThinkingConfig {
+            level,
+            budget_tokens,
+            include_thoughts,
+        });
+    }
+
+    if flat_level.is_none() && flat_budget.is_none() && flat_include.is_none() {
+        return None;
+    }
+
+    Some(FfiThinkingConfig {
+        level: flat_level
+            .as_ref()
+            .and_then(Value::as_str)
+            .and_then(parse_thinking_level),
+        budget_tokens: flat_budget
+            .as_ref()
+            .and_then(Value::as_i64)
+            .and_then(|n| i32::try_from(n).ok()),
+        include_thoughts: flat_include
+            .as_ref()
+            .and_then(Value::as_bool)
+            .unwrap_or(true),
+    })
+}
+
+fn serialize_run_settings(
+    settings: &FfiRunSettings,
+    model: Option<&str>,
+    mut obj: Map<String, Value>,
+) -> Map<String, Value> {
+    if let Some(m) = model {
+        obj.insert("model".to_owned(), Value::String(m.to_owned()));
+    }
+    if let Some(t) = settings.temperature {
+        if let Some(num) = serde_json::Number::from_f64(t) {
+            obj.insert("temperature".to_owned(), Value::Number(num));
+        }
+    }
+    if let Some(p) = settings.top_p {
+        if let Some(num) = serde_json::Number::from_f64(p) {
+            obj.insert("topP".to_owned(), Value::Number(num));
+        }
+    }
+    if let Some(k) = settings.top_k {
+        obj.insert("topK".to_owned(), Value::from(k));
+    }
+    if let Some(max) = settings.max_output_tokens {
+        obj.insert("maxOutputTokens".to_owned(), Value::from(max));
+    }
+    if !settings.stop_sequences.is_empty() {
+        obj.insert(
+            "stopSequences".to_owned(),
+            Value::Array(
+                settings
+                    .stop_sequences
+                    .iter()
+                    .cloned()
+                    .map(Value::String)
+                    .collect(),
+            ),
+        );
+    }
+    if let Some(mr) = media_resolution_to_wire(settings.media_resolution) {
+        obj.insert("mediaResolution".to_owned(), Value::String(mr.to_owned()));
+    }
+    if let Some(ref mime) = settings.response_mime_type {
+        obj.insert("responseMimeType".to_owned(), Value::String(mime.clone()));
+    }
+    if let Some(ref schema) = settings.response_schema_json {
+        let val =
+            serde_json::from_str::<Value>(schema).unwrap_or_else(|_| Value::String(schema.clone()));
+        obj.insert("responseSchema".to_owned(), val);
+    }
+    if !settings.safety.is_empty() {
+        let arr = settings
+            .safety
+            .iter()
+            .map(|s| {
+                let mut m = Map::new();
+                m.insert("category".to_owned(), Value::String(s.category.clone()));
+                m.insert("threshold".to_owned(), Value::String(s.threshold.clone()));
+                Value::Object(m)
+            })
+            .collect();
+        obj.insert("safetySettings".to_owned(), Value::Array(arr));
+    }
+    if let Some(ref tc) = settings.thinking {
+        if let Some(lvl) = tc.level {
+            obj.insert(
+                "thinkingLevel".to_owned(),
+                Value::String(thinking_level_to_upper(lvl).to_owned()),
+            );
+        }
+        if let Some(budget) = tc.budget_tokens {
+            obj.insert("thinkingBudget".to_owned(), Value::from(budget));
+        }
+        obj.insert(
+            "includeThoughts".to_owned(),
+            Value::Bool(tc.include_thoughts),
+        );
+    }
+    obj
+}
+
+fn parse_system_instruction(val: Value) -> (Option<String>, Map<String, Value>) {
+    match val {
+        Value::Null => (None, Map::new()),
+        Value::String(s) => {
+            if s.is_empty() {
+                (None, Map::new())
+            } else {
+                (Some(s), Map::new())
+            }
+        }
+        Value::Object(mut obj) => {
+            let text_from_parts = obj.remove("parts").and_then(|v| {
+                let arr = v.as_array()?;
+                let joined: Vec<&str> = arr
+                    .iter()
+                    .filter_map(|p| p.get("text").and_then(Value::as_str))
+                    .collect();
+                if joined.is_empty() {
+                    None
+                } else {
+                    Some(joined.join("\n"))
+                }
+            });
+            let text_direct = obj
+                .remove("text")
+                .and_then(|v| v.as_str().map(ToOwned::to_owned));
+            let text = text_from_parts.or(text_direct).filter(|s| !s.is_empty());
+            (text, obj)
+        }
+        other => {
+            let mut m = Map::new();
+            m.insert("_raw".to_owned(), other);
+            (None, m)
+        }
+    }
+}
+
+fn serialize_system_instruction(
+    text: Option<&str>,
+    mut obj: Map<String, Value>,
+) -> Map<String, Value> {
+    if let Some(t) = text {
+        if !t.is_empty() {
+            let mut part = Map::new();
+            part.insert("text".to_owned(), Value::String(t.to_owned()));
+            obj.insert("parts".to_owned(), Value::Array(vec![Value::Object(part)]));
+        }
+    }
+    obj
+}
+
+fn parse_chunks_array(arr: Vec<Value>) -> (Vec<FfiStudioChunk>, Vec<Value>) {
+    let mut chunks = Vec::with_capacity(arr.len());
+    let mut extras = Vec::with_capacity(arr.len());
+    for item in arr {
+        match item {
+            Value::Object(obj) => {
+                let (chunk, extra) = parse_chunk(obj);
+                chunks.push(chunk);
+                extras.push(if extra.is_empty() {
+                    Value::Null
+                } else {
+                    Value::Object(extra)
+                });
+            }
+            other => {
+                chunks.push(FfiStudioChunk {
+                    role: "user".to_owned(),
+                    text: other.as_str().map(ToOwned::to_owned),
+                    is_thought: false,
+                    parts: Vec::new(),
+                });
+                let mut m = Map::new();
+                m.insert("_raw".to_owned(), other);
+                extras.push(Value::Object(m));
+            }
+        }
+    }
+    (chunks, extras)
+}
+
+fn parse_chunk(mut obj: Map<String, Value>) -> (FfiStudioChunk, Map<String, Value>) {
+    let raw_role = obj
+        .remove("role")
+        .and_then(|v| v.as_str().map(ToOwned::to_owned))
+        .unwrap_or_else(|| "user".to_owned());
+    let role = normalize_role(&raw_role);
+
+    let text = obj
+        .remove("text")
+        .and_then(|v| v.as_str().map(ToOwned::to_owned));
+    let is_thought = obj
+        .remove("isThought")
+        .or_else(|| obj.remove("thought"))
+        .and_then(|v| v.as_bool())
+        .unwrap_or(false);
+    let chunk_sig = obj
+        .remove("thoughtSignature")
+        .and_then(|v| v.as_str().map(ToOwned::to_owned));
+
+    let mut parts = obj
+        .remove("parts")
+        .and_then(|v| v.as_array().cloned())
+        .map(|arr| {
+            arr.into_iter()
+                .filter_map(|p| parse_part(&p))
+                .collect::<Vec<_>>()
+        })
+        .unwrap_or_default();
+
+    if parts.is_empty() {
+        if let Some(sig) = chunk_sig {
+            parts.push(FfiPart::Text {
+                text: text.clone().unwrap_or_default(),
+                is_thought,
+                thought_signature: Some(sig),
+            });
+        }
+    } else if let Some(sig) = chunk_sig {
+        if let Some(FfiPart::Text {
+            thought_signature, ..
+        }) = parts.first_mut()
+        {
+            if thought_signature.is_none() {
+                *thought_signature = Some(sig);
+            }
+        }
+    }
+
+    (
+        FfiStudioChunk {
+            role,
+            text,
+            is_thought,
+            parts,
+        },
+        obj,
+    )
+}
+
+fn serialize_chunk(chunk: &FfiStudioChunk, mut obj: Map<String, Value>) -> Map<String, Value> {
+    obj.insert("role".to_owned(), Value::String(chunk.role.clone()));
+    if let Some(ref text) = chunk.text {
+        obj.insert("text".to_owned(), Value::String(text.clone()));
+    }
+    if chunk.is_thought {
+        obj.insert("isThought".to_owned(), Value::Bool(true));
+    }
+    if !chunk.parts.is_empty() {
+        let serialized: Vec<Value> = chunk.parts.iter().map(serialize_part).collect();
+        obj.insert("parts".to_owned(), Value::Array(serialized));
+    }
+    obj
+}
+
+pub fn parse_part(val: &Value) -> Option<FfiPart> {
+    let obj = val.as_object()?;
+    if let Some(inline) = obj.get("inlineData").and_then(Value::as_object) {
+        let mime_type = inline
+            .get("mimeType")
+            .and_then(Value::as_str)
+            .unwrap_or("application/octet-stream")
+            .to_owned();
+        let base64 = inline
+            .get("data")
+            .and_then(Value::as_str)
+            .unwrap_or_default()
+            .to_owned();
+        return Some(FfiPart::InlineData { mime_type, base64 });
+    }
+    if let Some(file) = obj.get("fileData").and_then(Value::as_object) {
+        let mime_type = file
+            .get("mimeType")
+            .and_then(Value::as_str)
+            .unwrap_or("application/octet-stream")
+            .to_owned();
+        let file_uri = file
+            .get("fileUri")
+            .and_then(Value::as_str)
+            .unwrap_or_default()
+            .to_owned();
+        return Some(FfiPart::FileData {
+            mime_type,
+            file_uri,
+        });
+    }
+    if let Some(fc) = obj.get("functionCall").and_then(Value::as_object) {
+        let name = fc.get("name").and_then(Value::as_str)?.to_owned();
+        let args = fc.get("args").cloned().unwrap_or(Value::Object(Map::new()));
+        let args_json = serde_json::to_string(&args).unwrap_or_else(|_| "{}".to_owned());
+        return Some(FfiPart::FunctionCall { name, args_json });
+    }
+    if let Some(fr) = obj.get("functionResponse").and_then(Value::as_object) {
+        let name = fr.get("name").and_then(Value::as_str)?.to_owned();
+        let resp = fr
+            .get("response")
+            .cloned()
+            .unwrap_or(Value::Object(Map::new()));
+        let response_json = serde_json::to_string(&resp).unwrap_or_else(|_| "{}".to_owned());
+        return Some(FfiPart::FunctionResponse {
+            name,
+            response_json,
+        });
+    }
+    if obj.contains_key("text") || obj.contains_key("thoughtSignature") {
+        let text = obj
+            .get("text")
+            .and_then(Value::as_str)
+            .unwrap_or_default()
+            .to_owned();
+        let is_thought = obj
+            .get("thought")
+            .or_else(|| obj.get("isThought"))
+            .and_then(Value::as_bool)
+            .unwrap_or(false);
+        let thought_signature = obj
+            .get("thoughtSignature")
+            .and_then(Value::as_str)
+            .map(ToOwned::to_owned);
+        return Some(FfiPart::Text {
+            text,
+            is_thought,
+            thought_signature,
+        });
+    }
+    None
+}
+
+pub fn serialize_part(part: &FfiPart) -> Value {
+    let mut obj = Map::new();
+    match part {
+        FfiPart::Text {
+            text,
+            is_thought,
+            thought_signature,
+        } => {
+            obj.insert("text".to_owned(), Value::String(text.clone()));
+            if *is_thought {
+                obj.insert("thought".to_owned(), Value::Bool(true));
+            }
+            if let Some(sig) = thought_signature {
+                obj.insert("thoughtSignature".to_owned(), Value::String(sig.clone()));
+            }
+        }
+        FfiPart::InlineData { mime_type, base64 } => {
+            let mut inner = Map::new();
+            inner.insert("mimeType".to_owned(), Value::String(mime_type.clone()));
+            inner.insert("data".to_owned(), Value::String(base64.clone()));
+            obj.insert("inlineData".to_owned(), Value::Object(inner));
+        }
+        FfiPart::FileData {
+            mime_type,
+            file_uri,
+        } => {
+            let mut inner = Map::new();
+            inner.insert("mimeType".to_owned(), Value::String(mime_type.clone()));
+            inner.insert("fileUri".to_owned(), Value::String(file_uri.clone()));
+            obj.insert("fileData".to_owned(), Value::Object(inner));
+        }
+        FfiPart::FunctionCall { name, args_json } => {
+            let mut inner = Map::new();
+            inner.insert("name".to_owned(), Value::String(name.clone()));
+            let args = serde_json::from_str::<Value>(args_json)
+                .unwrap_or_else(|_| Value::Object(Map::new()));
+            inner.insert("args".to_owned(), args);
+            obj.insert("functionCall".to_owned(), Value::Object(inner));
+        }
+        FfiPart::FunctionResponse {
+            name,
+            response_json,
+        } => {
+            let mut inner = Map::new();
+            inner.insert("name".to_owned(), Value::String(name.clone()));
+            let resp = serde_json::from_str::<Value>(response_json)
+                .unwrap_or_else(|_| Value::Object(Map::new()));
+            inner.insert("response".to_owned(), resp);
+            obj.insert("functionResponse".to_owned(), Value::Object(inner));
+        }
+    }
+    Value::Object(obj)
+}
+
+pub fn parse_thinking_level(raw: &str) -> Option<FfiThinkingLevel> {
+    match raw.trim().to_ascii_uppercase().as_str() {
+        "MINIMAL" => Some(FfiThinkingLevel::Minimal),
+        "LOW" => Some(FfiThinkingLevel::Low),
+        "MEDIUM" => Some(FfiThinkingLevel::Medium),
+        "HIGH" | "XHIGH" => Some(FfiThinkingLevel::High),
+        _ => None,
+    }
+}
+
+pub fn thinking_level_to_upper(level: FfiThinkingLevel) -> &'static str {
+    match level {
+        FfiThinkingLevel::Minimal => "MINIMAL",
+        FfiThinkingLevel::Low => "LOW",
+        FfiThinkingLevel::Medium => "MEDIUM",
+        FfiThinkingLevel::High => "HIGH",
+    }
+}
+
+pub fn thinking_level_to_lower(level: FfiThinkingLevel) -> &'static str {
+    match level {
+        FfiThinkingLevel::Minimal => "minimal",
+        FfiThinkingLevel::Low => "low",
+        FfiThinkingLevel::Medium => "medium",
+        FfiThinkingLevel::High => "high",
+    }
+}
+
+pub fn parse_media_resolution(raw: &str) -> FfiMediaResolution {
+    match raw.trim().to_ascii_uppercase().as_str() {
+        "LOW" | "MEDIA_RESOLUTION_LOW" => FfiMediaResolution::Low,
+        "MEDIUM" | "MEDIA_RESOLUTION_MEDIUM" => FfiMediaResolution::Medium,
+        "HIGH" | "MEDIA_RESOLUTION_HIGH" => FfiMediaResolution::High,
+        "ULTRA_HIGH" | "MEDIA_RESOLUTION_ULTRA_HIGH" => FfiMediaResolution::UltraHigh,
+        _ => FfiMediaResolution::Unspecified,
+    }
+}
+
+pub fn media_resolution_to_wire(res: FfiMediaResolution) -> Option<&'static str> {
+    match res {
+        FfiMediaResolution::Unspecified => None,
+        FfiMediaResolution::Low => Some("MEDIA_RESOLUTION_LOW"),
+        FfiMediaResolution::Medium => Some("MEDIA_RESOLUTION_MEDIUM"),
+        FfiMediaResolution::High => Some("MEDIA_RESOLUTION_HIGH"),
+        FfiMediaResolution::UltraHigh => Some("MEDIA_RESOLUTION_ULTRA_HIGH"),
+    }
+}
+
+fn normalize_role(raw: &str) -> String {
+    match raw.trim().to_ascii_lowercase().as_str() {
+        "model" | "assistant" | "gemini" | "bot" => "model".to_owned(),
+        _ => "user".to_owned(),
+    }
+}
+
+fn insert_chunk_extras(env: &mut Map<String, Value>, chunk_extras: Vec<Value>) {
+    if chunk_extras.iter().any(|v| !v.is_null()) {
+        env.insert(ENV_CHUNKS.to_owned(), Value::Array(chunk_extras));
+    }
+}
+
+fn encode_envelope(env: Map<String, Value>) -> String {
+    if env.is_empty() {
+        "{}".to_owned()
+    } else {
+        serde_json::to_string(&Value::Object(env)).unwrap_or_else(|_| "{}".to_owned())
+    }
+}
+
+fn decode_envelope(raw: &str) -> CoreResult<Map<String, Value>> {
+    let trimmed = raw.trim();
+    if trimmed.is_empty() {
+        return Ok(Map::new());
+    }
+    let val: Value = serde_json::from_str(trimmed).map_err(|e| CoreError::Parse {
+        detail: format!("invalid extraJson: {e}"),
+    })?;
+    match val {
+        Value::Object(m) => Ok(m),
+        _ => Err(CoreError::Parse {
+            detail: "extraJson must be a JSON object".to_owned(),
+        }),
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    const RICH_FIXTURE: &str = r#"{
+      "title": "Demo Chat",
+      "citations": [{"uri": "https://example.com"}],
+      "futureTopField": {"nested": [1, 2, 3]},
+      "runSettings": {
+        "model": "models/gemini-3.8-flash",
+        "temperature": 0.7,
+        "topP": 0.95,
+        "topK": 64,
+        "maxOutputTokens": 8192,
+        "stopSequences": ["END"],
+        "thinkingLevel": "HIGH",
+        "includeThoughts": true,
+        "mediaResolution": "MEDIA_RESOLUTION_HIGH",
+        "responseMimeType": "application/json",
+        "responseSchema": {"type": "object"},
+        "safetySettings": [{"category": "HARM_CATEGORY_HATE_SPEECH", "threshold": "BLOCK_NONE"}],
+        "enableCodeExecution": true,
+        "unknownRunSetting": "keep-me"
+      },
+      "systemInstruction": {
+        "parts": [{"text": "Be concise."}],
+        "customSys": 42
+      },
+      "chunkedPrompt": {
+        "pendingInputs": [{"text": "", "role": "user"}],
+        "chunks": [
+          {
+            "role": "user",
+            "text": "Halo!",
+            "tokenCount": 2,
+            "createTime": "2026-12-01T00:00:00Z"
+          },
+          {
+            "role": "model",
+            "text": "Let me think...",
+            "isThought": true,
+            "thoughtSignature": "sig-abc-123",
+            "tokenCount": 12
+          },
+          {
+            "role": "model",
+            "text": "Hai!",
+            "finishReason": "STOP",
+            "parts": [
+              {"text": "Hai!", "thoughtSignature": "sig-final"},
+              {"fileData": {"mimeType": "image/png", "fileUri": "https://example.com/f1"}}
+            ],
+            "driveDocument": {"id": "doc-99"}
+          }
+        ]
+      }
+    }"#;
+
+    #[test]
+    fn round_trip_preserves_unknown_fields_at_every_level() {
+        let p1 = parse_prompt_json(RICH_FIXTURE).unwrap();
+        assert_eq!(p1.title, "Demo Chat");
+        assert_eq!(p1.model.as_deref(), Some("models/gemini-3.8-flash"));
+        assert_eq!(p1.system_instruction.as_deref(), Some("Be concise."));
+        assert_eq!(
+            p1.settings.thinking.as_ref().and_then(|t| t.level),
+            Some(FfiThinkingLevel::High)
+        );
+        assert_eq!(p1.chunks.len(), 3);
+        assert!(p1.chunks[1].is_thought);
+        assert_eq!(p1.chunks[2].parts.len(), 2);
+
+        let serialized = serialize_prompt_json(&p1).unwrap();
+        let val: Value = serde_json::from_str(&serialized).unwrap();
+
+        assert_eq!(val["futureTopField"]["nested"][2], 3);
+        assert_eq!(val["citations"][0]["uri"], "https://example.com");
+        assert_eq!(val["runSettings"]["unknownRunSetting"], "keep-me");
+        assert_eq!(val["runSettings"]["enableCodeExecution"], true);
+        assert_eq!(val["systemInstruction"]["customSys"], 42);
+        assert_eq!(val["chunkedPrompt"]["pendingInputs"][0]["role"], "user");
+        assert_eq!(val["chunkedPrompt"]["chunks"][0]["tokenCount"], 2);
+        assert_eq!(
+            val["chunkedPrompt"]["chunks"][2]["driveDocument"]["id"],
+            "doc-99"
+        );
+        assert_eq!(val["chunkedPrompt"]["chunks"][2]["finishReason"], "STOP");
+
+        // Idempotency: parse -> serialize -> parse
+        let p2 = parse_prompt_json(&serialized).unwrap();
+        assert_eq!(p1, p2);
+    }
+
+    #[test]
+    fn parses_legacy_and_minimal_variants() {
+        let minimal = parse_prompt_json("{}").unwrap();
+        assert!(minimal.chunks.is_empty());
+        assert_eq!(minimal.extra_json, "{}");
+
+        let legacy = r#"{
+          "model": "gemini-2.5-pro",
+          "runSettings": {"thinkingBudget": 2048},
+          "systemInstruction": "Plain string",
+          "contents": [
+            {"role": "human", "text": "Hi"},
+            {"role": "assistant", "parts": [{"inlineData": {"mimeType": "audio/wav", "data": "AA=="}}]}
+          ]
+        }"#;
+        let parsed = parse_prompt_json(legacy).unwrap();
+        assert_eq!(parsed.model.as_deref(), Some("gemini-2.5-pro"));
+        assert_eq!(parsed.system_instruction.as_deref(), Some("Plain string"));
+        assert_eq!(
+            parsed.settings.thinking.as_ref().unwrap().budget_tokens,
+            Some(2048)
+        );
+        assert_eq!(parsed.chunks[0].role, "user");
+        assert_eq!(parsed.chunks[1].role, "model");
+        assert!(matches!(
+            parsed.chunks[1].parts[0],
+            FfiPart::InlineData { .. }
+        ));
+
+        let bare = parse_prompt_json(r#"[{"text":"orphan"}]"#).unwrap();
+        assert_eq!(bare.chunks.len(), 1);
+        assert_eq!(bare.chunks[0].role, "user");
+    }
+
+    #[test]
+    fn flat_extra_json_from_caller_merges_into_root() {
+        let prompt = FfiStudioPrompt {
+            title: "Manual".to_owned(),
+            system_instruction: None,
+            settings: FfiRunSettings::default(),
+            model: None,
+            chunks: Vec::new(),
+            extra_json: r#"{"customRoot":"ok"}"#.to_owned(),
+        };
+        let out = serialize_prompt_json(&prompt).unwrap();
+        let val: Value = serde_json::from_str(&out).unwrap();
+        assert_eq!(val["customRoot"], "ok");
+    }
+}

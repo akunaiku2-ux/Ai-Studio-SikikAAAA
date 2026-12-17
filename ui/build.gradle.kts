@@ -1,25 +1,45 @@
+import org.jetbrains.kotlin.gradle.dsl.JvmTarget
+
 plugins {
     alias(libs.plugins.android.library)
-    alias(libs.plugins.compose)
+    alias(libs.plugins.kotlin.android)
+    alias(libs.plugins.kotlin.compose)
 }
+
 android {
     namespace = "app.aistudio.mobile.ui"
-    compileSdk = 37
-    defaultConfig {
-        minSdk = 26
+    compileSdk = 36
 
+    defaultConfig {
+        minSdk = 28
     }
-    buildFeatures { compose = true }
+
+    buildFeatures {
+        compose = true
+        buildConfig = false
+    }
+
+    compileOptions {
+        sourceCompatibility = JavaVersion.VERSION_17
+        targetCompatibility = JavaVersion.VERSION_17
+    }
 }
+
+kotlin {
+    compilerOptions {
+        jvmTarget.set(JvmTarget.JVM_17)
+    }
+}
+
 dependencies {
-    implementation(platform(ui.bom))
+    api(project(":contract"))
+    implementation(project(":designsystem"))
+    implementation(platform(libs.androidx.compose.bom))
     implementation(ui.material)
-    implementation(libs.activity.compose)
+    implementation(libs.androidx.activity.compose)
     implementation(ui.camera.view)
     implementation(ui.coil)
     implementation(ui.media.player)
     implementation(ui.media.ui)
     testImplementation(ui.junit)
 }
-
-dependencies { implementation(project(":contract")); implementation(project(":designsystem")) }
