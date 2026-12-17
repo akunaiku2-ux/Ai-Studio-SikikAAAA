@@ -54,7 +54,7 @@
     <string name="run_url">URL Context</string>
     <string name="run_code">Code Execution</string>
     <string name="run_functions">Deklarasi fungsi (JSON)</string>
-    <string name="run_invalid">Periksa rentang angka. Top-K dan token harus bilangan bulat positif.</string>
+    <string name="run_invalid">Periksa angka, budget, JSON Schema (objek), dan deklarasi fungsi (array JSON).</string>
     <string name="run_save">Simpan</string>
     <string name="attachment_add">Tambah lampiran</string>
     <string name="attachment_cancel">Batalkan unggahan</string>
@@ -168,4 +168,27 @@
     <string name="history_yesterday">Kemarin</string>
     <string name="history_week">7 hari terakhir</string>
     <string name="history_older">Lebih lama</string>
+    <string name="run_interactions_unavailable">Interactions API belum tersedia untuk sesi chat; pengaturan ini memerlukan dukungan repository.</string>
+    <string name="run_thinking">Konfigurasi thinking</string>
+    <string name="run_thinking_unavailable">Kemampuan thinking model ini tidak tersedia atau belum diketahui. Nilai tersimpan tetap dipertahankan.</string>
+    <string name="run_thinking_compatibility">Pilih tingkat atau budget sesuai dokumentasi model; metadata belum menentukan mode yang didukung.</string>
+    <string name="run_thinking_mode">Mode thinking</string>
+    <string name="run_mode_level">Tingkat thinking</string>
+    <string name="run_mode_budget">Budget thinking (seri 2.5)</string>
+    <string name="run_thinking_level">Tingkat thinking</string>
+    <string name="run_thinking_budget">Budget token (-1 untuk otomatis)</string>
+    <string name="run_include_thoughts">Sertakan pemikiran</string>
+    <string name="run_default">Bawaan model</string>
+    <string name="run_media_resolution">Resolusi media</string>
+    <string name="run_response_format">Format respons</string>
+    <string name="run_json">JSON</string>
+    <string name="run_text">Teks biasa</string>
+    <string name="run_other">Format lain (dipertahankan)</string>
+    <string name="run_schema">JSON Schema (objek JSON)</string>
+    <string name="run_safety">Pengaturan keamanan</string>
+    <string name="run_safety_help">Pilih ambang per kategori. Dukungan ambang bergantung pada model dan API.</string>
+    <string name="safety_harassment">Pelecehan</string>
+    <string name="safety_hate">Ujaran kebencian</string>
+    <string name="safety_sexual">Konten seksual eksplisit</string>
+    <string name="safety_dangerous">Konten berbahaya</string>
 </resources>

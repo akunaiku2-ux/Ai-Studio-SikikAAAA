@@ -1,12 +1,14 @@
 package app.aistudio.mobile.ui
 
-import app.aistudio.mobile.contract.ChatSession
-import app.aistudio.mobile.contract.MediaResolution
-import app.aistudio.mobile.contract.RunSettings
-import app.aistudio.mobile.contract.ToolsConfig
+import app.aistudio.mobile.contract.*
 import org.junit.Assert.*
 import org.junit.Test
+import org.junit.runner.RunWith
+import org.robolectric.RobolectricTestRunner
+import org.robolectric.annotation.Config
 
+@RunWith(RobolectricTestRunner::class)
+@Config(sdk = [34])
 class RunSettingsFormTest {
     private val session = ChatSession("s", "Chat", "model", null,
         RunSettings(mediaResolution = MediaResolution.HIGH), ToolsConfig(), 0, null)
@@ -26,5 +28,49 @@ class RunSettingsFormTest {
         form.topP = ""
         form.maxTokens = "-1"
         assertNull(form.applyTo(session))
+    }
+
+    @Test fun thinkingModesAreExclusiveAndBudgetIsValidated() {
+        val form = RunSettingsForm(session)
+        form.setThinkingMode(ThinkingMode.BUDGET)
+        form.budget = "-2"
+        assertNull(form.applyTo(session))
+        form.budget = "-1"
+        form.includeThoughts = false
+        assertEquals(ThinkingConfig(budgetTokens = -1, includeThoughts = false), form.applyTo(session)?.settings?.thinking)
+        form.setThinkingMode(ThinkingMode.LEVEL)
+        form.level = ThinkingLevel.HIGH
+        assertEquals(ThinkingConfig(level = ThinkingLevel.HIGH, includeThoughts = false), form.applyTo(session)?.settings?.thinking)
+        form.setThinkingMode(ThinkingMode.DEFAULT)
+        assertNull(form.applyTo(session)?.settings?.thinking)
+    }
+
+    @Test fun untouchedUnknownSettingsAndSafetyArePreserved() {
+        val existing = session.copy(settings = session.settings.copy(
+            thinking = ThinkingConfig(includeThoughts = false), responseMimeType = "application/custom",
+            responseSchemaJson = "original", safety = listOf(SafetySetting("FUTURE_CATEGORY", "FUTURE_THRESHOLD"))))
+        val form = RunSettingsForm(existing)
+        form.setSafety("HARM_CATEGORY_HARASSMENT", "BLOCK_NONE")
+        val result = requireNotNull(form.applyTo(existing)).settings
+        assertEquals(existing.settings.thinking, result.thinking)
+        assertEquals("application/custom", result.responseMimeType)
+        assertEquals("original", result.responseSchemaJson)
+        assertTrue(result.safety.contains(SafetySetting("FUTURE_CATEGORY", "FUTURE_THRESHOLD")))
+        assertTrue(result.safety.contains(SafetySetting("HARM_CATEGORY_HARASSMENT", "BLOCK_NONE")))
+    }
+
+    @Test fun structuredOutputAndFunctionDeclarationsMustHaveExpectedJsonShape() {
+        val form = RunSettingsForm(session)
+        form.responseFormat = ResponseFormat.JSON
+        form.schema = "[]"
+        assertFalse(form.valid())
+        form.schema = """{"type":"object"}"""
+        form.functions = "{}"
+        assertFalse(form.valid())
+        form.functions = """[{"name":"lookup"}]"""
+        val result = requireNotNull(form.applyTo(session))
+        assertEquals("application/json", result.settings.responseMimeType)
+        assertEquals(form.schema, result.settings.responseSchemaJson)
+        assertEquals(form.functions, result.tools.functionDeclarationsJson)
     }
 }

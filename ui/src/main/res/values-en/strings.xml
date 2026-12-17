@@ -54,7 +54,7 @@
     <string name="run_url">URL Context</string>
     <string name="run_code">Code Execution</string>
     <string name="run_functions">Function declarations (JSON)</string>
-    <string name="run_invalid">Check the numeric ranges. Top-K and tokens must be positive integers.</string>
+    <string name="run_invalid">Check numeric ranges, budget, JSON Schema (object), and function declarations (JSON array).</string>
     <string name="run_save">Save</string>
     <string name="attachment_add">Add attachment</string>
     <string name="attachment_cancel">Cancel upload</string>
@@ -168,4 +168,27 @@
     <string name="history_yesterday">Yesterday</string>
     <string name="history_week">Last 7 days</string>
     <string name="history_older">Older</string>
+    <string name="run_interactions_unavailable">Interactions API is not yet available for chat sessions; repository support is required.</string>
+    <string name="run_thinking">Thinking configuration</string>
+    <string name="run_thinking_unavailable">Thinking capability is unavailable or unknown for this model. Saved values will be preserved.</string>
+    <string name="run_thinking_compatibility">Choose a level or budget according to the model documentation; metadata does not identify supported modes.</string>
+    <string name="run_thinking_mode">Thinking mode</string>
+    <string name="run_mode_level">Thinking level</string>
+    <string name="run_mode_budget">Thinking budget (2.5 series)</string>
+    <string name="run_thinking_level">Thinking level</string>
+    <string name="run_thinking_budget">Token budget (-1 for automatic)</string>
+    <string name="run_include_thoughts">Include thoughts</string>
+    <string name="run_default">Model default</string>
+    <string name="run_media_resolution">Media resolution</string>
+    <string name="run_response_format">Response format</string>
+    <string name="run_json">JSON</string>
+    <string name="run_text">Plain text</string>
+    <string name="run_other">Other format (preserved)</string>
+    <string name="run_schema">JSON Schema (JSON object)</string>
+    <string name="run_safety">Safety settings</string>
+    <string name="run_safety_help">Choose a threshold per category. Supported thresholds depend on the model and API.</string>
+    <string name="safety_harassment">Harassment</string>
+    <string name="safety_hate">Hate speech</string>
+    <string name="safety_sexual">Sexually explicit content</string>
+    <string name="safety_dangerous">Dangerous content</string>
 </resources>
