@@ -1,4 +1,7 @@
-#![cfg_attr(not(test), deny(clippy::unwrap_used, clippy::expect_used, clippy::panic))]
+#![cfg_attr(
+    not(test),
+    deny(clippy::unwrap_used, clippy::expect_used, clippy::panic)
+)]
 
 use reqwest::header::HeaderMap;
 use reqwest::StatusCode;
@@ -46,8 +49,13 @@ impl CoreError {
     }
 
     pub fn from_http(status: StatusCode, headers: &HeaderMap, body: &str) -> Self {
-        let detail = extract_api_error_message(body)
-            .unwrap_or_else(|| format!("HTTP {} {}", status.as_u16(), status.canonical_reason().unwrap_or("")));
+        let detail = extract_api_error_message(body).unwrap_or_else(|| {
+            format!(
+                "HTTP {} {}",
+                status.as_u16(),
+                status.canonical_reason().unwrap_or("")
+            )
+        });
         let detail = sanitize_error_text(detail.trim());
 
         match status.as_u16() {
@@ -65,12 +73,19 @@ impl CoreError {
     }
 
     pub fn is_retryable(&self) -> bool {
-        matches!(self, Self::RateLimited { .. } | Self::Network { .. } | Self::Timeout)
+        matches!(
+            self,
+            Self::RateLimited { .. } | Self::Network { .. } | Self::Timeout
+        )
     }
 }
 
 pub fn parse_retry_after(headers: &HeaderMap) -> Option<i32> {
-    let raw = headers.get(reqwest::header::RETRY_AFTER)?.to_str().ok()?.trim();
+    let raw = headers
+        .get(reqwest::header::RETRY_AFTER)?
+        .to_str()
+        .ok()?
+        .trim();
     if let Ok(secs) = raw.parse::<i64>() {
         return i32::try_from(secs.max(0)).ok();
     }
@@ -169,7 +184,10 @@ mod tests {
             }
         );
 
-        headers.insert(reqwest::header::RETRY_AFTER, HeaderValue::from_static("not-a-num"));
+        headers.insert(
+            reqwest::header::RETRY_AFTER,
+            HeaderValue::from_static("not-a-num"),
+        );
         assert_eq!(
             CoreError::from_http(StatusCode::TOO_MANY_REQUESTS, &headers, ""),
             CoreError::RateLimited {

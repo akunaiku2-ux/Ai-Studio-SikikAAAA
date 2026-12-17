@@ -1,4 +1,7 @@
-#![cfg_attr(not(test), deny(clippy::unwrap_used, clippy::expect_used, clippy::panic))]
+#![cfg_attr(
+    not(test),
+    deny(clippy::unwrap_used, clippy::expect_used, clippy::panic)
+)]
 
 use std::collections::HashSet;
 
@@ -153,9 +156,10 @@ fn build_generation_config(model: &str, s: &FfiRunSettings) -> CoreResult<Map<St
     if let Some(ref schema_raw) = s.response_schema_json {
         let trimmed = schema_raw.trim();
         if !trimmed.is_empty() {
-            let schema: Value = serde_json::from_str(trimmed).map_err(|e| CoreError::BadRequest {
-                detail: format!("invalid responseSchemaJson: {e}"),
-            })?;
+            let schema: Value =
+                serde_json::from_str(trimmed).map_err(|e| CoreError::BadRequest {
+                    detail: format!("invalid responseSchemaJson: {e}"),
+                })?;
             cfg.insert("responseSchema".to_owned(), schema);
         }
     }
@@ -193,7 +197,10 @@ pub fn build_thinking_config(model: &str, tc: &FfiThinkingConfig) -> Map<String,
         }
         (None, None) => {}
     }
-    obj.insert("includeThoughts".to_owned(), Value::Bool(tc.include_thoughts));
+    obj.insert(
+        "includeThoughts".to_owned(),
+        Value::Bool(tc.include_thoughts),
+    );
     obj
 }
 
@@ -380,10 +387,16 @@ pub fn extract_citations(candidate: &Value) -> Vec<FfiCitation> {
     {
         for chunk in chunks {
             if let Some(web) = chunk.get("web").and_then(Value::as_object) {
-                if let Some(uri) = web.get("uri").and_then(Value::as_str).filter(|s| !s.is_empty())
+                if let Some(uri) = web
+                    .get("uri")
+                    .and_then(Value::as_str)
+                    .filter(|s| !s.is_empty())
                 {
                     out.push(FfiCitation {
-                        title: web.get("title").and_then(Value::as_str).map(ToOwned::to_owned),
+                        title: web
+                            .get("title")
+                            .and_then(Value::as_str)
+                            .map(ToOwned::to_owned),
                         uri: uri.to_owned(),
                         kind: "search".to_owned(),
                     });
@@ -406,10 +419,16 @@ pub fn extract_citations(candidate: &Value) -> Vec<FfiCitation> {
                 }
             }
             if let Some(ctx) = chunk.get("retrievedContext").and_then(Value::as_object) {
-                if let Some(uri) = ctx.get("uri").and_then(Value::as_str).filter(|s| !s.is_empty())
+                if let Some(uri) = ctx
+                    .get("uri")
+                    .and_then(Value::as_str)
+                    .filter(|s| !s.is_empty())
                 {
                     out.push(FfiCitation {
-                        title: ctx.get("title").and_then(Value::as_str).map(ToOwned::to_owned),
+                        title: ctx
+                            .get("title")
+                            .and_then(Value::as_str)
+                            .map(ToOwned::to_owned),
                         uri: uri.to_owned(),
                         kind: "url".to_owned(),
                     });
@@ -562,7 +581,10 @@ mod tests {
             ..Default::default()
         };
         let body = build_generate_content_body(&req).unwrap();
-        assert_eq!(body["contents"][0]["parts"][0]["thoughtSignature"], "sig-xyz");
+        assert_eq!(
+            body["contents"][0]["parts"][0]["thoughtSignature"],
+            "sig-xyz"
+        );
         assert_eq!(body["tools"].as_array().unwrap().len(), 5);
     }
 
@@ -577,7 +599,12 @@ mod tests {
             thinking: None,
         });
         assert_eq!(flash.id, "gemini-3.8-flash");
-        assert!(flash.supports_thinking && flash.supports_multimodal && flash.is_fast && !flash.is_media);
+        assert!(
+            flash.supports_thinking
+                && flash.supports_multimodal
+                && flash.is_fast
+                && !flash.is_media
+        );
 
         let veo = classify_model(ModelWire {
             name: "models/veo-3".to_owned(),

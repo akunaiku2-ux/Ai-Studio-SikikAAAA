@@ -195,8 +195,15 @@ pub struct FfiModelInfo {
 
 #[derive(Debug, Clone, PartialEq, Eq, uniffi::Enum)]
 pub enum FfiUploadEvent {
-    Progress { sent_bytes: i64, total_bytes: i64 },
-    Done { file_uri: String, mime_type: String, name: String },
+    Progress {
+        sent_bytes: i64,
+        total_bytes: i64,
+    },
+    Done {
+        file_uri: String,
+        mime_type: String,
+        name: String,
+    },
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, uniffi::Record)]
@@ -290,11 +297,22 @@ pub struct FfiStudioPrompt {
 
 #[derive(Debug, Clone, PartialEq, Eq, uniffi::Enum)]
 pub enum FfiMdInline {
-    Text { text: String },
-    Bold { children: Vec<FfiMdInline> },
-    Italic { children: Vec<FfiMdInline> },
-    Code { text: String },
-    Link { url: String, children: Vec<FfiMdInline> },
+    Text {
+        text: String,
+    },
+    Bold {
+        children: Vec<FfiMdInline>,
+    },
+    Italic {
+        children: Vec<FfiMdInline>,
+    },
+    Code {
+        text: String,
+    },
+    Link {
+        url: String,
+        children: Vec<FfiMdInline>,
+    },
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, uniffi::Record)]
@@ -314,12 +332,31 @@ pub struct FfiMdBlockList {
 
 #[derive(Debug, Clone, PartialEq, Eq, uniffi::Enum)]
 pub enum FfiMdBlock {
-    Heading { level: i32, inlines: Vec<FfiMdInline> },
-    Paragraph { inlines: Vec<FfiMdInline> },
-    CodeBlock { language: Option<String>, code: String, closed: bool },
-    Quote { children: Vec<FfiMdBlock> },
-    ListBlock { ordered: bool, items: Vec<FfiMdBlockList> },
-    Table { header: Vec<FfiMdInlineList>, rows: Vec<FfiMdTableRow> },
-    MathBlock { latex: String },
+    Heading {
+        level: i32,
+        inlines: Vec<FfiMdInline>,
+    },
+    Paragraph {
+        inlines: Vec<FfiMdInline>,
+    },
+    CodeBlock {
+        language: Option<String>,
+        code: String,
+        closed: bool,
+    },
+    Quote {
+        children: Vec<FfiMdBlock>,
+    },
+    ListBlock {
+        ordered: bool,
+        items: Vec<FfiMdBlockList>,
+    },
+    Table {
+        header: Vec<FfiMdInlineList>,
+        rows: Vec<FfiMdTableRow>,
+    },
+    MathBlock {
+        latex: String,
+    },
     Rule,
 }

@@ -1,4 +1,7 @@
-#![cfg_attr(not(test), deny(clippy::unwrap_used, clippy::expect_used, clippy::panic))]
+#![cfg_attr(
+    not(test),
+    deny(clippy::unwrap_used, clippy::expect_used, clippy::panic)
+)]
 
 pub mod codec;
 
@@ -78,7 +81,10 @@ impl DriveClient {
         );
         let mut params = vec![
             ("q", query.as_str()),
-            ("fields", "nextPageToken,files(id,name,modifiedTime,mimeType)"),
+            (
+                "fields",
+                "nextPageToken,files(id,name,modifiedTime,mimeType)",
+            ),
             ("orderBy", "modifiedTime desc"),
             ("pageSize", "100"),
             ("spaces", "drive"),
@@ -155,7 +161,10 @@ impl DriveClient {
             detail: format!("failed to serialize Drive metadata: {e}"),
         })?;
 
-        let boundary = format!("aistudio_{}", &crate::crypto::sha256_hex(payload_json.as_bytes())[..24]);
+        let boundary = format!(
+            "aistudio_{}",
+            &crate::crypto::sha256_hex(payload_json.as_bytes())[..24]
+        );
         let multipart_body = build_multipart_related(&boundary, &meta_str, &payload_json);
         let content_type = format!("multipart/related; boundary={boundary}");
 
@@ -168,7 +177,10 @@ impl DriveClient {
                     encode_path_segment(id)
                 ),
             ),
-            None => (false, format!("{}/upload/drive/v3/files", self.cfg.drive_base_url)),
+            None => (
+                false,
+                format!("{}/upload/drive/v3/files", self.cfg.drive_base_url),
+            ),
         };
 
         let meta: DriveFileWire = self

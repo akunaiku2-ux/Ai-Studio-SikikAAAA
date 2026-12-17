@@ -1,11 +1,14 @@
-#![cfg_attr(not(test), deny(clippy::unwrap_used, clippy::expect_used, clippy::panic))]
+#![cfg_attr(
+    not(test),
+    deny(clippy::unwrap_used, clippy::expect_used, clippy::panic)
+)]
 
 use serde_json::{Map, Value};
 
 use crate::error::{CoreError, CoreResult};
 use crate::types::{
-    FfiMediaResolution, FfiPart, FfiRunSettings, FfiSafetySetting, FfiStudioChunk,
-    FfiStudioPrompt, FfiThinkingConfig, FfiThinkingLevel,
+    FfiMediaResolution, FfiPart, FfiRunSettings, FfiSafetySetting, FfiStudioChunk, FfiStudioPrompt,
+    FfiThinkingConfig, FfiThinkingLevel,
 };
 
 const ENV_TOP: &str = "_top";
@@ -185,8 +188,12 @@ pub fn serialize_prompt_json(prompt: &FfiStudioPrompt) -> CoreResult<String> {
     })
 }
 
-fn parse_run_settings(mut rs: Map<String, Value>) -> (FfiRunSettings, Option<String>, Map<String, Value>) {
-    let model = rs.remove("model").and_then(|v| v.as_str().map(ToOwned::to_owned));
+fn parse_run_settings(
+    mut rs: Map<String, Value>,
+) -> (FfiRunSettings, Option<String>, Map<String, Value>) {
+    let model = rs
+        .remove("model")
+        .and_then(|v| v.as_str().map(ToOwned::to_owned));
     let temperature = rs.remove("temperature").and_then(|v| v.as_f64());
     let top_p = rs.remove("topP").and_then(|v| v.as_f64());
     let top_k = rs
@@ -347,8 +354,8 @@ fn serialize_run_settings(
         obj.insert("responseMimeType".to_owned(), Value::String(mime.clone()));
     }
     if let Some(ref schema) = settings.response_schema_json {
-        let val = serde_json::from_str::<Value>(schema)
-            .unwrap_or_else(|_| Value::String(schema.clone()));
+        let val =
+            serde_json::from_str::<Value>(schema).unwrap_or_else(|_| Value::String(schema.clone()));
         obj.insert("responseSchema".to_owned(), val);
     }
     if !settings.safety.is_empty() {
@@ -419,7 +426,10 @@ fn parse_system_instruction(val: Value) -> (Option<String>, Map<String, Value>) 
     }
 }
 
-fn serialize_system_instruction(text: Option<&str>, mut obj: Map<String, Value>) -> Map<String, Value> {
+fn serialize_system_instruction(
+    text: Option<&str>,
+    mut obj: Map<String, Value>,
+) -> Map<String, Value> {
     if let Some(t) = text {
         if !t.is_empty() {
             let mut part = Map::new();
@@ -828,7 +838,10 @@ mod tests {
         assert_eq!(val["systemInstruction"]["customSys"], 42);
         assert_eq!(val["chunkedPrompt"]["pendingInputs"][0]["role"], "user");
         assert_eq!(val["chunkedPrompt"]["chunks"][0]["tokenCount"], 2);
-        assert_eq!(val["chunkedPrompt"]["chunks"][2]["driveDocument"]["id"], "doc-99");
+        assert_eq!(
+            val["chunkedPrompt"]["chunks"][2]["driveDocument"]["id"],
+            "doc-99"
+        );
         assert_eq!(val["chunkedPrompt"]["chunks"][2]["finishReason"], "STOP");
 
         // Idempotency: parse -> serialize -> parse
@@ -854,10 +867,16 @@ mod tests {
         let parsed = parse_prompt_json(legacy).unwrap();
         assert_eq!(parsed.model.as_deref(), Some("gemini-2.5-pro"));
         assert_eq!(parsed.system_instruction.as_deref(), Some("Plain string"));
-        assert_eq!(parsed.settings.thinking.as_ref().unwrap().budget_tokens, Some(2048));
+        assert_eq!(
+            parsed.settings.thinking.as_ref().unwrap().budget_tokens,
+            Some(2048)
+        );
         assert_eq!(parsed.chunks[0].role, "user");
         assert_eq!(parsed.chunks[1].role, "model");
-        assert!(matches!(parsed.chunks[1].parts[0], FfiPart::InlineData { .. }));
+        assert!(matches!(
+            parsed.chunks[1].parts[0],
+            FfiPart::InlineData { .. }
+        ));
 
         let bare = parse_prompt_json(r#"[{"text":"orphan"}]"#).unwrap();
         assert_eq!(bare.chunks.len(), 1);

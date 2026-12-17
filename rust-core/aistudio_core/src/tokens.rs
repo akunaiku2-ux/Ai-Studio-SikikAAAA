@@ -1,4 +1,7 @@
-#![cfg_attr(not(test), deny(clippy::unwrap_used, clippy::expect_used, clippy::panic))]
+#![cfg_attr(
+    not(test),
+    deny(clippy::unwrap_used, clippy::expect_used, clippy::panic)
+)]
 
 /// Fast, zero-allocation local token estimator calibrated against Gemini SentencePiece/BPE
 /// fixtures (typical error ~±20–25%; see `docs/agents/rust/DECISIONS.md` ADR-010).
@@ -63,8 +66,16 @@ mod tests {
     fn calibrated_against_reference_fixtures() {
         // Fixtures calibrated against Gemini countTokens reference counts.
         let cases: &[(&str, i32, i32)] = &[
-            ("Hello, how are you doing today? I would like to build a Rust library.", 12, 22),
-            ("Halo, selamat pagi! Tolong buatkan contoh kode Kotlin untuk Android.", 12, 22),
+            (
+                "Hello, how are you doing today? I would like to build a Rust library.",
+                12,
+                22,
+            ),
+            (
+                "Halo, selamat pagi! Tolong buatkan contoh kode Kotlin untuk Android.",
+                12,
+                22,
+            ),
             ("fn main() { println!(\"hello, world!\"); }", 9, 20),
             ("こんにちは世界、今日はいい天気ですね。", 9, 18),
             ("🚀🎉🔥✨", 4, 8),

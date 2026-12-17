@@ -1,4 +1,7 @@
-#![cfg_attr(not(test), deny(clippy::unwrap_used, clippy::expect_used, clippy::panic))]
+#![cfg_attr(
+    not(test),
+    deny(clippy::unwrap_used, clippy::expect_used, clippy::panic)
+)]
 
 use aes_gcm::aead::{Aead, KeyInit, OsRng};
 use aes_gcm::{AeadCore, Aes256Gcm, Nonce};
@@ -109,22 +112,40 @@ mod tests {
         let wrong = [0x02u8; AES_KEY_LEN];
         let mut sealed = encrypt(&key, b"hello").unwrap();
 
-        assert!(matches!(decrypt(&wrong, &sealed), Err(CoreError::BadRequest { .. })));
+        assert!(matches!(
+            decrypt(&wrong, &sealed),
+            Err(CoreError::BadRequest { .. })
+        ));
 
         let last = sealed.len() - 1;
         sealed[last] ^= 0xFF;
-        assert!(matches!(decrypt(&key, &sealed), Err(CoreError::BadRequest { .. })));
+        assert!(matches!(
+            decrypt(&key, &sealed),
+            Err(CoreError::BadRequest { .. })
+        ));
 
         sealed[last] ^= 0xFF;
         sealed[0] ^= 0x01; // tamper nonce
-        assert!(matches!(decrypt(&key, &sealed), Err(CoreError::BadRequest { .. })));
+        assert!(matches!(
+            decrypt(&key, &sealed),
+            Err(CoreError::BadRequest { .. })
+        ));
     }
 
     #[test]
     fn rejects_invalid_key_and_short_ciphertext() {
-        assert!(matches!(encrypt(&[0u8; 16], b"x"), Err(CoreError::BadRequest { .. })));
-        assert!(matches!(encrypt(&[0u8; 64], b"x"), Err(CoreError::BadRequest { .. })));
-        assert!(matches!(decrypt(&[0u8; 16], &[0u8; 32]), Err(CoreError::BadRequest { .. })));
+        assert!(matches!(
+            encrypt(&[0u8; 16], b"x"),
+            Err(CoreError::BadRequest { .. })
+        ));
+        assert!(matches!(
+            encrypt(&[0u8; 64], b"x"),
+            Err(CoreError::BadRequest { .. })
+        ));
+        assert!(matches!(
+            decrypt(&[0u8; 16], &[0u8; 32]),
+            Err(CoreError::BadRequest { .. })
+        ));
         assert!(matches!(
             decrypt(&[0u8; AES_KEY_LEN], &[0u8; MIN_SEALED_LEN - 1]),
             Err(CoreError::BadRequest { .. })

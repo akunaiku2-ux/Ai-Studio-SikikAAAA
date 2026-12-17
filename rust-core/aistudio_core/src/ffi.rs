@@ -225,14 +225,11 @@ impl FfiCoreBridge {
         let cancel = CancelToken::new();
         let cancel_task = Arc::clone(&cancel);
         h.spawn(async move {
-            let res = crate::gemini::media::generate_media(
-                &gemini,
-                &auth,
-                &req,
-                &cancel_task,
-                |ev| listener.on_event(ev),
-            )
-            .await;
+            let res =
+                crate::gemini::media::generate_media(&gemini, &auth, &req, &cancel_task, |ev| {
+                    listener.on_event(ev)
+                })
+                .await;
             match res {
                 Ok(()) => listener.on_complete(),
                 Err(err) => listener.on_error(err),

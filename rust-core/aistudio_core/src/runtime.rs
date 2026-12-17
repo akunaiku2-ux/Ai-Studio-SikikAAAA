@@ -1,4 +1,7 @@
-#![cfg_attr(not(test), deny(clippy::unwrap_used, clippy::expect_used, clippy::panic))]
+#![cfg_attr(
+    not(test),
+    deny(clippy::unwrap_used, clippy::expect_used, clippy::panic)
+)]
 
 use std::future::Future;
 use std::sync::atomic::{AtomicU64, Ordering};
@@ -56,8 +59,14 @@ impl Default for RuntimeConfig {
     }
 }
 
+#[allow(deprecated)]
+fn ring_provider() -> rustls::crypto::CryptoProvider {
+    // ADR-002: ring avoids aws-lc-rs CMake/NDK build overhead and symbol bloat on Android.
+    rustls::crypto::ring::default_provider()
+}
+
 pub fn install_crypto_provider() {
-    let _ = rustls::crypto::ring::default_provider().install_default();
+    let _ = ring_provider().install_default();
 }
 
 /// Returns a handle to the single process-wide, thread-bounded Tokio runtime.
@@ -107,15 +116,13 @@ where
 pub fn build_tls_config() -> CoreResult<rustls::ClientConfig> {
     install_crypto_provider();
     let roots = rustls::RootCertStore::from_iter(webpki_roots::TLS_SERVER_ROOTS.iter().cloned());
-    let mut cfg = rustls::ClientConfig::builder_with_provider(Arc::new(
-        rustls::crypto::ring::default_provider(),
-    ))
-    .with_safe_default_protocol_versions()
-    .map_err(|e| CoreError::Internal {
-        detail: format!("tls protocol configuration failed: {e}"),
-    })?
-    .with_root_certificates(roots)
-    .with_no_client_auth();
+    let mut cfg = rustls::ClientConfig::builder_with_provider(Arc::new(ring_provider()))
+        .with_safe_default_protocol_versions()
+        .map_err(|e| CoreError::Internal {
+            detail: format!("tls protocol configuration failed: {e}"),
+        })?
+        .with_root_certificates(roots)
+        .with_no_client_auth();
     cfg.alpn_protocols = vec![b"h2".to_vec(), b"http/1.1".to_vec()];
     Ok(cfg)
 }

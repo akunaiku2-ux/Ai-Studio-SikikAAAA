@@ -1,4 +1,7 @@
-#![cfg_attr(not(test), deny(clippy::unwrap_used, clippy::expect_used, clippy::panic))]
+#![cfg_attr(
+    not(test),
+    deny(clippy::unwrap_used, clippy::expect_used, clippy::panic)
+)]
 
 use std::ops::Range;
 
@@ -344,7 +347,10 @@ fn strip_container_prefix(mut line: &str) -> &str {
 enum InlineContainer {
     Bold(Vec<FfiMdInline>),
     Italic(Vec<FfiMdInline>),
-    Link { url: String, children: Vec<FfiMdInline> },
+    Link {
+        url: String,
+        children: Vec<FfiMdInline>,
+    },
 }
 
 enum BlockContainer {
@@ -499,7 +505,8 @@ impl<'a> AstBuilder<'a> {
                 self.push_text(&format!("${latex}$"));
             }
             Event::DisplayMath(latex) => {
-                let is_table_cell = matches!(self.blocks.last(), Some(BlockContainer::TableCell(_)));
+                let is_table_cell =
+                    matches!(self.blocks.last(), Some(BlockContainer::TableCell(_)));
                 if is_table_cell {
                     self.push_text(&format!("$${latex}$$"));
                 } else {
@@ -699,11 +706,19 @@ mod tests {
         let final_blocks = lexer.finish();
         assert_eq!(snap2, final_blocks);
 
-        assert!(matches!(final_blocks[2], FfiMdBlock::CodeBlock { closed: true, .. }));
+        assert!(matches!(
+            final_blocks[2],
+            FfiMdBlock::CodeBlock { closed: true, .. }
+        ));
         assert!(matches!(final_blocks[3], FfiMdBlock::Quote { .. }));
-        assert!(matches!(final_blocks[4], FfiMdBlock::ListBlock { ordered: false, .. }));
+        assert!(matches!(
+            final_blocks[4],
+            FfiMdBlock::ListBlock { ordered: false, .. }
+        ));
         assert!(matches!(final_blocks[5], FfiMdBlock::Table { .. }));
-        assert!(matches!(&final_blocks[6], FfiMdBlock::MathBlock { latex } if latex == "x^2 + y^2 = z^2"));
+        assert!(
+            matches!(&final_blocks[6], FfiMdBlock::MathBlock { latex } if latex == "x^2 + y^2 = z^2")
+        );
         assert!(matches!(final_blocks[7], FfiMdBlock::Rule));
     }
 
@@ -733,7 +748,9 @@ mod tests {
         lexer.append("See [guide] for details.\n\nAnother paragraph.\n\n");
         lexer.append("[guide]: https://example.com\n");
         let inc = lexer.finish();
-        let full = parse_markdown("See [guide] for details.\n\nAnother paragraph.\n\n[guide]: https://example.com\n");
+        let full = parse_markdown(
+            "See [guide] for details.\n\nAnother paragraph.\n\n[guide]: https://example.com\n",
+        );
         assert_eq!(inc, full);
     }
 

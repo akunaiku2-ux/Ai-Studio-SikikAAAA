@@ -1,4 +1,7 @@
-#![cfg_attr(not(test), deny(clippy::unwrap_used, clippy::expect_used, clippy::panic))]
+#![cfg_attr(
+    not(test),
+    deny(clippy::unwrap_used, clippy::expect_used, clippy::panic)
+)]
 
 pub mod files;
 pub mod interactions;
@@ -52,12 +55,13 @@ impl GeminiClient {
         }
         let api_key = Self::require_api_key(auth)?;
         let model_path = wire::normalize_model_path(&req.model);
-        let url = format!("{}/v1beta/{model_path}:generateContent", self.cfg.gemini_base_url);
+        let url = format!(
+            "{}/v1beta/{model_path}:generateContent",
+            self.cfg.gemini_base_url
+        );
         let body = wire::build_generate_content_body(req)?;
 
-        let json_val: Value = self
-            .post_json_with_retry(&url, api_key, &body)
-            .await?;
+        let json_val: Value = self.post_json_with_retry(&url, api_key, &body).await?;
         wire::parse_generate_response(&json_val)
     }
 
@@ -143,7 +147,10 @@ impl GeminiClient {
     ) -> CoreResult<FfiTokenCount> {
         let api_key = Self::require_api_key(auth)?;
         let model_path = wire::normalize_model_path(&req.model);
-        let url = format!("{}/v1beta/{model_path}:countTokens", self.cfg.gemini_base_url);
+        let url = format!(
+            "{}/v1beta/{model_path}:countTokens",
+            self.cfg.gemini_base_url
+        );
         let body = wire::build_count_tokens_body(req)?;
         let val = self.post_json_with_retry(&url, api_key, &body).await?;
         let total = val
@@ -404,10 +411,12 @@ mod tests {
             let _ = tokio::io::AsyncReadExt::read(&mut sock, &mut buf).await;
             let chunk1 = "HTTP/1.1 200 OK\r\nContent-Type: text/event-stream\r\nTransfer-Encoding: chunked\r\n\r\n";
             let _ = sock.write_all(chunk1.as_bytes()).await;
-            let sse1 = "data: {\"candidates\":[{\"content\":{\"parts\":[{\"text\":\"Halo \"}]}}]}\n\n";
+            let sse1 =
+                "data: {\"candidates\":[{\"content\":{\"parts\":[{\"text\":\"Halo \"}]}}]}\n\n";
             let frame1 = format!("{:x}\r\n{}\r\n", sse1.len(), sse1);
             let _ = sock.write_all(frame1.as_bytes()).await;
-            let sse2 = "data: {\"candidates\":[{\"content\":{\"parts\":[{\"text\":\"dunia 🌍\"}]}}]}\n\n";
+            let sse2 =
+                "data: {\"candidates\":[{\"content\":{\"parts\":[{\"text\":\"dunia 🌍\"}]}}]}\n\n";
             let frame2 = format!("{:x}\r\n{}\r\n", sse2.len(), sse2);
             let _ = sock.write_all(frame2.as_bytes()).await;
             let _ = sock.flush().await;

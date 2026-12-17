@@ -1,4 +1,7 @@
-#![cfg_attr(not(test), deny(clippy::unwrap_used, clippy::expect_used, clippy::panic))]
+#![cfg_attr(
+    not(test),
+    deny(clippy::unwrap_used, clippy::expect_used, clippy::panic)
+)]
 
 use std::collections::{HashMap, HashSet};
 use std::sync::Arc;
@@ -128,9 +131,10 @@ where
             Ok(None) => break,
             Err(err) => {
                 if !resumed_once {
-                    if let (Some(ref id), Some(last_id)) =
-                        (&interaction_id, parser.last_event_id().map(ToOwned::to_owned))
-                    {
+                    if let (Some(ref id), Some(last_id)) = (
+                        &interaction_id,
+                        parser.last_event_id().map(ToOwned::to_owned),
+                    ) {
                         resumed_once = true;
                         let resume_url = format!(
                             "{}/v1beta/interactions/{}",
@@ -205,7 +209,8 @@ where
                                 .map(value_to_args_string)
                                 .unwrap_or_default();
                             pending_calls.insert(idx, (name, initial_args));
-                        } else if let Some(items) = step_obj.get("content").and_then(Value::as_array)
+                        } else if let Some(items) =
+                            step_obj.get("content").and_then(Value::as_array)
                         {
                             for item in items {
                                 if let Some(t) = item.get("text").and_then(Value::as_str) {
@@ -357,10 +362,7 @@ fn build_interaction_body(req: &FfiGenerateRequest, stream: bool) -> CoreResult<
             "previous_interaction_id".to_owned(),
             Value::String(prev.to_owned()),
         );
-        req.contents
-            .last()
-            .map(std::slice::from_ref)
-            .unwrap_or(&[])
+        req.contents.last().map(std::slice::from_ref).unwrap_or(&[])
     } else {
         &req.contents
     };
@@ -420,9 +422,10 @@ fn build_interaction_body(req: &FfiGenerateRequest, stream: bool) -> CoreResult<
     if let Some(ref schema_raw) = req.settings.response_schema_json {
         let trimmed = schema_raw.trim();
         if !trimmed.is_empty() {
-            let schema: Value = serde_json::from_str(trimmed).map_err(|e| CoreError::BadRequest {
-                detail: format!("invalid responseSchemaJson: {e}"),
-            })?;
+            let schema: Value =
+                serde_json::from_str(trimmed).map_err(|e| CoreError::BadRequest {
+                    detail: format!("invalid responseSchemaJson: {e}"),
+                })?;
             root.insert("response_format".to_owned(), schema);
         }
     }
@@ -575,7 +578,8 @@ fn build_interaction_tools(tools: &crate::types::FfiToolsConfig) -> CoreResult<V
 
 fn wrap_function_tool(mut val: Value) -> Value {
     if let Some(obj) = val.as_object_mut() {
-        obj.entry("type".to_owned()).or_insert_with(|| json!("function"));
+        obj.entry("type".to_owned())
+            .or_insert_with(|| json!("function"));
     }
     val
 }
@@ -707,10 +711,12 @@ fn parse_interaction_content_item(item: &Value) -> Option<FfiPart> {
                     base64: data.to_owned(),
                 })
             } else {
-                obj.get("uri").and_then(Value::as_str).map(|u| FfiPart::FileData {
-                    mime_type,
-                    file_uri: u.to_owned(),
-                })
+                obj.get("uri")
+                    .and_then(Value::as_str)
+                    .map(|u| FfiPart::FileData {
+                        mime_type,
+                        file_uri: u.to_owned(),
+                    })
             }
         }
         _ => None,
@@ -882,10 +888,18 @@ mod tests {
             .stream_generate(&auth(), &req, &CancelToken::new(), |e| events.push(e))
             .await
             .unwrap();
-        assert!(events.iter().any(|e| matches!(e, FfiStreamEvent::InteractionId { id } if id == "int_99")));
-        assert!(events.iter().any(|e| matches!(e, FfiStreamEvent::ThoughtDelta { text } if text == "plan")));
+        assert!(events
+            .iter()
+            .any(|e| matches!(e, FfiStreamEvent::InteractionId { id } if id == "int_99")));
+        assert!(events
+            .iter()
+            .any(|e| matches!(e, FfiStreamEvent::ThoughtDelta { text } if text == "plan")));
         assert!(events.iter().any(|e| matches!(e, FfiStreamEvent::Call { name, args_json } if name == "weather" && args_json == "{\"city\":\"Aceh\"}")));
-        assert!(events.iter().any(|e| matches!(e, FfiStreamEvent::TextDelta { text } if text == "Done")));
-        assert!(events.iter().any(|e| matches!(e, FfiStreamEvent::Finished { .. })));
+        assert!(events
+            .iter()
+            .any(|e| matches!(e, FfiStreamEvent::TextDelta { text } if text == "Done")));
+        assert!(events
+            .iter()
+            .any(|e| matches!(e, FfiStreamEvent::Finished { .. })));
     }
 }

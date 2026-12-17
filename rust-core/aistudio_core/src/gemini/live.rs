@@ -1,4 +1,7 @@
-#![cfg_attr(not(test), deny(clippy::unwrap_used, clippy::expect_used, clippy::panic))]
+#![cfg_attr(
+    not(test),
+    deny(clippy::unwrap_used, clippy::expect_used, clippy::panic)
+)]
 
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::Arc;
@@ -123,7 +126,10 @@ async fn dial_and_setup(
     resume_handle: Option<&str>,
 ) -> CoreResult<WsStream> {
     install_crypto_provider();
-    let url = format!("{}{LIVE_WS_PATH}", cfg.gemini_ws_base_url.trim_end_matches('/'));
+    let url = format!(
+        "{}{LIVE_WS_PATH}",
+        cfg.gemini_ws_base_url.trim_end_matches('/')
+    );
     let uri: Uri = url.parse().map_err(|e| CoreError::BadRequest {
         detail: format!("invalid Live API WebSocket URI: {e}"),
     })?;
@@ -448,9 +454,15 @@ fn handle_server_json<F: Fn(FfiLiveEvent)>(
                         }
                     }
                 } else if !live_cfg.response_audio
-                    && !part.get("thought").and_then(Value::as_bool).unwrap_or(false)
+                    && !part
+                        .get("thought")
+                        .and_then(Value::as_bool)
+                        .unwrap_or(false)
                 {
-                    if let Some(txt) = part.get("text").and_then(Value::as_str).filter(|s| !s.is_empty())
+                    if let Some(txt) = part
+                        .get("text")
+                        .and_then(Value::as_str)
+                        .filter(|s| !s.is_empty())
                     {
                         on_event(FfiLiveEvent::Transcript {
                             text: txt.to_owned(),
@@ -471,10 +483,18 @@ fn handle_server_json<F: Fn(FfiLiveEvent)>(
                 from_user: false,
             });
         }
-        if sc.get("interrupted").and_then(Value::as_bool).unwrap_or(false) {
+        if sc
+            .get("interrupted")
+            .and_then(Value::as_bool)
+            .unwrap_or(false)
+        {
             on_event(FfiLiveEvent::Interrupted);
         }
-        if sc.get("turnComplete").and_then(Value::as_bool).unwrap_or(false) {
+        if sc
+            .get("turnComplete")
+            .and_then(Value::as_bool)
+            .unwrap_or(false)
+        {
             on_event(FfiLiveEvent::TurnComplete);
         }
     }
@@ -613,14 +633,15 @@ mod tests {
 
         session.send_audio(vec![0, 1, 2, 3]).await.unwrap();
         tokio::time::sleep(Duration::from_millis(80)).await;
-        session.send_text("after-reconnect".to_owned()).await.unwrap();
+        session
+            .send_text("after-reconnect".to_owned())
+            .await
+            .unwrap();
         tokio::time::sleep(Duration::from_millis(80)).await;
         session.close().await.unwrap();
 
         let captured = events.lock().unwrap().clone();
-        assert!(captured.contains(&FfiLiveEvent::AudioChunk {
-            pcm24k: vec![1, 2]
-        }));
+        assert!(captured.contains(&FfiLiveEvent::AudioChunk { pcm24k: vec![1, 2] }));
         assert!(captured.contains(&FfiLiveEvent::Transcript {
             text: "Halo".to_owned(),
             from_user: true

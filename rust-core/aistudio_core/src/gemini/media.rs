@@ -1,4 +1,7 @@
-#![cfg_attr(not(test), deny(clippy::unwrap_used, clippy::expect_used, clippy::panic))]
+#![cfg_attr(
+    not(test),
+    deny(clippy::unwrap_used, clippy::expect_used, clippy::panic)
+)]
 
 use std::sync::Arc;
 use std::time::Instant;
@@ -36,7 +39,18 @@ where
             prompt,
             aspect_ratio,
             count,
-        } => generate_image(client, api_key, model, prompt, aspect_ratio, *count, &mut on_event).await,
+        } => {
+            generate_image(
+                client,
+                api_key,
+                model,
+                prompt,
+                aspect_ratio,
+                *count,
+                &mut on_event,
+            )
+            .await
+        }
         FfiMediaRequest::Video {
             model,
             prompt,
@@ -559,7 +573,9 @@ mod tests {
         )
         .await
         .unwrap();
-        assert!(evs.iter().any(|e| matches!(e, FfiMediaEvent::Result { mime_type, .. } if mime_type == "image/jpeg")));
+        assert!(evs.iter().any(
+            |e| matches!(e, FfiMediaEvent::Result { mime_type, .. } if mime_type == "image/jpeg")
+        ));
 
         // Multi-speaker TTS
         Mock::given(method("POST"))
@@ -577,8 +593,14 @@ mod tests {
                 model: "gemini-3.8-flash-tts".to_owned(),
                 text: "Hello!".to_owned(),
                 voices: vec![
-                    FfiVoiceSpec { speaker: "A".to_owned(), voice: "Puck".to_owned() },
-                    FfiVoiceSpec { speaker: "B".to_owned(), voice: "Zephyr".to_owned() },
+                    FfiVoiceSpec {
+                        speaker: "A".to_owned(),
+                        voice: "Puck".to_owned(),
+                    },
+                    FfiVoiceSpec {
+                        speaker: "B".to_owned(),
+                        voice: "Zephyr".to_owned(),
+                    },
                 ],
             },
             &CancelToken::new(),
@@ -586,7 +608,9 @@ mod tests {
         )
         .await
         .unwrap();
-        assert!(tts_evs.iter().any(|e| matches!(e, FfiMediaEvent::Result { mime_type, .. } if mime_type == "audio/wav")));
+        assert!(tts_evs.iter().any(
+            |e| matches!(e, FfiMediaEvent::Result { mime_type, .. } if mime_type == "audio/wav")
+        ));
 
         // Lyria 3.5
         Mock::given(method("POST"))
@@ -609,7 +633,9 @@ mod tests {
         )
         .await
         .unwrap();
-        assert!(mus_evs.iter().any(|e| matches!(e, FfiMediaEvent::Result { mime_type, .. } if mime_type == "audio/mpeg")));
+        assert!(mus_evs.iter().any(
+            |e| matches!(e, FfiMediaEvent::Result { mime_type, .. } if mime_type == "audio/mpeg")
+        ));
 
         // Deprecated Lyria RealTime rejected clearly
         let err = generate_media(

@@ -1,4 +1,7 @@
-#![cfg_attr(not(test), deny(clippy::unwrap_used, clippy::expect_used, clippy::panic))]
+#![cfg_attr(
+    not(test),
+    deny(clippy::unwrap_used, clippy::expect_used, clippy::panic)
+)]
 
 use std::io::SeekFrom;
 use std::sync::Arc;
@@ -27,9 +30,11 @@ where
     F: FnMut(FfiUploadEvent),
 {
     let api_key = GeminiClient::require_api_key(auth)?;
-    let mut file = File::open(local_path).await.map_err(|e| CoreError::BadRequest {
-        detail: format!("cannot open local file: {e}"),
-    })?;
+    let mut file = File::open(local_path)
+        .await
+        .map_err(|e| CoreError::BadRequest {
+            detail: format!("cannot open local file: {e}"),
+        })?;
     let meta = file.metadata().await.map_err(|e| CoreError::Internal {
         detail: format!("cannot read file metadata: {e}"),
     })?;
@@ -54,7 +59,10 @@ where
             .header(API_KEY_HEADER, api_key)
             .header("X-Goog-Upload-Protocol", "resumable")
             .header("X-Goog-Upload-Command", "start")
-            .header("X-Goog-Upload-Header-Content-Length", total_bytes.to_string())
+            .header(
+                "X-Goog-Upload-Header-Content-Length",
+                total_bytes.to_string(),
+            )
             .header("X-Goog-Upload-Header-Content-Type", mime_type)
             .header(CONTENT_TYPE, "application/json")
             .query(&[("uploadType", "resumable")])
@@ -89,9 +97,8 @@ where
     let chunk_size = client.cfg.upload_chunk_bytes.max(1);
     let mut offset: u64 = 0;
     let mut buf = vec![0u8; chunk_size];
-    let mut final_json: Option<Value> = None;
 
-    loop {
+    let created = loop {
         if cancel.is_cancelled() {
             return Err(CoreError::Cancelled {
                 partial_text: String::new(),
@@ -99,7 +106,11 @@ where
         }
         let read_len = read_full_chunk(&mut file, &mut buf).await?;
         let is_last = offset.saturating_add(read_len as u64) >= total_bytes || read_len == 0;
-        let command = if is_last { "upload, finalize" } else { "upload" };
+        let command = if is_last {
+            "upload, finalize"
+        } else {
+            "upload"
+        };
         let payload = buf[..read_len].to_vec();
 
         let mut attempt = 0usize;
@@ -141,7 +152,8 @@ where
                 Err(err) if attempt < client.cfg.max_retries && err.is_retryable() => {
                     attempt += 1;
                     sleep_or_cancel(client.cfg.retry_base_delay, cancel).await?;
-                    if let Ok(Some(server_offset)) = query_upload_offset(client, &upload_url).await {
+                    if let Ok(Some(server_offset)) = query_upload_offset(client, &upload_url).await
+                    {
                         if server_offset != offset {
                             file.seek(SeekFrom::Start(server_offset))
                                 .await
@@ -173,14 +185,10 @@ where
                 serde_json::from_str(resp_body.trim()).map_err(|e| CoreError::Parse {
                     detail: format!("invalid file metadata JSON after upload finalize: {e}"),
                 })?;
-            final_json = Some(parsed);
-            break;
+            break parsed;
         }
-    }
+    };
 
-    let created = final_json.ok_or_else(|| CoreError::Internal {
-        detail: "upload finalized without metadata".to_owned(),
-    })?;
     let mut file_obj = created.get("file").cloned().unwrap_or(created);
     let name = file_obj
         .get("name")
@@ -295,7 +303,7 @@ mod tests {
     use crate::gemini::tests::{auth, mock_gemini};
     use std::io::Write;
     use tempfile::NamedTempFile;
-    use wiremock::matchers::{header, method, path};
+    use wiremock::matchers::{header, headers, method, path};
     use wiremock::{Mock, MockServer, ResponseTemplate};
 
     #[tokio::test]
@@ -312,7 +320,8 @@ mod tests {
             .and(path("/upload/v1beta/files"))
             .and(header("x-goog-upload-command", "start"))
             .respond_with(
-                ResponseTemplate::new(200).insert_header("x-goog-upload-url", upload_session.as_str()),
+                ResponseTemplate::new(200)
+                    .insert_header("x-goog-upload-url", upload_session.as_str()),
             )
             .mount(&server)
             .await;
@@ -321,7 +330,9 @@ mod tests {
             .and(path("/upload-session/abc"))
             .and(header("x-goog-upload-offset", "0"))
             .and(header("x-goog-upload-command", "upload"))
-            .respond_with(ResponseTemplate::new(200).insert_header("x-goog-upload-status", "active"))
+            .respond_with(
+                ResponseTemplate::new(200).insert_header("x-goog-upload-status", "active"),
+            )
             .mount(&server)
             .await;
 
@@ -329,14 +340,16 @@ mod tests {
             .and(path("/upload-session/abc"))
             .and(header("x-goog-upload-offset", "16"))
             .and(header("x-goog-upload-command", "upload"))
-            .respond_with(ResponseTemplate::new(200).insert_header("x-goog-upload-status", "active"))
+            .respond_with(
+                ResponseTemplate::new(200).insert_header("x-goog-upload-status", "active"),
+            )
             .mount(&server)
             .await;
 
         Mock::given(method("POST"))
             .and(path("/upload-session/abc"))
             .and(header("x-goog-upload-offset", "32"))
-            .and(header("x-goog-upload-command", "upload, finalize"))
+            .and(headers("x-goog-upload-command", vec!["upload", "finalize"]))
             .respond_with(ResponseTemplate::new(200).set_body_json(json!({
                 "file": {
                     "name": "files/demo1",

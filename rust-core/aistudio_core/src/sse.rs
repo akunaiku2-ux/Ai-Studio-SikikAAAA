@@ -1,4 +1,7 @@
-#![cfg_attr(not(test), deny(clippy::unwrap_used, clippy::expect_used, clippy::panic))]
+#![cfg_attr(
+    not(test),
+    deny(clippy::unwrap_used, clippy::expect_used, clippy::panic)
+)]
 
 use crate::error::{CoreError, CoreResult};
 
@@ -149,12 +152,10 @@ impl SseParser {
                 self.data_buf.extend_from_slice(value);
                 self.has_data = true;
             }
-            b"id" => {
-                if !value.contains(&0) {
-                    self.id_buf.clear();
-                    self.id_buf.extend_from_slice(value);
-                    self.has_id = true;
-                }
+            b"id" if !value.contains(&0) => {
+                self.id_buf.clear();
+                self.id_buf.extend_from_slice(value);
+                self.has_id = true;
             }
             b"retry" => {
                 if !value.is_empty() && value.iter().all(|b| b.is_ascii_digit()) {
