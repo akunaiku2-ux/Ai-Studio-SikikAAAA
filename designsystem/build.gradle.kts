@@ -19,6 +19,8 @@ android {
         buildConfig = false
     }
 
+    testOptions { unitTests.isIncludeAndroidResources = true }
+
     compileOptions {
         sourceCompatibility = JavaVersion.VERSION_17
         targetCompatibility = JavaVersion.VERSION_17
@@ -35,4 +37,7 @@ dependencies {
     implementation(platform(libs.androidx.compose.bom))
     implementation(ui.material)
     testImplementation(ui.junit)
+    testImplementation(libs.robolectric)
+    testImplementation(ui.compose.test.junit)
+    debugImplementation(ui.compose.test.manifest)
 }
