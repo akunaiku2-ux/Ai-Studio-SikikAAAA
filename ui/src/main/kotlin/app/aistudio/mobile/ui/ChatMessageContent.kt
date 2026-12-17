@@ -34,16 +34,8 @@ internal fun ChatMessageContent(message: ChatMessage, markdown: MarkdownService,
     }
     val thoughts = textParts.filter { it.isThought }.joinToString("\n") { it.text }
     var expanded by rememberSaveable { mutableStateOf(false) }
-    // A contract snapshot can replace earlier text, so build an AST from that snapshot.
-    val blocks = remember(markdown, body, message.isStreaming) {
-        if (body.isEmpty()) emptyList() else try {
-            val stream = markdown.newStream()
-            val snapshot = stream.append(body)
-            if (message.isStreaming) snapshot else stream.finish()
-        } catch (_: CoreError) {
-            listOf(MdBlock.Paragraph(listOf(MdInline.Text(body))))
-        }
-    }
+    val renderer = remember(markdown, message.id) { MarkdownSnapshot(markdown) }
+    val blocks = remember(renderer, body, message.isStreaming) { renderer.render(body, message.isStreaming) }
     Column(Modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(8.dp)) {
         if (thoughts.isNotEmpty()) {
             TextButton(onClick = { expanded = !expanded }) {
