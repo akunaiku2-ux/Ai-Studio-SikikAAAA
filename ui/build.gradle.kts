@@ -15,6 +15,7 @@ dependencies {
     implementation(platform(ui.bom))
     implementation(ui.material)
     implementation(libs.activity.compose)
+    implementation(ui.camera.view)
     testImplementation(ui.junit)
 }
 

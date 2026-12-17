@@ -5,6 +5,7 @@ import androidx.camera.core.Preview
 import androidx.lifecycle.LifecycleOwner
 import app.aistudio.mobile.contract.*
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.channels.Channel
 import kotlinx.coroutines.flow.*
 
 internal class FakeUiDependencies(scenario: CatalogScenario) : UiDependencies {
@@ -79,9 +80,27 @@ internal class FakeUiDependencies(scenario: CatalogScenario) : UiDependencies {
         }
     }
     override val live = object : LiveRepository {
-        override suspend fun start(config: LiveConfig): LiveChannel = unsupported()
+        override suspend fun start(config: LiveConfig): LiveChannel = object : LiveChannel {
+            private val updates = Channel<LiveEvent>(Channel.BUFFERED)
+            override val events = updates.receiveAsFlow()
+            override suspend fun sendText(text: String) {
+                updates.send(LiveEvent.Transcript(text, fromUser = true))
+                if (scenario == CatalogScenario.FAILURE) {
+                    updates.send(LiveEvent.Failed(CoreError.Network("Demo offline")))
+                    updates.close()
+                } else {
+                    updates.send(LiveEvent.Transcript("Demo ${config.voiceName}: $text", fromUser = false))
+                    updates.send(LiveEvent.TurnComplete)
+                }
+            }
+            override suspend fun sendAudio(pcm16k: ByteArray) = unsupported()
+            override suspend fun sendVideoFrame(jpeg: ByteArray) = unsupported()
+            override suspend fun close() { updates.close() }
+        }
         override fun micLevel() = flowOf(0f)
-        override fun bindCameraPreview(lifecycleOwner: LifecycleOwner, surfaceProvider: Preview.SurfaceProvider): Unit = unsupported()
+        override fun bindCameraPreview(lifecycleOwner: LifecycleOwner, surfaceProvider: Preview.SurfaceProvider) {
+            // The catalog never opens a real camera.
+        }
     }
     override val media = object : MediaRepository {
         override fun generate(req: MediaRequest): Flow<MediaEvent> = flow { unsupported() }

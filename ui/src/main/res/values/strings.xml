@@ -87,4 +87,18 @@
     <string name="templates_confirm_delete">Hapus templat ini?</string>
     <string name="templates_name">Nama templat</string>
     <string name="templates_category">Kategori</string>
+    <string name="live_title">Siaran langsung</string>
+    <string name="live_voice">Suara: %1$s</string>
+    <string name="live_camera">Gunakan kamera</string>
+    <string name="live_affective">Audio afektif</string>
+    <string name="live_proactive">Audio proaktif</string>
+    <string name="live_start">Mulai siaran</string>
+    <string name="live_end">Akhiri siaran</string>
+    <string name="live_mic_level">Level mikrofon</string>
+    <string name="live_permissions_note">Mikrofon diperlukan untuk suara. Kamera hanya diminta jika mode kamera dipilih. Pilih model yang mendukung Live API.</string>
+    <string name="live_permission_denied">Izin perangkat tidak diberikan. Ubah izin di Pengaturan atau coba lagi.</string>
+    <string name="live_connection_error">Siaran tidak dapat dilanjutkan. Periksa model, API Key, dan koneksi.</string>
+    <string name="live_user_line">Anda: %1$s</string>
+    <string name="live_model_line">Model: %1$s</string>
+    <string name="live_interrupted">Respons terinterupsi.</string>
 </resources>

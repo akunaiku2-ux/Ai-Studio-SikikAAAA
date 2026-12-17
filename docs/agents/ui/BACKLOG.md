@@ -14,7 +14,7 @@ Kotak dicentang hanya bila kriteria butir terbukti. `Parsial` berarti kode/dokum
 - [ ] C.6.4: feed, sitasi, aksi pesan, thinking duration, code card dan auto-scroll. Parsial: AST, teks parsial, thinking expandable, aksi edit/ulang/salin/token, sitasi HTTP(S), kartu kode dan layar penuh. Durasi dan scroll streaming belum tuntas.
 - [ ] C.6.5: lampiran dengan SAF/kamera/progres, Live Mode, chip alat. Parsial: composer teks/draf/token, picker kamera/galeri/dokumen/audio dan progres unggah. Chip alat, Live Mode, indikator wavy dan verifikasi Android belum tuntas.
 - [ ] C.6.6: run settings tiga tab, validasi dan wiring semua parameter/alat/kemampuan via `updateSession`. Parsial: system, sampling, stop sequences dan tools; tes form belum dijalankan.
-- [ ] C.6.7: live voice, izin mikrofon, kamera, preview dan transkrip.
+- [ ] C.6.7: Live screen, izin kontekstual, CameraX preview, mic meter, transkrip, suara dan stop ditulis. Verifikasi perangkat, dukungan metadata model, aksi interupsi manual dan tes CI belum tuntas.
 - [ ] C.6.8: media forms, progres, player/pratinjau dan simpan.
 - [ ] C.6.9: CRUD, cari, dan terapkan templat. Implementasi dan tes fake ditulis, belum dijalankan di Android CI.
 - [ ] C.6.10: tree, sorot kode, ekspor/share dan preview eksternal.

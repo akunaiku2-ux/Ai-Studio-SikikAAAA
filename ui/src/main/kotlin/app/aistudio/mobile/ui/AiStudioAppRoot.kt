@@ -41,40 +41,45 @@ public fun AiStudioAppRoot(deps: UiDependencies) {
             }
         }
     }
-    var appearance by rememberSaveable { mutableStateOf(false) }
-    var templates by rememberSaveable(account?.id) { mutableStateOf(false) }
+    var destination by rememberSaveable(account?.id) { mutableStateOf(StudioDestination.CHAT) }
     var appliedSession by rememberSaveable(account?.id) { mutableStateOf<String?>(null) }
     val holder = rememberSaveableStateHolder()
-    BackHandler(enabled = appearance || templates) { appearance = false; templates = false }
+    BackHandler(enabled = destination != StudioDestination.CHAT) { destination = StudioDestination.CHAT }
     AiStudioTheme(prefs.themeMode.palette(), prefs.dynamicColor, prefs.accentId, prefs.reduceAnimations) {
-        if (templates && account != null) PromptTemplatesScreen(deps, onBack = { templates = false }, openChat = {
-            appliedSession = it
-            templates = false
-        }) else if (!appearance) holder.SaveableStateProvider("prompts") {
-            PromptsScreen(deps, appliedSession, onAppliedSession = { appliedSession = null },
-                openAppearance = { appearance = true }, openTemplates = { templates = true })
-        } else Surface(Modifier.fillMaxSize()) {
-            Column(
-                Modifier.safeDrawingPadding().verticalScroll(rememberScrollState()).padding(24.dp),
-                verticalArrangement = Arrangement.spacedBy(12.dp),
-            ) {
-                TextButton(onClick = { appearance = false }) { Text(stringResource(R.string.back_to_chat)) }
-                Text("AI Studio Mobile", style = MaterialTheme.typography.headlineMedium)
-                Text(account?.displayName ?: stringResource(R.string.no_active_account))
-                Text(stringResource(R.string.appearance), style = MaterialTheme.typography.titleLarge)
-                SegmentedGroup(ThemeMode.entries, prefs.themeMode, { stringResource(it.label()) },
-                    { mode -> update { it.copy(themeMode = mode) } })
-                PreferenceSwitch(stringResource(R.string.dynamic_color), prefs.dynamicColor) { enabled ->
-                    update { it.copy(dynamicColor = enabled) }
+        when (destination) {
+            StudioDestination.LIVE -> LiveStreamScreen(deps) { destination = StudioDestination.CHAT }
+            StudioDestination.TEMPLATES -> PromptTemplatesScreen(deps, onBack = { destination = StudioDestination.CHAT }, openChat = {
+                appliedSession = it
+                destination = StudioDestination.CHAT
+            })
+            StudioDestination.CHAT -> holder.SaveableStateProvider("prompts") {
+                PromptsScreen(deps, appliedSession, onAppliedSession = { appliedSession = null }, navigate = { destination = it })
+            }
+            StudioDestination.APPEARANCE -> Surface(Modifier.fillMaxSize()) {
+                Column(
+                    Modifier.safeDrawingPadding().verticalScroll(rememberScrollState()).padding(24.dp),
+                    verticalArrangement = Arrangement.spacedBy(12.dp),
+                ) {
+                    TextButton(onClick = { destination = StudioDestination.CHAT }) { Text(stringResource(R.string.back_to_chat)) }
+                    Text("AI Studio Mobile", style = MaterialTheme.typography.headlineMedium)
+                    Text(account?.displayName ?: stringResource(R.string.no_active_account))
+                    Text(stringResource(R.string.appearance), style = MaterialTheme.typography.titleLarge)
+                    SegmentedGroup(ThemeMode.entries, prefs.themeMode, { stringResource(it.label()) },
+                        { mode -> update { it.copy(themeMode = mode) } })
+                    PreferenceSwitch(stringResource(R.string.dynamic_color), prefs.dynamicColor) { enabled ->
+                        update { it.copy(dynamicColor = enabled) }
+                    }
+                    PreferenceSwitch(stringResource(R.string.reduce_motion), prefs.reduceAnimations) { enabled ->
+                        update { it.copy(reduceAnimations = enabled) }
+                    }
+                    if (failed) Text(stringResource(R.string.preference_error), color = MaterialTheme.colorScheme.error)
                 }
-                PreferenceSwitch(stringResource(R.string.reduce_motion), prefs.reduceAnimations) { enabled ->
-                    update { it.copy(reduceAnimations = enabled) }
-                }
-                if (failed) Text(stringResource(R.string.preference_error), color = MaterialTheme.colorScheme.error)
             }
         }
     }
 }
+
+internal enum class StudioDestination { CHAT, APPEARANCE, TEMPLATES, LIVE }
 
 @Composable
 private fun PreferenceSwitch(label: String, value: Boolean, onChange: (Boolean) -> Unit) {

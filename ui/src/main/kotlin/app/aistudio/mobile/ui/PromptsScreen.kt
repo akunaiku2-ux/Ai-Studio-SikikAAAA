@@ -27,7 +27,7 @@ import kotlinx.coroutines.launch
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
 internal fun PromptsScreen(deps: UiDependencies, appliedSession: String?, onAppliedSession: () -> Unit,
-    openAppearance: () -> Unit, openTemplates: () -> Unit) {
+    navigate: (StudioDestination) -> Unit) {
     val account by deps.accounts.active.collectAsState(null)
     val accountId = account?.id
     // Never reuse remembered session/composer state across accounts.
@@ -35,16 +35,16 @@ internal fun PromptsScreen(deps: UiDependencies, appliedSession: String?, onAppl
         if (accountId == null) {
             Column(Modifier.safeDrawingPadding().padding(24.dp)) {
                 Text(stringResource(R.string.no_active_account))
-                TextButton(onClick = openAppearance) { Text(stringResource(R.string.appearance)) }
+                TextButton(onClick = { navigate(StudioDestination.APPEARANCE) }) { Text(stringResource(R.string.appearance)) }
             }
-        } else AccountPrompts(deps, accountId, appliedSession, onAppliedSession, openAppearance, openTemplates)
+        } else AccountPrompts(deps, accountId, appliedSession, onAppliedSession, navigate)
     }
 }
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
 private fun AccountPrompts(deps: UiDependencies, accountId: String, appliedSession: String?, onAppliedSession: () -> Unit,
-    openAppearance: () -> Unit, openTemplates: () -> Unit) {
+    navigate: (StudioDestination) -> Unit) {
     val accounts by deps.accounts.accounts.collectAsState(emptyList())
     val activeAccount = accounts.firstOrNull { it.id == accountId }
     var switching by rememberSaveable { mutableStateOf(false) }
@@ -93,10 +93,13 @@ private fun AccountPrompts(deps: UiDependencies, accountId: String, appliedSessi
                         onClick = { sessionId = session.id; scope.launch { drawer.close() } })
                 }
             }
-            TextButton(onClick = { scope.launch { drawer.close(); openTemplates() } }) {
+            TextButton(onClick = { scope.launch { drawer.close(); navigate(StudioDestination.LIVE) } }) {
+                Text(stringResource(R.string.live_title))
+            }
+            TextButton(onClick = { scope.launch { drawer.close(); navigate(StudioDestination.TEMPLATES) } }) {
                 Text(stringResource(R.string.templates_title))
             }
-            TextButton(onClick = { scope.launch { drawer.close(); openAppearance() } }) {
+            TextButton(onClick = { scope.launch { drawer.close(); navigate(StudioDestination.APPEARANCE) } }) {
                 Text(stringResource(R.string.appearance))
             }
         }
@@ -141,7 +144,7 @@ private fun AccountPrompts(deps: UiDependencies, accountId: String, appliedSessi
                     Text(stringResource(if (model == null) R.string.chat_no_models else R.string.chat_start),
                         Modifier.padding(24.dp))
                 } else key(id) {
-                    ActiveChat(deps, id)
+                    ActiveChat(deps, id) { navigate(StudioDestination.LIVE) }
                 }
             }
         }
@@ -166,7 +169,7 @@ private fun AccountPrompts(deps: UiDependencies, accountId: String, appliedSessi
             }
         },
     )
-    if (picker) ModelPicker(models, onDismiss = { picker = false }) { selectedModel = it }
+    if (picker) ModelPicker(models, onDismiss = { picker = false }, onSelectChatModel = { selectedModel = it })
     if (switching) AiModalSheet(onDismiss = { switching = false }) {
         val close = LocalSheetClose.current
         Text(stringResource(R.string.switch_account), Modifier.padding(horizontal = 16.dp),
@@ -193,7 +196,7 @@ private fun AccountPrompts(deps: UiDependencies, accountId: String, appliedSessi
 }
 
 @Composable
-private fun ColumnScope.ActiveChat(deps: UiDependencies, sessionId: String) {
+private fun ColumnScope.ActiveChat(deps: UiDependencies, sessionId: String, openLive: () -> Unit) {
     val chats = deps.chats
     val preferences by deps.preferences.ui.collectAsState(UiPreferences())
     val scope = rememberCoroutineScope()
@@ -305,8 +308,13 @@ private fun ColumnScope.ActiveChat(deps: UiDependencies, sessionId: String) {
                 trailingIcon = { Text(stringResource(R.string.attachment_remove)) })
         }
     }
-    AttachmentPicker(chats, enabled = operation == null && !stopping,
-        onUploaded = { attachments = attachments + it }, onBusy = { uploading = it })
+    Row(verticalAlignment = Alignment.CenterVertically) {
+        AttachmentPicker(chats, enabled = operation == null && !stopping,
+            onUploaded = { attachments = attachments + it }, onBusy = { uploading = it })
+        TextButton(enabled = operation == null && !uploading && !stopping, onClick = openLive) {
+            Text(stringResource(R.string.live_title))
+        }
+    }
     Row(Modifier.fillMaxWidth().padding(12.dp), verticalAlignment = Alignment.CenterVertically) {
         OutlinedTextField(draft.orEmpty(), { draft = it }, Modifier.weight(1f), enabled = draft != null,
             maxLines = 5, label = { Text(stringResource(R.string.composer_hint)) })

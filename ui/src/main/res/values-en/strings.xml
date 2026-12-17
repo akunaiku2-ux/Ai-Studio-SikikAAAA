@@ -87,4 +87,18 @@
     <string name="templates_confirm_delete">Delete this template?</string>
     <string name="templates_name">Template name</string>
     <string name="templates_category">Category</string>
+    <string name="live_title">Live stream</string>
+    <string name="live_voice">Voice: %1$s</string>
+    <string name="live_camera">Use camera</string>
+    <string name="live_affective">Affective audio</string>
+    <string name="live_proactive">Proactive audio</string>
+    <string name="live_start">Start live session</string>
+    <string name="live_end">End session</string>
+    <string name="live_mic_level">Microphone level</string>
+    <string name="live_permissions_note">The microphone is needed for voice. Camera permission is requested only in camera mode. Choose a model that supports the Live API.</string>
+    <string name="live_permission_denied">Device permissions were denied. Change permissions in Settings or try again.</string>
+    <string name="live_connection_error">Could not continue the live session. Check the model, API key, and connection.</string>
+    <string name="live_user_line">You: %1$s</string>
+    <string name="live_model_line">Model: %1$s</string>
+    <string name="live_interrupted">Response interrupted.</string>
 </resources>

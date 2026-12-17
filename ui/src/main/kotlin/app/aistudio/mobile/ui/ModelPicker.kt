@@ -32,11 +32,11 @@ internal enum class ModelFilter(val label: Int) {
 }
 
 @Composable
-internal fun ModelPicker(models: List<ModelInfo>, onDismiss: () -> Unit, onSelectChatModel: (String) -> Unit) {
+internal fun ModelPicker(models: List<ModelInfo>, onDismiss: () -> Unit, onSelectChatModel: (String) -> Unit, title: Int = R.string.pick_model_new) {
     var filter by rememberSaveable { mutableStateOf(ModelFilter.ALL) }
     AiModalSheet(onDismiss) {
         val close = LocalSheetClose.current
-        Text(stringResource(R.string.pick_model_new), Modifier.padding(horizontal = 16.dp),
+        Text(stringResource(title), Modifier.padding(horizontal = 16.dp),
             style = MaterialTheme.typography.titleLarge)
         Row(Modifier.horizontalScroll(rememberScrollState()).padding(16.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
             ModelFilter.entries.forEach { value ->
