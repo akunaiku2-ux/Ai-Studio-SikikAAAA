@@ -61,6 +61,7 @@ val rustProfile: String = providers.gradleProperty("rustProfile")
 val buildRust by tasks.registering(Exec::class) {
     group = "build"
     description = "Builds libaistudio_core.so (arm64-v8a) and generates UniFFI Kotlin bindings."
+    val skip = providers.gradleProperty("skipRustBuild").isPresent
     workingDir = rootProject.projectDir
     commandLine("bash", "scripts/build-rust.sh", rustProfile)
     inputs.property("rustProfile", rustProfile)
@@ -73,7 +74,7 @@ val buildRust by tasks.registering(Exec::class) {
     )
     outputs.file(layout.projectDirectory.file("src/main/jniLibs/arm64-v8a/libaistudio_core.so"))
     outputs.dir(uniffiBindingsDir)
-    onlyIf { !project.hasProperty("skipRustBuild") }
+    onlyIf { !skip }
 }
 
 tasks.named("preBuild") {
