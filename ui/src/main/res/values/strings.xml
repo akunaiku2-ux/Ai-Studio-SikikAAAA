@@ -56,4 +56,25 @@
     <string name="run_functions">Deklarasi fungsi (JSON)</string>
     <string name="run_invalid">Periksa rentang angka. Top-K dan token harus bilangan bulat positif.</string>
     <string name="run_save">Simpan</string>
+    <string name="attachment_add">Tambah lampiran</string>
+    <string name="attachment_cancel">Batalkan unggahan</string>
+    <string name="attachment_gallery">Galeri</string>
+    <string name="attachment_document">PDF, dokumen, atau kode</string>
+    <string name="attachment_audio">Audio</string>
+    <string name="attachment_camera">Kamera</string>
+    <string name="attachment_camera_unavailable">Aplikasi kamera tidak tersedia.</string>
+    <string name="attachment_remove">Hapus</string>
+    <string name="attachment_limit">Lampiran melebihi batas 20 MiB.</string>
+    <string name="attachment_error">Lampiran gagal diunggah. Pilih berkas dan coba lagi.</string>
+    <string name="copy_code">Salin kode</string>
+    <string name="code_label">Kode</string>
+    <string name="code_no_wrap">Jangan lipat baris</string>
+    <string name="code_wrap">Lipat baris</string>
+    <string name="code_fullscreen">Layar penuh</string>
+    <string name="close_view">Tutup</string>
+    <string name="citation_open_error">Tautan tidak dapat dibuka.</string>
+    <string name="copy_markdown">Salin Markdown</string>
+    <string name="edit_rerun">Edit dan jalankan lagi</string>
+    <string name="token_details">Detail token</string>
+    <string name="token_breakdown">Prompt: %1$d\nKeluaran: %2$d\nPemikiran: %3$d\nTotal: %4$d</string>
 </resources>

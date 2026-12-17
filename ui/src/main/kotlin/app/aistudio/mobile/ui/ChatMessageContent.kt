@@ -6,7 +6,11 @@ import androidx.compose.foundation.rememberScrollState
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.runtime.saveable.rememberSaveable
+import android.content.ActivityNotFoundException
+import android.content.Intent
+import android.net.Uri
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.SpanStyle
 import androidx.compose.ui.text.buildAnnotatedString
@@ -18,7 +22,7 @@ import androidx.compose.ui.unit.dp
 import app.aistudio.mobile.contract.*
 
 @Composable
-internal fun ChatMessageContent(message: ChatMessage, markdown: MarkdownService) {
+internal fun ChatMessageContent(message: ChatMessage, markdown: MarkdownService, wrapCode: Boolean) {
     val textParts = message.parts.filterIsInstance<Part.Text>()
     val body = textParts.filterNot { it.isThought }.joinToString("\n") { it.text }
     if (message.role == "user") {
@@ -47,30 +51,26 @@ internal fun ChatMessageContent(message: ChatMessage, markdown: MarkdownService)
             if (expanded) Text(thoughts, style = MaterialTheme.typography.bodyMedium)
         }
         if (message.isStreaming) LinearProgressIndicator(Modifier.fillMaxWidth())
-        MarkdownBlocks(blocks)
+        MarkdownBlocks(blocks, wrapCode)
+        CitationLinks(message.citations)
     }
 }
 
 @Composable
-private fun MarkdownBlocks(blocks: List<MdBlock>) {
+private fun MarkdownBlocks(blocks: List<MdBlock>, wrapCode: Boolean) {
     for (block in blocks) when (block) {
         is MdBlock.Heading -> Text(styled(block.inlines), style = if (block.level == 1)
             MaterialTheme.typography.titleLarge else MaterialTheme.typography.titleMedium)
         is MdBlock.Paragraph -> Text(styled(block.inlines), style = MaterialTheme.typography.bodyLarge)
-        is MdBlock.CodeBlock -> Surface(color = MaterialTheme.colorScheme.surfaceContainer, shape = MaterialTheme.shapes.medium) {
-            Column(Modifier.padding(12.dp)) {
-                block.language?.let { Text(it, style = MaterialTheme.typography.labelSmall) }
-                Text(block.code, Modifier.horizontalScroll(rememberScrollState()), fontFamily = FontFamily.Monospace)
-            }
-        }
+        is MdBlock.CodeBlock -> CodeBlockCard(block.code, block.language, wrapCode)
         is MdBlock.ListBlock -> block.items.forEachIndexed { i, item ->
             Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                 Text(if (block.ordered) "${i + 1}." else "•")
-                Column(Modifier.weight(1f)) { MarkdownBlocks(item) }
+                Column(Modifier.weight(1f)) { MarkdownBlocks(item, wrapCode) }
             }
         }
         is MdBlock.Quote -> Surface(color = MaterialTheme.colorScheme.surfaceContainer) {
-            Column(Modifier.padding(12.dp)) { MarkdownBlocks(block.children) }
+            Column(Modifier.padding(12.dp)) { MarkdownBlocks(block.children, wrapCode) }
         }
         is MdBlock.Table -> Column(Modifier.horizontalScroll(rememberScrollState())) {
             for ((index, cells) in (listOf(block.header) + block.rows).withIndex()) {
@@ -84,6 +84,36 @@ private fun MarkdownBlocks(blocks: List<MdBlock>) {
         is MdBlock.MathBlock -> Text(block.latex, fontFamily = FontFamily.Monospace)
         MdBlock.Rule -> HorizontalDivider()
     }
+}
+
+@Composable
+private fun CitationLinks(citations: List<Citation>) {
+    val context = LocalContext.current
+    var failed by remember(citations) { mutableStateOf(false) }
+    val links = remember(citations) { citations.filter { isWebCitation(it.uri) }.distinctBy { it.uri } }
+    if (links.isNotEmpty()) Row(Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+        links.forEach { citation ->
+            val uri = Uri.parse(citation.uri)
+            AssistChip(onClick = {
+                try {
+                    context.startActivity(Intent(Intent.ACTION_VIEW, uri))
+                    failed = false
+                } catch (_: ActivityNotFoundException) {
+                    failed = true
+                } catch (_: SecurityException) {
+                    failed = true
+                }
+            }, label = { Text((citation.title?.takeUnless(String::isBlank) ?: uri.host.orEmpty()).take(70), maxLines = 1) })
+        }
+    }
+    if (failed) Text(stringResource(R.string.citation_open_error), color = MaterialTheme.colorScheme.error)
+}
+
+internal fun isWebCitation(value: String): Boolean = try {
+    val uri = java.net.URI(value)
+    (uri.scheme.equals("https", true) || uri.scheme.equals("http", true)) && !uri.host.isNullOrBlank() && uri.userInfo == null
+} catch (_: java.net.URISyntaxException) {
+    false
 }
 
 private fun styled(inlines: List<MdInline>) = buildAnnotatedString {

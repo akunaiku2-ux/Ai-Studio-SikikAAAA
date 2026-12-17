@@ -21,6 +21,7 @@ import kotlinx.coroutines.cancelAndJoin
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.catch
+import kotlinx.coroutines.flow.emitAll
 import kotlinx.coroutines.launch
 
 @OptIn(ExperimentalMaterial3Api::class)
@@ -186,6 +187,7 @@ private fun AccountPrompts(deps: UiDependencies, accountId: String, openAppearan
 @Composable
 private fun ColumnScope.ActiveChat(deps: UiDependencies, sessionId: String) {
     val chats = deps.chats
+    val preferences by deps.preferences.ui.collectAsState(UiPreferences())
     val scope = rememberCoroutineScope()
     var draft by rememberSaveable { mutableStateOf<String?>(null) }
     var timeline by remember { mutableStateOf(ChatTimeline()) }
@@ -193,6 +195,8 @@ private fun ColumnScope.ActiveChat(deps: UiDependencies, sessionId: String) {
     var stopping by remember { mutableStateOf(false) }
     var fault by remember { mutableStateOf<Int?>(null) }
     var tokens by remember { mutableStateOf<Int?>(null) }
+    var attachments by remember { mutableStateOf(emptyList<PendingAttachment>()) }
+    var uploading by remember { mutableStateOf(false) }
     val listState = rememberLazyListState()
     val visible = timeline.visible
 
@@ -240,7 +244,7 @@ private fun ColumnScope.ActiveChat(deps: UiDependencies, sessionId: String) {
         }
     }
 
-    fun run(sentDraft: String? = null, events: () -> Flow<ChatUiEvent>) {
+    fun run(sentDraft: String? = null, sentFiles: List<PendingAttachment> = emptyList(), events: () -> Flow<ChatUiEvent>) {
         if (operation != null || stopping) return
         fault = null
         timeline = timeline.copy(error = null)
@@ -248,9 +252,14 @@ private fun ColumnScope.ActiveChat(deps: UiDependencies, sessionId: String) {
             try {
                 events().collect { event ->
                     timeline = timeline.apply(event)
-                    if (sentDraft != null && draft == sentDraft && event is ChatUiEvent.Message &&
-                        event.message.role == "user" && event.message.parts.any { it is Part.Text && it.text == sentDraft }
-                    ) draft = ""
+                    if (sentDraft != null && event is ChatUiEvent.Message && event.message.role == "user" &&
+                        (sentDraft.isEmpty() || event.message.parts.any { it is Part.Text && it.text == sentDraft }) &&
+                        sentFiles.all { it.part in event.message.parts }
+                    ) {
+                        if (draft == sentDraft) draft = ""
+                        val sentIds = sentFiles.map { it.id }.toSet()
+                        attachments = attachments.filterNot { it.id in sentIds }
+                    }
                 }
             } catch (e: CancellationException) {
                 throw e
@@ -267,17 +276,29 @@ private fun ColumnScope.ActiveChat(deps: UiDependencies, sessionId: String) {
     LazyColumn(Modifier.fillMaxWidth().weight(1f), state = listState,
         contentPadding = PaddingValues(16.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
         items(visible, key = { it.id }) { message ->
-            ChatMessageContent(message, deps.markdown)
-            if (message.role == "model" && !message.isStreaming) {
-                TextButton(enabled = operation == null && !stopping, onClick = {
-                    run { chats.regenerate(sessionId, message.id) }
-                }) { Text(stringResource(R.string.regenerate)) }
-            }
+            ChatMessageContent(message, deps.markdown, preferences.wrapCode)
+            if (!message.isStreaming) MessageActions(message, operation == null && !stopping,
+                onRegenerate = { run { chats.regenerate(sessionId, message.id) } },
+                onEdit = { newText -> run { kotlinx.coroutines.flow.flow {
+                    emitAll(chats.editAndRerun(sessionId, message.id, newText))
+                } } },
+            )
         }
     }
     val errorCode = fault ?: timeline.error?.chatError()
     errorCode?.let { Text(stringResource(it), Modifier.padding(horizontal = 16.dp), color = MaterialTheme.colorScheme.error) }
     tokens?.let { TabularText(stringResource(R.string.token_count, it), Modifier.padding(horizontal = 16.dp)) }
+    if (attachments.isNotEmpty()) androidx.compose.foundation.lazy.LazyRow(
+        contentPadding = PaddingValues(horizontal = 16.dp), horizontalArrangement = Arrangement.spacedBy(8.dp),
+    ) {
+        items(attachments, key = { it.id }) { item ->
+            InputChip(selected = false, enabled = operation == null, label = { Text(item.name) },
+                onClick = { attachments = attachments.filterNot { it.id == item.id } },
+                trailingIcon = { Text(stringResource(R.string.attachment_remove)) })
+        }
+    }
+    AttachmentPicker(chats, enabled = operation == null && !stopping,
+        onUploaded = { attachments = attachments + it }, onBusy = { uploading = it })
     Row(Modifier.fillMaxWidth().padding(12.dp), verticalAlignment = Alignment.CenterVertically) {
         OutlinedTextField(draft.orEmpty(), { draft = it }, Modifier.weight(1f), enabled = draft != null,
             maxLines = 5, label = { Text(stringResource(R.string.composer_hint)) })
@@ -299,9 +320,10 @@ private fun ColumnScope.ActiveChat(deps: UiDependencies, sessionId: String) {
                 }
             }) { Text(stringResource(R.string.stop_chat)) }
         } else {
-            Button(enabled = !draft.isNullOrBlank(), onClick = {
+            Button(enabled = !uploading && (!draft.isNullOrBlank() || attachments.isNotEmpty()), onClick = {
                 val text = draft.orEmpty()
-                run(text) { chats.send(sessionId, text, emptyList()) }
+                val files = attachments
+                run(text, files) { chats.send(sessionId, text, files.map { it.part }) }
             }) { Text(stringResource(R.string.send_chat)) }
         }
     }

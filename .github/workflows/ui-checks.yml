@@ -34,17 +34,17 @@ jobs:
           distribution: temurin
           java-version: '21'
       - uses: gradle/actions/setup-gradle@ed408507eac070d1f99cc633dbcf757c94c7933a # v4
+      - name: Check native UI boundaries
+        run: |
+          if grep -REn 'android\.webkit|androidx\.browser\.customtabs|material-icons-extended' ui designsystem gradle/ui.versions.toml; then
+            exit 1
+          fi
       - name: Install Android SDK platform
         run: |
           manager="${ANDROID_SDK_ROOT:-$ANDROID_HOME}/cmdline-tools/latest/bin/sdkmanager"
           if ! "$manager" 'platforms;android-37' > "$RUNNER_TEMP/ui-sdk.log" 2>&1; then
             cat "$RUNNER_TEMP/ui-sdk.log"
             sed '/./!d; s/^/::error title=Android SDK::/' "$RUNNER_TEMP/ui-sdk.log"
-            exit 1
-          fi
-      - name: Check native UI boundaries
-        run: |
-          if grep -REn 'android\.webkit|androidx\.browser\.customtabs|material-icons-extended' ui designsystem gradle/ui.versions.toml; then
             exit 1
           fi
       - name: Test and lint UI modules

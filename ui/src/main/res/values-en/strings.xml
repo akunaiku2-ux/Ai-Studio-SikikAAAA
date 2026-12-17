@@ -56,4 +56,25 @@
     <string name="run_functions">Function declarations (JSON)</string>
     <string name="run_invalid">Check the numeric ranges. Top-K and tokens must be positive integers.</string>
     <string name="run_save">Save</string>
+    <string name="attachment_add">Add attachment</string>
+    <string name="attachment_cancel">Cancel upload</string>
+    <string name="attachment_gallery">Gallery</string>
+    <string name="attachment_document">PDF, document, or code</string>
+    <string name="attachment_audio">Audio</string>
+    <string name="attachment_camera">Camera</string>
+    <string name="attachment_camera_unavailable">No camera app is available.</string>
+    <string name="attachment_remove">Remove</string>
+    <string name="attachment_limit">Attachment exceeds the 20 MiB limit.</string>
+    <string name="attachment_error">Upload failed. Choose the file and try again.</string>
+    <string name="copy_code">Copy code</string>
+    <string name="code_label">Code</string>
+    <string name="code_no_wrap">Disable line wrap</string>
+    <string name="code_wrap">Wrap lines</string>
+    <string name="code_fullscreen">Full screen</string>
+    <string name="close_view">Close</string>
+    <string name="citation_open_error">The link could not be opened.</string>
+    <string name="copy_markdown">Copy Markdown</string>
+    <string name="edit_rerun">Edit and rerun</string>
+    <string name="token_details">Token details</string>
+    <string name="token_breakdown">Prompt: %1$d\nOutput: %2$d\nThinking: %3$d\nTotal: %4$d</string>
 </resources>
