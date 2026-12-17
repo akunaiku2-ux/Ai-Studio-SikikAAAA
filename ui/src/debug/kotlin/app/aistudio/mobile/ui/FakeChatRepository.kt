@@ -18,6 +18,7 @@ internal class FakeChatRepository(
     )
 
     private val stores = MutableStateFlow<Map<String, AccountChats>>(emptyMap())
+    private val running = mutableSetOf<Pair<String, String>>()
     private val stopped = mutableSetOf<Pair<String, String>>()
     private var sequence = 0
     private fun nextId() = "demo-${++sequence}"
@@ -28,11 +29,11 @@ internal class FakeChatRepository(
     }
 
     override fun sessions(query: String?) = combine(accountId, stores) { owner, data ->
-        data[owner]?.sessions.orEmpty().filter { query.isNullOrBlank() || it.title.contains(query, ignoreCase = true) }
+        owner?.let(data::get)?.sessions.orEmpty().filter { query.isNullOrBlank() || it.title.contains(query, ignoreCase = true) }
     }
 
     override fun messages(sessionId: String) = combine(accountId, stores) { owner, data ->
-        data[owner]?.messages?.get(sessionId).orEmpty()
+        owner?.let(data::get)?.messages?.get(sessionId).orEmpty()
     }
 
     override suspend fun createSession(model: String): ChatSession {
@@ -92,6 +93,7 @@ internal class FakeChatRepository(
 
     private fun response(owner: String, initial: ChatMessage) = flow {
         val key = owner to initial.sessionId
+        running.add(key)
         stopped.remove(key)
         var latest = initial.copy(parts = emptyList(), isStreaming = true)
         try {
@@ -111,11 +113,15 @@ internal class FakeChatRepository(
             if (latest.parts.isNotEmpty() && state(owner).sessions.any { it.id == initial.sessionId }) {
                 persist(owner, latest.copy(isStreaming = false))
             }
+            running.remove(key)
             stopped.remove(key)
         }
     }
 
-    override suspend fun stop(sessionId: String) { stopped += owner() to sessionId }
+    override suspend fun stop(sessionId: String) {
+        val key = owner() to sessionId
+        if (key in running) stopped += key
+    }
     override suspend fun countTokens(sessionId: String, draft: String): TokenCount =
         TokenCount(draft.splitToSequence(Regex("\\s+")).count { it.isNotBlank() })
     override suspend fun saveDraft(sessionId: String, draft: String) = update(owner()) {

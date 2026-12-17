@@ -8,3 +8,4 @@
 
 - [PR #1](https://github.com/akunaiku2-ux/Ai-Studio-SikikAAAA/pull/1), job 154318626050: langkah `Install Android SDK platform` gagal exit 127 sebelum tes. `gh run view --log-failed` tidak dapat mengunduh arsip log dari host eksternal; metadata job dan check annotations melalui GitHub API tetap tersedia.
 - `main` masih hanya LICENSE; PR #2 mendefinisikan scaffold berbeda (AGP 8.13, Gradle 8.13). Jangan menimpa file Platform setelah scaffold bersama masuk; sinkronkan dan sesuaikan hanya modul UI. Sampai check hijau jangan merge PR #1.
+- Perbaikan PATH berhasil mencapai `sdkmanager`, tetapi run `50058357438` berhenti exit 1 saat memasang Android 37. Koordinasi baseline `compileSdk` dan scaffold dicatat di [issue #4](https://github.com/akunaiku2-ux/Ai-Studio-SikikAAAA/issues/4). Hindari memaksa merge atau mengganti file PLATFORM di luar kepemilikan.

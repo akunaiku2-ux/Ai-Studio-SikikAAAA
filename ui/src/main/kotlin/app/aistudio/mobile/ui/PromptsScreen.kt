@@ -12,6 +12,8 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.unit.dp
 import app.aistudio.mobile.contract.*
+import app.aistudio.mobile.designsystem.AiModalSheet
+import app.aistudio.mobile.designsystem.LocalSheetClose
 import app.aistudio.mobile.designsystem.TabularText
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Job
@@ -33,18 +35,24 @@ internal fun PromptsScreen(deps: UiDependencies, openAppearance: () -> Unit) {
                 Text(stringResource(R.string.no_active_account))
                 TextButton(onClick = openAppearance) { Text(stringResource(R.string.appearance)) }
             }
-        } else AccountPrompts(deps, openAppearance)
+        } else AccountPrompts(deps, accountId, openAppearance)
     }
 }
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
-private fun AccountPrompts(deps: UiDependencies, openAppearance: () -> Unit) {
+private fun AccountPrompts(deps: UiDependencies, accountId: String, openAppearance: () -> Unit) {
+    val accounts by deps.accounts.accounts.collectAsState(emptyList())
+    val activeAccount = accounts.firstOrNull { it.id == accountId }
+    var switching by rememberSaveable { mutableStateOf(false) }
     val models by deps.models.models.collectAsState(emptyList())
     var selectedModel by rememberSaveable { mutableStateOf<String?>(null) }
     var sessionId by rememberSaveable { mutableStateOf<String?>(null) }
     var search by rememberSaveable { mutableStateOf("") }
     var picker by rememberSaveable { mutableStateOf(false) }
+    var settingsOpen by rememberSaveable { mutableStateOf(false) }
+    var saving by remember { mutableStateOf(false) }
+    var saveFailed by remember { mutableStateOf(false) }
     var creating by remember { mutableStateOf(false) }
     var error by remember { mutableStateOf<Int?>(null) }
     val scope = rememberCoroutineScope()
@@ -56,10 +64,21 @@ private fun AccountPrompts(deps: UiDependencies, openAppearance: () -> Unit) {
         }
     }
     val sessions by sessionsFlow.collectAsState(emptyList())
+    val allSessionsFlow = remember(deps.chats) { deps.chats.sessions().catch { emit(emptyList()) } }
+    val allSessions by allSessionsFlow.collectAsState(emptyList())
+    val activeSession = allSessions.firstOrNull { it.id == sessionId }
     val model = models.firstOrNull { it.id == selectedModel } ?: models.firstOrNull { !it.isMedia }
 
     ModalNavigationDrawer(drawerState = drawer, drawerContent = {
         ModalDrawerSheet {
+            activeAccount?.let { account ->
+                TextButton(onClick = { scope.launch { drawer.close(); switching = true } }) {
+                    Column {
+                        Text(account.displayName, style = MaterialTheme.typography.titleMedium)
+                        Text(account.email, style = MaterialTheme.typography.bodySmall)
+                    }
+                }
+            }
             OutlinedTextField(search, { search = it }, Modifier.padding(16.dp), singleLine = true,
                 label = { Text(stringResource(R.string.search_history)) })
             LazyColumn(Modifier.weight(1f)) {
@@ -84,6 +103,9 @@ private fun AccountPrompts(deps: UiDependencies, openAppearance: () -> Unit) {
                     TextButton(onClick = { scope.launch { drawer.open() } }) { Text(stringResource(R.string.history)) }
                 },
                 actions = {
+                    if (activeSession != null) TextButton(onClick = { settingsOpen = true }) {
+                        Text(stringResource(R.string.run_settings_short))
+                    }
                     TextButton(enabled = model != null && !creating, onClick = {
                         val chosen = model ?: return@TextButton
                         creating = true
@@ -115,13 +137,47 @@ private fun AccountPrompts(deps: UiDependencies, openAppearance: () -> Unit) {
             }
         }
     }
-    if (picker) {
-        ModalBottomSheet(onDismissRequest = { picker = false }) {
-            LazyColumn(Modifier.padding(16.dp)) {
-                if (models.none { !it.isMedia }) item { Text(stringResource(R.string.chat_no_models)) }
-                items(models.filterNot { it.isMedia }, key = { it.id }) { candidate ->
-                    TextButton(onClick = { selectedModel = candidate.id; picker = false }) { Text(candidate.displayName) }
+    if (settingsOpen && activeSession != null) RunSettingsSheet(
+        session = activeSession, models = models, saving = saving, failed = saveFailed,
+        onDismiss = { settingsOpen = false; saveFailed = false },
+        onSave = { updated, close ->
+            saving = true
+            saveFailed = false
+            scope.launch {
+                try {
+                    deps.chats.updateSession(updated)
+                    close()
+                } catch (e: CancellationException) {
+                    throw e
+                } catch (_: Exception) {
+                    saveFailed = true
+                } finally {
+                    saving = false
                 }
+            }
+        },
+    )
+    if (picker) ModelPicker(models, onDismiss = { picker = false }) { selectedModel = it }
+    if (switching) AiModalSheet(onDismiss = { switching = false }) {
+        val close = LocalSheetClose.current
+        Text(stringResource(R.string.switch_account), Modifier.padding(horizontal = 16.dp),
+            style = MaterialTheme.typography.titleLarge)
+        Text(stringResource(R.string.account_isolation), Modifier.padding(16.dp))
+        LazyColumn(Modifier.fillMaxWidth().padding(horizontal = 16.dp)) {
+            items(accounts, key = { it.id }) { account ->
+                TextButton(onClick = {
+                    if (accountId == account.id) close() else scope.launch {
+                        try {
+                            deps.accounts.switchTo(account.id)
+                            close()
+                        } catch (e: CancellationException) {
+                            throw e
+                        } catch (e: Exception) {
+                            error = e.chatError()
+                            close()
+                        }
+                    }
+                }) { Text(account.displayName) }
             }
         }
     }
