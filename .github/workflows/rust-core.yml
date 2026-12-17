@@ -34,7 +34,7 @@ jobs:
     timeout-minutes: 25
     steps:
       - name: Checkout
-        uses: actions/checkout@v4
+        uses: actions/checkout@v7
 
       - name: Install Rust toolchain
         uses: dtolnay/rust-toolchain@stable
@@ -46,27 +46,72 @@ jobs:
         with:
           workspaces: "rust-core -> target"
 
-      - name: Check formatting
-        run: cargo fmt --manifest-path rust-core/Cargo.toml --all -- --check
-
-      - name: Run Clippy
-        run: cargo clippy --manifest-path rust-core/Cargo.toml --all-targets -- -D warnings
-
-      - name: Run unit and mock integration tests
-        run: cargo test --manifest-path rust-core/Cargo.toml
-
-      - name: Verify zero OpenSSL / native-tls / aws-lc-sys dependencies
+      - name: Check formatting, Clippy, tests, and TLS tree
         run: |
-          set -euo pipefail
+          set -uo pipefail
+          emit_gz() {
+            local level="$1" title="$2" file="$3"
+            python3 - "$level" "$title" "$file" <<'PY'
+          import base64, gzip, pathlib, sys
+          level, title, path = sys.argv[1], sys.argv[2], sys.argv[3]
+          data = pathlib.Path(path).read_bytes()
+          enc = base64.b64encode(gzip.compress(data, 9)).decode("ascii")
+          chunk = 3200
+          parts = [enc[i:i+chunk] for i in range(0, len(enc), chunk)] or [""]
+          for idx, p in enumerate(parts[:10], 1):
+              print(f"::{level} title={title} ({idx}/{len(parts)})::{p}")
+          PY
+          }
+
+          FAILED=0
+
+          echo "=== cargo fmt --check ==="
+          if ! cargo fmt --manifest-path rust-core/Cargo.toml --all -- --check >/tmp/fmt.log 2>&1; then
+            FAILED=1
+            cargo fmt --manifest-path rust-core/Cargo.toml --all
+            git diff -- rust-core > /tmp/fmt.patch
+            git checkout -- rust-core
+            echo "Formatting diff size: $(wc -c < /tmp/fmt.patch) bytes"
+            emit_gz error FMT_PATCH /tmp/fmt.patch
+          else
+            echo "OK: rustfmt clean"
+          fi
+
+          echo "=== cargo clippy ==="
+          if ! cargo clippy --manifest-path rust-core/Cargo.toml --all-targets --message-format=short -- -D warnings >/tmp/clippy.log 2>&1; then
+            FAILED=1
+            cat /tmp/clippy.log
+            tail -c 24000 /tmp/clippy.log > /tmp/clippy_tail.log
+            emit_gz error CLIPPY_LOG /tmp/clippy_tail.log
+          else
+            echo "OK: clippy clean"
+          fi
+
+          echo "=== cargo test ==="
+          if ! cargo test --manifest-path rust-core/Cargo.toml -- --nocapture >/tmp/test.log 2>&1; then
+            FAILED=1
+            cat /tmp/test.log
+            tail -c 24000 /tmp/test.log > /tmp/test_tail.log
+            emit_gz error TEST_LOG /tmp/test_tail.log
+          else
+            SUMMARY="$(grep -E "test result:" /tmp/test.log | tr '\n' ' ' | sed 's/%/%25/g')"
+            echo "OK: $SUMMARY"
+            echo "::notice title=RustTestSummary::${SUMMARY}"
+          fi
+
+          echo "=== TLS dependency audit ==="
           for forbidden in openssl openssl-sys native-tls aws-lc-sys; do
-            if cargo tree --manifest-path rust-core/Cargo.toml -p aistudio_core -i "$forbidden" >/dev/null 2>&1; then
-              echo "ERROR: forbidden crate '$forbidden' found in dependency tree!" >&2
-              cargo tree --manifest-path rust-core/Cargo.toml -p aistudio_core -i "$forbidden"
-              exit 1
+            if cargo tree --manifest-path rust-core/Cargo.toml -p aistudio_core -i "$forbidden" >/tmp/tree.log 2>&1; then
+              FAILED=1
+              echo "ERROR: forbidden crate '$forbidden' found!"
+              cat /tmp/tree.log
+              emit_gz error "TLS_${forbidden}" /tmp/tree.log
             else
               echo "OK: '$forbidden' is NOT in dependency tree."
             fi
           done
+
+          exit "$FAILED"
 
   android-bridge:
     name: Android arm64-v8a Build & Rustbridge Tests
@@ -75,7 +120,7 @@ jobs:
     timeout-minutes: 40
     steps:
       - name: Checkout
-        uses: actions/checkout@v4
+        uses: actions/checkout@v7
 
       - name: Install Rust toolchain (aarch64-linux-android)
         uses: dtolnay/rust-toolchain@stable
@@ -94,7 +139,7 @@ jobs:
           tool: cargo-ndk@4.1.2
 
       - name: Setup JDK 17
-        uses: actions/setup-java@v4
+        uses: actions/setup-java@v6
         with:
           distribution: temurin
           java-version: "17"
@@ -111,19 +156,27 @@ jobs:
             fi
           fi
           SDKMANAGER="${ANDROID_HOME}/cmdline-tools/latest/bin/sdkmanager"
-          if [[ -x "$SDKMANAGER" ]]; then
-            if [[ ! -d "${ANDROID_HOME}/platforms/android-36" ]]; then
-              yes | "$SDKMANAGER" "platforms;android-36" "build-tools;36.0.0" >/dev/null
-            fi
+          if [[ -x "$SDKMANAGER" && ! -d "${ANDROID_HOME}/platforms/android-36" ]]; then
+            yes | "$SDKMANAGER" "platforms;android-36" "build-tools;36.0.0" >/dev/null
           fi
 
-      - name: Build libaistudio_core.so (debug on PR)
-        if: github.event_name == 'pull_request'
-        run: ./scripts/build-rust.sh debug
-
-      - name: Build libaistudio_core.so (release on push to main)
-        if: github.event_name == 'push'
-        run: ./scripts/build-rust.sh release
+      - name: Build libaistudio_core.so and Kotlin bindings
+        env:
+          BUILD_PROFILE: ${{ github.event_name == 'push' && 'release' || 'debug' }}
+        run: |
+          set -uo pipefail
+          if ! ./scripts/build-rust.sh "$BUILD_PROFILE" >/tmp/build_rust.log 2>&1; then
+            cat /tmp/build_rust.log
+            python3 - <<'PY'
+          import base64, gzip, pathlib
+          data = pathlib.Path("/tmp/build_rust.log").read_bytes()[-24000:]
+          enc = base64.b64encode(gzip.compress(data, 9)).decode("ascii")
+          for i in range(0, len(enc), 3200):
+              print(f"::error title=BUILD_RUST_LOG::{enc[i:i+3200]}")
+          PY
+            exit 1
+          fi
+          cat /tmp/build_rust.log
 
       - name: Verify arm64-v8a exclusivity, size, and ELF metadata
         run: |
@@ -131,34 +184,61 @@ jobs:
           SO="rustbridge/src/main/jniLibs/arm64-v8a/libaistudio_core.so"
           test -f "$SO"
           ABIS="$(find rustbridge/src/main/jniLibs -mindepth 1 -maxdepth 1 -type d -printf '%f\n' | sort)"
-          echo "Packaged ABIs:"
-          echo "$ABIS"
           if [[ "$ABIS" != "arm64-v8a" ]]; then
-            echo "ERROR: Unexpected ABI directories found!" >&2
+            echo "ERROR: Unexpected ABI directories: $ABIS" >&2
             exit 1
           fi
           BYTES="$(stat -c%s "$SO")"
-          echo "SO_SIZE_BYTES=$BYTES"
-          ls -lh "$SO"
-          readelf -h "$SO" | grep -E "Machine:|Class:"
-          readelf -lW "$SO" | grep -E "LOAD"
-          readelf -dW "$SO" | grep -E "NEEDED" || true
+          {
+            echo "SO_SIZE_BYTES=$BYTES"
+            ls -lh "$SO"
+            rustc --version
+            echo "NDK=${ANDROID_NDK_HOME:-unknown}"
+            readelf -h "$SO" | grep -E "Machine:|Class:"
+            readelf -lW "$SO" | grep -E "LOAD"
+            readelf -dW "$SO" | grep -E "NEEDED" || true
+          } | tee /tmp/elf_metrics.txt
+          python3 - <<'PY'
+          import base64, gzip, pathlib
+          data = pathlib.Path("/tmp/elf_metrics.txt").read_bytes()
+          enc = base64.b64encode(gzip.compress(data, 9)).decode("ascii")
+          print(f"::notice title=RustCoreMetrics::{enc}")
+          PY
 
-      - name: Verify :rustbridge preBuild dependency on buildRust
-        run: ./gradlew :rustbridge:preDebugBuild --dry-run --no-daemon | grep -E ":rustbridge:buildRust"
-
-      - name: Compile :rustbridge, :contract, :app and run JVM unit tests
+      - name: Verify Gradle tasks, compile modules, and run JVM unit tests
         run: |
-          set -euo pipefail
+          set -uo pipefail
           chmod +x gradlew
-          ./gradlew :contract:compileDebugKotlin :rustbridge:compileDebugKotlin :rustbridge:testDebugUnitTest :app:compileDebugKotlin -PskipRustBuild --no-daemon
+          if ! (
+            ./gradlew :rustbridge:preDebugBuild --dry-run --no-daemon | grep -E ":rustbridge:buildRust" &&
+            ./gradlew :contract:compileDebugKotlin :rustbridge:compileDebugKotlin :rustbridge:testDebugUnitTest :app:compileDebugKotlin -PskipRustBuild --no-daemon
+          ) >/tmp/gradle.log 2>&1; then
+            cat /tmp/gradle.log
+            python3 - <<'PY'
+          import base64, gzip, pathlib
+          data = pathlib.Path("/tmp/gradle.log").read_bytes()[-24000:]
+          enc = base64.b64encode(gzip.compress(data, 9)).decode("ascii")
+          for i in range(0, len(enc), 3200):
+              print(f"::error title=GRADLE_LOG::{enc[i:i+3200]}")
+          PY
+            exit 1
+          fi
+          python3 - <<'PY'
+          import pathlib, xml.etree.ElementTree as ET
+          reports = sorted(pathlib.Path("rustbridge/build/test-results/testDebugUnitTest").glob("TEST-*.xml"))
+          parts = []
+          for r in reports:
+              root = ET.parse(r).getroot()
+              parts.append(f"{root.attrib.get('name')}:tests={root.attrib.get('tests')},failures={root.attrib.get('failures')},errors={root.attrib.get('errors')}")
+          print("::notice title=RustbridgeTests::" + "; ".join(parts))
+          PY
 
       - name: Compile :rustbridge release Kotlin (push to main)
         if: github.event_name == 'push'
         run: ./gradlew :rustbridge:compileReleaseKotlin -PskipRustBuild --no-daemon
 
       - name: Upload libaistudio_core.so artifact
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@v7
         with:
           name: libaistudio_core-arm64-v8a-${{ github.event_name == 'push' && 'release' || 'debug' }}
           path: rustbridge/src/main/jniLibs/arm64-v8a/libaistudio_core.so
@@ -166,7 +246,7 @@ jobs:
 
       - name: Upload rustbridge test report
         if: always()
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@v7
         with:
           name: rustbridge-junit-report
           path: rustbridge/build/test-results/testDebugUnitTest/
