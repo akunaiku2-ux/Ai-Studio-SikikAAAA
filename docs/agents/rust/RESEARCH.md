@@ -110,8 +110,8 @@ Autentikasi: header HTTP `x-goog-api-key` (dan header `x-goog-api-key` pada hand
 | `uniffi` | `=0.33.0` | Dirilis 2026-11-20. Proc-macro + JNA stabil (`uniffi-bindgen-kotlin-jni` masih eksperimental dengan isu Android `FindClass` #3116). Mendukung enum rekursif & `#[uniffi::export(foreign)]`. |
 | `cargo-ndk` | `4.1.2` | Tag `v4.1.2` di `bbqsrc/cargo-ndk`. |
 | `reqwest` | `0.13.5` | `default-features = false`, fitur `rustls-no-provider`, `json`, `http2`, `charset`, `gzip`, `query` (streaming memakai `response.chunk().await`). Menghindari `aws-lc-sys` dan `native-tls`. |
-| `rustls` | `0.23` | `default-features = false`, fitur `ring`, `std`, `tls12`, `logging` + `webpki-roots = "1"` via `tls_backend_preconfigured` agar tidak memanggil `rustls-platform-verifier` (butuh JNI init di Android). |
-| `tokio-tungstenite` | `0.30.0` | `rustls-tls-webpki-roots` (berbagi `rustls 0.23` & `webpki-roots 1.0`, nol duplikasi tabel root CA). |
+| `rustls` | `0.23` | `default-features = false`, fitur `ring`, `std`, `tls12`, `logging` + `webpki-roots = "0.26"` via `tls_backend_preconfigured` agar tidak memanggil `rustls-platform-verifier` (butuh JNI init di Android). |
+| `tokio-tungstenite` | `0.30.0` | `rustls-tls-webpki-roots` (berbagi `rustls 0.23` & `webpki-roots 0.26`, nol duplikasi tabel root CA saat runtime). |
 | `tokio` | `1` | `rt-multi-thread`, `net`, `time`, `sync`, `fs`, `io-util`, `macros`. |
 | `pulldown-cmark` | `0.13` | `default-features = false` (tanpa HTML renderer/CLI), mendukung `ENABLE_TABLES` & `ENABLE_MATH`. |
 | `aes-gcm` | `0.10` | AES-256-GCM + `aead::OsRng` (`getrandom`). |
