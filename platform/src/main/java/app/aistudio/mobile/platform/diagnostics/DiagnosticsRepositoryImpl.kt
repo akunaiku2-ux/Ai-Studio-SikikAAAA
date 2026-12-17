@@ -8,7 +8,6 @@ import androidx.core.content.ContextCompat
 import app.aistudio.mobile.contract.CoreError
 import app.aistudio.mobile.contract.CoreGateway
 import app.aistudio.mobile.contract.DiagnosticsRepository
-import app.aistudio.mobile.platform.BuildConfig
 import app.aistudio.mobile.platform.chat.ErrorMapping
 import app.aistudio.mobile.platform.data.AuthProvider
 import app.aistudio.mobile.platform.data.db.AiStudioDatabase
@@ -32,8 +31,11 @@ class DiagnosticsRepositoryImpl(
 
     override suspend fun runDiagnostics(): List<Pair<String, String>> = withContext(Dispatchers.IO) {
         val results = mutableListOf<Pair<String, String>>()
-        results += "Versi aplikasi" to
-            "${BuildConfig.VERSION_NAME} (${BuildConfig.VERSION_CODE}) · Android ${Build.VERSION.SDK_INT}"
+        val versionLabel = runCatching {
+            val info = appContext.packageManager.getPackageInfo(appContext.packageName, 0)
+            "${info.versionName ?: "?"} (${info.longVersionCode})"
+        }.getOrDefault("tidak diketahui")
+        results += "Versi aplikasi" to "$versionLabel · Android ${Build.VERSION.SDK_INT}"
 
         val account = db.accountDao().getActive()
         results += "Akun aktif" to (account?.email ?: "Belum ada akun aktif")

@@ -3,15 +3,16 @@ package app.aistudio.mobile.platform.live
 import android.Manifest
 import android.content.Context
 import android.content.pm.PackageManager
-import android.media.AcousticEchoCanceler
+import android.media.audiofx.AcousticEchoCanceler
 import android.media.AudioAttributes
 import android.media.AudioFormat
 import android.media.AudioRecord
 import android.media.AudioTrack
 import android.media.MediaRecorder
-import android.media.NoiseSuppressor
+import android.media.audiofx.NoiseSuppressor
 import androidx.camera.core.CameraSelector
-import androidx.camera.core.ImageAnalysis
+import androidx.camera.core.ImageCapture
+import androidx.camera.core.ImageCaptureException
 import androidx.camera.core.ImageProxy
 import androidx.camera.core.Preview
 import androidx.camera.core.UseCase
@@ -28,6 +29,7 @@ import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.cancel
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.currentCoroutineContext
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableSharedFlow
@@ -96,14 +98,21 @@ class LiveRepositoryImpl(
             val useCases = mutableListOf<UseCase>(preview)
             val activeSession = session
             if (activeSession != null && activeSession.config.withVideo) {
-                val analysis = ImageAnalysis.Builder()
-                    .setBackpressureStrategy(ImageAnalysis.STRATEGY_KEEP_ONLY_LATEST)
-                    .setOutputImageFormat(ImageAnalysis.OUTPUT_IMAGE_FORMAT_JPEG)
+                // CameraX 1.5: ImageAnalysis tak menyediakan format JPEG; frame
+                // JPEG diambil berkala via ImageCapture (D8: ~400 ms, hanya
+                // saat withVideo).
+                val capture = ImageCapture.Builder()
+                    .setCaptureMode(ImageCapture.CAPTURE_MODE_MINIMIZE_LATENCY)
                     .build()
-                analysis.setAnalyzer(ContextCompat.getMainExecutor(appContext)) { proxy ->
-                    handleImageProxy(activeSession, proxy)
+                useCases.add(capture)
+                cameraScope.launch {
+                    while (session === activeSession && !activeSession.isClosed()) {
+                        delay(FRAME_INTERVAL_MS)
+                        if (session !== activeSession || activeSession.isClosed()) break
+                        val jpeg = captureJpeg(capture) ?: continue
+                        activeSession.launchVideoFrame(jpeg)
+                    }
                 }
-                useCases.add(analysis)
             }
             runCatching {
                 provider.unbindAll()
@@ -116,21 +125,34 @@ class LiveRepositoryImpl(
         }
     }
 
-    private fun handleImageProxy(activeSession: LiveSession, proxy: ImageProxy) {
-        try {
-            val now = System.currentTimeMillis()
-            if (now - activeSession.lastVideoFrameMillis.get() < FRAME_INTERVAL_MS) return
-            activeSession.lastVideoFrameMillis.set(now)
-            val buffer = proxy.image?.planes?.firstOrNull()?.buffer ?: return
-            val bytes = ByteArray(buffer.remaining())
-            buffer.get(bytes)
-            activeSession.launchVideoFrame(bytes)
-        } catch (e: Exception) {
-            // Frame gagal dibaca diabaikan; sesi Live tetap berjalan.
-        } finally {
-            proxy.close()
+    /** Satu frame JPEG via ImageCapture; null bila gagal (sesi tetap berjalan). */
+    private suspend fun captureJpeg(capture: ImageCapture): ByteArray? =
+        suspendCancellableCoroutine { continuation ->
+            capture.takePicture(
+                ContextCompat.getMainExecutor(appContext),
+                object : ImageCapture.OnImageCapturedCallback() {
+                    override fun onCaptureSuccess(image: ImageProxy) {
+                        try {
+                            val buffer = image.image?.planes?.firstOrNull()?.buffer
+                            val bytes = buffer?.let {
+                                val b = ByteArray(it.remaining())
+                                it.get(b)
+                                b
+                            }
+                            continuation.resume(bytes)
+                        } catch (e: Exception) {
+                            continuation.resume(null)
+                        } finally {
+                            image.close()
+                        }
+                    }
+
+                    override fun onError(exception: ImageCaptureException) {
+                        continuation.resume(null)
+                    }
+                },
+            )
         }
-    }
 
     private suspend fun cameraProvider(): ProcessCameraProvider {
         cameraProvider?.let { return it }
@@ -320,6 +342,8 @@ class LiveRepositoryImpl(
         override suspend fun sendText(text: String) {
             if (!closed) coreChannel.sendText(text)
         }
+
+        fun isClosed(): Boolean = closed
 
         override suspend fun close() {
             if (closed) return

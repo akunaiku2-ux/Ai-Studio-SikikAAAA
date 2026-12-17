@@ -111,7 +111,7 @@ class LibraryRepositoryImpl(
             val local = db.sessionDao().getByDriveFileId(accountId, file.id)
             if (local == null) {
                 val prompt = core.driveReadPrompt(auth, file.id)
-                importPromptAsNewSession(accountId, prompt, file.id, file.modifiedTimeIso, fileModifiedMillis(file))
+                importPromptAsNewSession(accountId, prompt, file.id, file.modifiedTimeIso, fileModifiedMillis(file.modifiedTimeIso))
             } else if (file.modifiedTimeIso != local.driveModifiedTimeIso) {
                 if (local.syncPending) {
                     saveConflictCopy(local)

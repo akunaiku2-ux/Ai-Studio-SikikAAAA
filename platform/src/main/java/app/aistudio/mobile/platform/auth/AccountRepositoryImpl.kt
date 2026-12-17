@@ -221,8 +221,14 @@ class AccountRepositoryImpl(
         val finalResult: AuthorizationResult = if (pendingIntent != null) {
             val activity = hostActivity
                 ?: return null // butuh UI; pemanggil menyuruh pengguna menghubungkan ulang
-            @Suppress("DEPRECATION")
-            activity.startActivityForResult(pendingIntent.intentSender, DriveAuthBridge.REQUEST_CODE, null)
+            activity.startIntentSenderForResult(
+                pendingIntent.intentSender,
+                DriveAuthBridge.REQUEST_CODE,
+                null,
+                0,
+                0,
+                0,
+            )
             val data = DriveAuthBridge.awaitResult() ?: return null
             client.getAuthorizationResultFromIntent(data).awaitPlayServices()
         } else {
