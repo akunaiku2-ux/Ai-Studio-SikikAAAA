@@ -1,6 +1,6 @@
 # Laporan Akhir — Agen Rust
 
-**Status**: Selesai. Seluruh butir *Definition of Done* (C.8) terpenuhi dan terverifikasi di `main` (commit `9054ee3`, run CI [`#50067057473`](https://github.com/akunaiku2-ux/Ai-Studio-SikikAAAA/actions/runs/50067057473)).
+**Status**: Selesai. Seluruh butir *Definition of Done* (C.8) terpenuhi dan terverifikasi di `main` (commit kode terbaru `4ca76e9`, run CI [`#50080948027`](https://github.com/akunaiku2-ux/Ai-Studio-SikikAAAA/actions/runs/50080948027)).
 
 ---
 
@@ -37,8 +37,8 @@ Detail lengkap riset tercatat di [`docs/agents/rust/RESEARCH.md`](./RESEARCH.md)
   - `uniffi = "=0.33.0"` (proc-macro `setup_scaffolding!("aistudio_core")`, backend JNA `5.19.1`), generator binary `uniffi-bindgen` tersemat di crate yang sama di balik fitur `bindgen-cli` (`gradle/rust.versions.toml` mengunci `uniffi = "0.33.0"`, `cargoNdk = "4.1.2"`).
   - Seluruh **20 metode `CoreGateway`** terekspos lewat `FfiCoreBridge` dan diimplementasikan di `RustCoreGateway.kt` (0 metode terlewat).
   - 4 *foreign callback trait* (`FfiStreamListener`, `FfiUploadListener`, `FfiMediaListener`, `FfiLiveListener`) diadaptasi menjadi `callbackFlow` (`Channel.UNLIMITED`) dengan pembatalan kooperatif `awaitClose { handle.cancel() }` (menjaga `CoreError.Cancelled(partialText)`), serta `MutableSharedFlow(extraBufferCapacity = 256, DROP_OLDEST)` untuk `LiveChannel`.
-  - Titik masuk tetap `RustCoreFactory.create(context)` (singleton thread-safe, tidak menahan `Activity` context), `consumer-rules.pro` untuk R8/ProGuard, dan task Gradle `:rustbridge:buildRust` terhubung ke `preBuild` (dengan dukungan `-PrustProfile` dan `-PskipRustBuild`).
-- **Skrip Build & CI**: `scripts/build-rust.sh <debug|release>` bersifat idempotent, memvalidasi `ANDROID_NDK_HOME`, memasang target `aarch64-linux-android` & `cargo-ndk 4.1.2` bila perlu, menjaga `jniLibs/` eksklusif `arm64-v8a`, menyelaraskan halaman ELF 16 KB (`-Wl,-z,max-page-size=16384`), menghasilkan binding Kotlin ke direktori ter-`.gitignore`, dan melakukan `llvm-strip --strip-unneeded` pada mode `release`. Workflow `.github/workflows/rust-core.yml` mematuhi Treaty B.7 & C.6 (hanya `Swatinem/rust-cache@v2`, `paths:` terfilter, `concurrency`, `permissions: contents: read`, debug di PR, release hanya di `push` ke `main`).
+  - Titik masuk tetap `RustCoreFactory.create(context)` (singleton thread-safe, tidak menahan `Activity` context), `consumer-rules.pro` untuk R8/ProGuard (termasuk R8 full mode: `RuntimeVisibleAnnotations`, `Structure$ByValue`/`ByReference`, dan `-dontwarn java.lang.foreign.**`), dan task Gradle `:rustbridge:buildRust` terhubung ke `preBuild` dengan deklarasi `inputs`/`outputs` (`UP-TO-DATE` antar task), `-PrustProfile` / `-PrustBuildType`, dan `-PskipRustBuild`.
+- **Skrip Build & CI**: `scripts/build-rust.sh <debug|release>` bersifat idempotent dan cepat pada build ulang no-op lewat stamp SHA-256 (`rustbridge/build/generated/source/uniffi/.build-stamp`), memvalidasi `ANDROID_NDK_HOME`, memasang target `aarch64-linux-android` & `cargo-ndk 4.1.2` bila perlu, menjaga `jniLibs/` eksklusif `arm64-v8a`, menyelaraskan halaman ELF 16 KB (`-Wl,-z,max-page-size=16384`), menghasilkan binding Kotlin ke direktori ter-`.gitignore`, dan melakukan `llvm-strip --strip-unneeded` pada mode `release`. Workflow `.github/workflows/rust-core.yml` mematuhi Treaty B.7 & C.6 (hanya `Swatinem/rust-cache@v2`, `paths:` terfilter, `concurrency`, `permissions: contents: read`, debug di PR, release hanya di `push` ke `main`).
 
 ---
 
@@ -51,31 +51,34 @@ Karena sandbox tidak memiliki toolchain Rust/Java/Android SDK lokal, seluruh bui
 | --- | --- | --- | --- |
 | [`#3`](https://github.com/akunaiku2-ux/Ai-Studio-SikikAAAA/pull/3) | Simpan master prompt Agen Rust di repo | `d6494cf` | (docs-only) |
 | [`#5`](https://github.com/akunaiku2-ux/Ai-Studio-SikikAAAA/pull/5) | Scaffold 6 modul Gradle (B.3a), `aistudio_core`, `rustbridge`, `build-rust.sh`, CI | `23c0309` | PR hijau [`#50064018925`](https://github.com/akunaiku2-ux/Ai-Studio-SikikAAAA/actions/runs/50064018925) (debug) |
-| [`#6`](https://github.com/akunaiku2-ux/Ai-Studio-SikikAAAA/pull/6) | Fix pencarian symlink `llvm-strip` di NDK 27 & selaraskan `webpki-roots = "0.26"` | `9054ee3` | PR hijau [`#50065841243`](https://github.com/akunaiku2-ux/Ai-Studio-SikikAAAA/actions/runs/50065841243); **`main` release hijau [`#50067057473`](https://github.com/akunaiku2-ux/Ai-Studio-SikikAAAA/actions/runs/50067057473)** |
+| [`#6`](https://github.com/akunaiku2-ux/Ai-Studio-SikikAAAA/pull/6) | Fix pencarian symlink `llvm-strip` di NDK 27 & selaraskan `webpki-roots = "0.26"` | `9054ee3` | PR hijau [`#50065841243`](https://github.com/akunaiku2-ux/Ai-Studio-SikikAAAA/actions/runs/50065841243); `main` release hijau [`#50067057473`](https://github.com/akunaiku2-ux/Ai-Studio-SikikAAAA/actions/runs/50067057473) |
+| [`#7`](https://github.com/akunaiku2-ux/Ai-Studio-SikikAAAA/pull/7) | Dokumentasi awal `SIZE.md`, `FINAL_REPORT.md`, ADR-012 | `e0f4895` | (docs-only) |
+| [`#8`](https://github.com/akunaiku2-ux/Ai-Studio-SikikAAAA/pull/8) | Pisahkan `responseId` dari `interactionId`, `BTreeMap` flush EOF, caching stamp `build-rust.sh` + `inputs`/`outputs` Gradle + alias `-PrustBuildType`, aturan R8 full mode | `4ca76e9` | PR hijau [`#50079842136`](https://github.com/akunaiku2-ux/Ai-Studio-SikikAAAA/actions/runs/50079842136); **`main` release hijau [`#50080948027`](https://github.com/akunaiku2-ux/Ai-Studio-SikikAAAA/actions/runs/50080948027)** |
 
-### Hasil Run CI `main` Release ([`#50067057473`](https://github.com/akunaiku2-ux/Ai-Studio-SikikAAAA/actions/runs/50067057473), commit `9054ee3`)
-- **Job 1 — `Format, Clippy, Test & TLS Audit`** (`154352450915`, **36s**, `success`):
+### Hasil Run CI `main` Release Terbaru ([`#50080948027`](https://github.com/akunaiku2-ux/Ai-Studio-SikikAAAA/actions/runs/50080948027), commit `4ca76e9`)
+- **Job 1 — `Format, Clippy, Test & TLS Audit`** (`154401288565`, **28s**, `success`):
   - `cargo fmt --all -- --check`: **OK**
   - `cargo clippy --lib -- -D warnings` & `cargo clippy --all-targets -- -D warnings`: **OK**
-  - `cargo test`: **`test result: ok. 40 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.31s`** (+ 0 doctests). Mencakup seluruh butir C.5 (codec Drive round-trip & legacy, SSE potong eksaustif setiap batas byte UTF-8/emoji & event besar, pemetaan error HTTP/`Retry-After`, sanitasi `key=`, pembatalan dengan `partialText`, estimator token, lexer markdown + `proptest` + uji sub-kuadratik, AES-GCM/SHA-256, upload resumable + 0-byte + recovery `query`, polling Interactions/Veo, media image/TTS/Lyria + guard origin API key, Live WS handshake/IO/`goAway` reconnect/flag 2.5 vs 3/4, dan `live_gemini_smoke_optional` yang dilewati bersih bila `GEMINI_API_KEY` kosong).
+  - `cargo test`: **`test result: ok. 41 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.27s`** (+ 0 doctests). Mencakup seluruh butir C.5 (codec Drive round-trip & legacy, SSE potong eksaustif setiap batas byte UTF-8/emoji & event besar, pemetaan error HTTP/`Retry-After`, sanitasi `key=`, pembatalan dengan `partialText`, pemisahan `responseId` vs `interactionId`, estimator token, lexer markdown + `proptest` + uji sub-kuadratik, AES-GCM/SHA-256, upload resumable + 0-byte + recovery `query`, polling Interactions/Veo, media image/TTS/Lyria + guard origin API key, Live WS handshake/IO/`goAway` reconnect/flag 2.5 vs 3/4, dan `live_gemini_smoke_optional` yang dilewati bersih bila `GEMINI_API_KEY` kosong).
   - Audit pohon TLS (`openssl`, `openssl-sys`, `native-tls`, `aws-lc-sys`): **OK (semua absen)**.
-- **Job 2 — `Android arm64-v8a Build & Rustbridge Tests`** (`154352886520`, **5m3s**, `success`):
-  - `scripts/build-rust.sh release` (`rustc 1.100.1`, NDK `27.3.13750724`): **OK** (4.288.288 byte tidak terkompresi / 4,09 MiB; artefak ZIP `libaistudio_core-arm64-v8a-release` = 2.137.748 byte).
+- **Job 2 — `Android arm64-v8a Build & Rustbridge Tests`** (`154401722780`, **2m59s**, `success`):
+  - `scripts/build-rust.sh release` (`rustc 1.100.1`, NDK `27.3.13750724`): **OK** (4.294.008 byte tidak terkompresi / 4,10 MiB; artefak ZIP `libaistudio_core-arm64-v8a-release` = 2.141.281 byte).
   - Eksklusivitas ABI: hanya `arm64-v8a`; `ELF64 AArch64`; 4 segmen `LOAD` semuanya `0x4000` (16 KB); `NEEDED` hanya `[libdl.so]`, `[libm.so]`, `[libc.so]`; simbol ekspor `uniffi_aistudio_core_fn_constructor_fficorebridge_new` terverifikasi.
   - Gradle: `:rustbridge:preDebugBuild --dry-run` memuat `:rustbridge:buildRust`; `:contract:compileDebugKotlin`, `:rustbridge:compileDebugKotlin`, `:app:compileDebugKotlin`, dan **`:rustbridge:compileReleaseKotlin`** semuanya **OK**.
   - Unit test JVM `:rustbridge:testDebugUnitTest`: **`app.aistudio.mobile.rustbridge.RustCoreGatewayTest: tests=5, failures=0, errors=0`**.
 - **Rincian ukuran & ELF lengkap**: [`docs/agents/rust/SIZE.md`](./SIZE.md).
 - **Audit diri (Treaty B.8.4)**:
-  - Putaran 1 & 2 (pada PR `#5` & pasca-merge PR `#5` → PR `#6`): menemukan dan memperbaiki `FfiLiveChannel::close` → `close_session`, batas `MAX_MODEL_PAGES = 50`, guard `server_offset > total_bytes` + uji 0-byte/`query`, `tokio` fitur `macros` non-test, `rm -f "$SO_PATH"` sebelum `cargo ndk`, pemeriksaan dynsym UniFFI, symlink `llvm-strip` di NDK 27, dan penyelarasan `webpki-roots = "0.26"`.
-  - Putaran 3 & 4 (pasca-merge PR `#6` pada `9054ee3`): **dua putaran berturut-turut tanpa temuan cacat kode/CI baru** (hanya pembaruan minor dokumentasi ADR-002/005/012 dan penulisan laporan akhir).
+  - Putaran 1–2 (PR `#5` & `#6`): memperbaiki `FfiLiveChannel::close` → `close_session`, batas `MAX_MODEL_PAGES = 50`, guard `server_offset > total_bytes` + uji 0-byte/`query`, `tokio` fitur `macros` non-test, `cargo-ndk` `is_fresh`, pemeriksaan dynsym UniFFI, symlink `llvm-strip` di NDK 27, dan `webpki-roots = "0.26"`.
+  - Putaran 3–4 (pasca-PR `#6`): dua putaran berturut-turut tanpa temuan cacat kode/CI baru.
+  - Putaran 5 (audit integrasi pasca-pembaruan PR `#2` Platform → PR `#8` & Issue [`#9`](https://github.com/akunaiku2-ux/Ai-Studio-SikikAAAA/issues/9)): memisahkan `responseId` dari `interactionId`, mengganti `pending_calls` ke `BTreeMap`, menambahkan stamp SHA-256 `build-rust.sh` + `inputs`/`outputs` Gradle + alias `-PrustBuildType`, memperkuat `consumer-rules.pro` untuk R8 full mode, dan membuka Issue `#9` (`for:platform`) untuk `ownership-guard.yml` (`arena/*`), `-PskipRustBuild` pada `android-build.yml`, serta `lib/riscv64/**`.
 
 ---
 
 ## 4. Keputusan Penting, Amandemen Kontrak & Halangan
 
-- **Keputusan arsitektur (ADR-001 s.d. ADR-012)**: terdokumentasi di [`docs/agents/rust/DECISIONS.md`](./DECISIONS.md) (UniFFI `=0.33.0` proc-macro + JNA, TLS `rustls`+`ring`+`webpki-roots 0.26`, runtime Tokio `OnceLock` 2 worker / 4 blocking, strip pasca-bindgen + align 16 KB, pembatalan kooperatif `CancelToken`, envelope `extraJson` multi-level, klasifikasi model, pencegahan konflik `thinkingLevel`/`thinkingBudget`, scaffold AGP 8.13.2/Gradle 8.14.8/`minSdk=28`, kalibrasi estimator token, isolasi branch sesi, dan `close_session` + ketangguhan `build-rust.sh`).
+- **Keputusan arsitektur (ADR-001 s.d. ADR-013)**: terdokumentasi di [`docs/agents/rust/DECISIONS.md`](./DECISIONS.md).
 - **Amandemen kontrak (B.6)**: **Tidak ada.** Kontrak v1 pada `contract/.../Contract.kt` tetap dibekukan dan tidak diubah.
-- **Halangan tersisa**: **Tidak ada** halangan untuk DoD Agen Rust. Catatan lingkungan:
+- **Halangan tersisa**: **Tidak ada** halangan untuk DoD Agen Rust. Catatan lingkungan & lintas-agen:
   1. Uji smoke langsung terhadap endpoint Gemini (`live_gemini_smoke_optional`) belum dijalankan karena `GEMINI_API_KEY` tidak disediakan di sandbox/CI; jalankan secara opsional dengan `GEMINI_API_KEY=... cargo test --manifest-path rust-core/Cargo.toml live_gemini_smoke_optional`.
   2. Sandbox tidak memiliki Rust/Java/Android SDK lokal dan memblokir host unduh log mentah GitHub/Azure, sehingga seluruh verifikasi dijalankan melalui GitHub Actions (`RustCoreMetrics`, `RustTestSummary`, `RustbridgeTests`, dan anotasi terkompresi gzip+base64).
-  3. Di repositori masih terdapat PR terbuka milik agen lain (`#1` `[ui]` dan `#2` `[platform]`) yang tidak disentuh sesuai Treaty B.2; jika keduanya nanti di-merge ke `main`, workflow `rust-core.yml` akan otomatis memverifikasi bila menyentuh `contract/**` atau jalur Rust.
+  3. Di repositori masih terdapat PR terbuka milik agen lain (`#1` `[ui]` dan `#2` `[platform]`) yang tidak disentuh sesuai Treaty B.2 (`Rust Core CI` di PR `#2` hijau; kegagalan CI terbaru keduanya berada di file milik masing-masing: `designsystem/AiStudioTheme.kt` dan `platform/live/LiveRepositoryImpl.kt`). Catatan kompatibilitas wilayah Platform telah dibuka di Issue [`#9`](https://github.com/akunaiku2-ux/Ai-Studio-SikikAAAA/issues/9) (`for:platform`).
