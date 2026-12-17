@@ -62,6 +62,7 @@ private fun AccountPrompts(deps: UiDependencies, accountId: String, appliedSessi
     var saving by remember { mutableStateOf(false) }
     var saveFailed by remember { mutableStateOf(false) }
     var creating by remember { mutableStateOf(false) }
+    var changingModel by remember { mutableStateOf(false) }
     var error by remember { mutableStateOf<Int?>(null) }
     val scope = rememberCoroutineScope()
     val drawer = rememberDrawerState(DrawerValue.Closed)
@@ -125,8 +126,11 @@ private fun AccountPrompts(deps: UiDependencies, accountId: String, appliedSessi
         Scaffold(topBar = {
             TopAppBar(
                 title = {
-                    TextButton(onClick = { picker = true }) {
-                        Text(model?.displayName ?: stringResource(R.string.pick_model), maxLines = 1)
+                    TextButton(enabled = !changingModel, onClick = { picker = true }) {
+                        val label = if (activeSession != null) {
+                            models.firstOrNull { it.id == activeSession.model }?.displayName ?: activeSession.model
+                        } else model?.displayName ?: stringResource(R.string.pick_model)
+                        Text(label, maxLines = 1)
                     }
                 },
                 navigationIcon = {
@@ -187,7 +191,26 @@ private fun AccountPrompts(deps: UiDependencies, accountId: String, appliedSessi
             }
         },
     )
-    if (picker) ModelPicker(models, onDismiss = { picker = false }, onSelectChatModel = { selectedModel = it })
+    if (picker) ModelPicker(models, onDismiss = { picker = false },
+        title = if (activeSession == null) R.string.pick_model_new else R.string.pick_model_current,
+        onSelectChatModel = { chosen ->
+            val current = activeSession
+            if (current == null) selectedModel = chosen
+            else if (chosen != current.model) {
+                changingModel = true
+                scope.launch {
+                    try {
+                        deps.chats.updateSession(current.copy(model = chosen))
+                    } catch (e: CancellationException) {
+                        throw e
+                    } catch (e: Exception) {
+                        error = e.chatError()
+                    } finally {
+                        changingModel = false
+                    }
+                }
+            }
+        })
     if (switching) AiModalSheet(onDismiss = { switching = false }) {
         val close = LocalSheetClose.current
         Text(stringResource(R.string.switch_account), Modifier.padding(horizontal = 16.dp),

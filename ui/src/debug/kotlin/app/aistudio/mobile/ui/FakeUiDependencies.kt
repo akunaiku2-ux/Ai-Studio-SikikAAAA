@@ -121,7 +121,9 @@ internal class FakeUiDependencies(scenario: CatalogScenario) : UiDependencies {
     private companion object {
         val demoModel = ModelInfo("demo-chat", "Model Demo", "Respons lokal deterministik", 2048, 1024,
             supportsThinking = false, supportsMultimodal = false, isMedia = false, isFast = true)
-        val demoModels = listOf(demoModel, demoModel.copy(id = "demo-image", displayName = "Gambar Demo", isMedia = true))
+        val demoModels = listOf(demoModel,
+            demoModel.copy(id = "demo-chat-alt", displayName = "Model Alternatif", supportsThinking = true, isFast = false),
+            demoModel.copy(id = "demo-image", displayName = "Gambar Demo", isMedia = true))
         const val demoPng = "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+ip1sAAAAASUVORK5CYII="
         fun demoAccounts() = listOf(
             Account("primary", "Akun Demo", "demo@example.invalid", null, true, false, false),

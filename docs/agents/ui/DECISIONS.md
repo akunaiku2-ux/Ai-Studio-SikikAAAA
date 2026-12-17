@@ -26,3 +26,7 @@ Kontrak `ModelInfo` hanya menyediakan `supportsThinking`, bukan matriks level/bu
 ## 17 Desember 2026 — scroll streaming
 
 Chat mengikuti bagian akhir selama pengguna belum menyeret daftar menjauh dari bawah. Saat pengguna sedang membaca riwayat, pembaruan stream tidak memindahkan posisi; tombol kembali ke pesan terbaru mengaktifkan kembali pengikutan. Solusi ini tidak memerlukan ViewModel baru dan masih memerlukan uji interaksi perangkat/aksesibilitas.
+
+## 17 Desember 2026 — pemilih model chat aktif
+
+Pill menampilkan model sesi aktif; memilih model non-media pada sesi terbuka memperbarui sesi melalui `ChatRepository.updateSession`. Tanpa sesi, pilihan tetap menentukan model untuk chat baru. Perubahan dilaporkan melalui state sesi repository, dengan galat terlihat bila gagal. Tidak ada klaim bahwa semua parameter yang tersimpan kompatibel dengan model baru; kemampuan rinci masih dilacak di issue #32.

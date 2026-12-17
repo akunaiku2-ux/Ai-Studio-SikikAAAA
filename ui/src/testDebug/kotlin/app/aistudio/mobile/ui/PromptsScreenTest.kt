@@ -1,6 +1,7 @@
 package app.aistudio.mobile.ui
 
 import androidx.compose.ui.test.assertIsDisplayed
+import androidx.compose.ui.test.assertCountEquals
 import androidx.compose.ui.test.junit4.createComposeRule
 import androidx.compose.ui.test.onAllNodesWithText
 import androidx.compose.ui.test.onNodeWithText
@@ -39,6 +40,29 @@ class PromptsScreenTest {
         compose.waitUntil(timeoutMillis = 10_000) { compose.onAllNodesWithText(error).fetchSemanticsNodes().isNotEmpty() }
         compose.onNodeWithText(error).assertIsDisplayed()
         compose.onNodeWithText("Ini respons demo.").assertIsDisplayed()
+    }
+
+    @Test fun choosingAnotherModelUpdatesTheCurrentSession() {
+        val deps = FakeUiDependencies(CatalogScenario.NORMAL)
+        compose.setContent { AiStudioAppRoot(deps) }
+        compose.onNodeWithText(label(R.string.new_chat)).performClick()
+        compose.onNodeWithText("Model Demo").performClick()
+        compose.onNodeWithText("Model Alternatif").performClick()
+        compose.waitUntil(timeoutMillis = 10_000) {
+            runBlocking { deps.chats.sessions().first().firstOrNull()?.model == "demo-chat-alt" }
+        }
+        assertEquals("demo-chat-alt", runBlocking { deps.chats.sessions().first().first().model })
+    }
+
+    @Test fun switchingAccountsDoesNotShowThePreviousChat() {
+        val deps = FakeUiDependencies(CatalogScenario.NORMAL)
+        compose.setContent { AiStudioAppRoot(deps) }
+        compose.onNodeWithText(label(R.string.new_chat)).performClick()
+        compose.onNodeWithText(label(R.string.composer_hint)).performTextInput("draf pribadi")
+        runBlocking { deps.accounts.switchTo("secondary") }
+        compose.waitForIdle()
+        compose.onNodeWithText(label(R.string.chat_start)).assertIsDisplayed()
+        compose.onAllNodesWithText("draf pribadi").assertCountEquals(0)
     }
 
     @Test fun runSettingsSaveUpdatesTheRepository() {
