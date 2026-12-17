@@ -10,7 +10,6 @@ fi
 SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 ROOT_DIR="$(cd "$SCRIPT_DIR/.." && pwd)"
 RUST_DIR="$ROOT_DIR/rust-core"
-MANIFEST="$RUST_DIR/Cargo.toml"
 JNI_LIBS_DIR="$ROOT_DIR/rustbridge/src/main/jniLibs"
 ARM64_DIR="$JNI_LIBS_DIR/arm64-v8a"
 SO_PATH="$ARM64_DIR/libaistudio_core.so"
@@ -65,16 +64,22 @@ if [[ "$TARGET_RUSTFLAGS" != *"max-page-size=16384"* ]]; then
 fi
 
 echo "Building aistudio_core (${PROFILE}) for arm64-v8a (API ${ANDROID_PLATFORM})..."
-CARGO_ARGS=(--manifest-path "$MANIFEST" -p aistudio_core --lib)
+CARGO_ARGS=(-p aistudio_core --lib)
 if [[ "$PROFILE" == "release" ]]; then
   CARGO_ARGS+=(--release)
   # Defer stripping until after uniffi-bindgen extracts ELF metadata.
-  CARGO_PROFILE_RELEASE_STRIP=none \
-    CARGO_TARGET_AARCH64_LINUX_ANDROID_RUSTFLAGS="$TARGET_RUSTFLAGS" \
-    cargo ndk -t arm64-v8a --platform "$ANDROID_PLATFORM" -o "$JNI_LIBS_DIR" build "${CARGO_ARGS[@]}"
+  (
+    cd "$RUST_DIR"
+    CARGO_PROFILE_RELEASE_STRIP=none \
+      CARGO_TARGET_AARCH64_LINUX_ANDROID_RUSTFLAGS="$TARGET_RUSTFLAGS" \
+      cargo ndk -t arm64-v8a --platform "$ANDROID_PLATFORM" -o "$JNI_LIBS_DIR" build "${CARGO_ARGS[@]}"
+  )
 else
-  CARGO_TARGET_AARCH64_LINUX_ANDROID_RUSTFLAGS="$TARGET_RUSTFLAGS" \
-    cargo ndk -t arm64-v8a --platform "$ANDROID_PLATFORM" -o "$JNI_LIBS_DIR" build "${CARGO_ARGS[@]}"
+  (
+    cd "$RUST_DIR"
+    CARGO_TARGET_AARCH64_LINUX_ANDROID_RUSTFLAGS="$TARGET_RUSTFLAGS" \
+      cargo ndk -t arm64-v8a --platform "$ANDROID_PLATFORM" -o "$JNI_LIBS_DIR" build "${CARGO_ARGS[@]}"
+  )
 fi
 
 if [[ ! -f "$SO_PATH" ]]; then
@@ -86,8 +91,8 @@ echo "Generating UniFFI Kotlin bindings..."
 (
   cd "$RUST_DIR"
   cargo run -p aistudio_core --features bindgen-cli --bin uniffi-bindgen -- \
-    generate --library "$SO_PATH" --language kotlin --no-format --crate aistudio_core \
-    --out-dir "$BINDINGS_DIR"
+    generate "$SO_PATH" --language kotlin --no-format --crate aistudio_core \
+    --metadata-no-deps --out-dir "$BINDINGS_DIR"
 )
 
 if [[ ! -f "$EXPECTED_KT" ]]; then
