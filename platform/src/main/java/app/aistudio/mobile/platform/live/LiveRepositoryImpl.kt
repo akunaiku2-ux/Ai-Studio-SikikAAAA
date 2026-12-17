@@ -114,6 +114,11 @@ class LiveRepositoryImpl(
                     }
                 }
             }
+            if (ContextCompat.checkSelfPermission(appContext, Manifest.permission.CAMERA) !=
+                PackageManager.PERMISSION_GRANTED
+            ) {
+                return@launch
+            }
             runCatching {
                 provider.unbindAll()
                 provider.bindToLifecycle(
@@ -243,6 +248,16 @@ class LiveRepositoryImpl(
             if (minBuffer <= 0) {
                 scope.launch {
                     downstream.emit(LiveEvent.Failed(CoreError.Internal("Mikrofon tidak tersedia di perangkat ini.")))
+                }
+                return
+            }
+            if (ContextCompat.checkSelfPermission(appContext, Manifest.permission.RECORD_AUDIO) !=
+                PackageManager.PERMISSION_GRANTED
+            ) {
+                scope.launch {
+                    downstream.emit(
+                        LiveEvent.Failed(CoreError.Internal("Izin mikrofon belum diberikan.")),
+                    )
                 }
                 return
             }

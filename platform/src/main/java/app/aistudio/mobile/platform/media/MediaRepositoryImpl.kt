@@ -1,6 +1,7 @@
 package app.aistudio.mobile.platform.media
 
 import android.content.ContentValues
+import android.annotation.SuppressLint
 import android.content.Context
 import android.media.MediaScannerConnection
 import android.net.Uri
@@ -51,6 +52,10 @@ class MediaRepositoryImpl(
             }
         }
 
+    // Hanya dipanggil pada API >= 29 (scoped storage): insert MediaStore
+    // milik sendiri tak memerlukan WRITE_EXTERNAL_STORAGE; lint tetap
+    // menandainya karena basis izin historis API <= 28.
+    @SuppressLint("MissingPermission")
     @RequiresApi(Build.VERSION_CODES.Q)
     private fun saveViaMediaStore(mimeType: String, bytes: ByteArray, safeName: String): String {
         val (collection, relativePath) = when {
