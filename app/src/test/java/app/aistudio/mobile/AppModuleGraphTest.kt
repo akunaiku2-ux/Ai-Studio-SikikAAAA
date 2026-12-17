@@ -7,6 +7,7 @@ import org.junit.Assert.assertNotNull
 import org.junit.Test
 import org.junit.runner.RunWith
 import org.robolectric.RobolectricTestRunner
+import org.robolectric.annotation.Config
 
 /**
  * C.7 — graf :app: AppModule.provideUiDependencies nyata (dengan
@@ -17,6 +18,7 @@ import org.robolectric.RobolectricTestRunner
  * Pendekatan @HiltAndroidTest gagal KSP PROCESSING_ERROR (lihat DECISIONS D19).
  */
 @RunWith(RobolectricTestRunner::class)
+@Config(sdk = [35]) // Robolectric 4.15.1 maks SDK 35; :app targetSdk 36
 class AppModuleGraphTest {
 
     @Test
