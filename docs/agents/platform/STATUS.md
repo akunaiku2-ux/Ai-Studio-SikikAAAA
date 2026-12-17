@@ -1,3 +1,13 @@
 # STATUS — Agen Platform
 
-Master prompt 2 (Agen Platform) tersimpan di `MASTER_PROMPT_2_AGEN_PLATFORM.md` di folder ini (commit pertama sesi). Repo `main` saat mulai hanya berisi `LICENSE`, sehingga sesuai B.3a (penulis pertama menang) agen ini menyusun scaffold awal. Versi toolchain terverifikasi melalui riset web Desember 2026, dipin demi stabilitas multi-agen (lihat `RESEARCH.md`/`DECISIONS.md`), dan build diverifikasi lewat GitHub Actions karena sandbox sesi ini tidak memiliki JDK/Android SDK (B.8.6).
+Master prompt 2 (Agen Platform) tersimpan utuh di `MASTER_PROMPT_2_AGEN_PLATFORM.md`
+folder ini sejak commit pertama sesi. Repo `main` saat mulai hanya berisi
+`LICENSE`, sehingga sesuai B.3a agen ini adalah penulis scaffold pertama:
+modul `:contract` persis Treaty B.5, stub bertanda `STUB-OWNER` untuk RUST/UI,
+implementasi penuh `:platform` (Room, Keystore, Credential Manager, Drive,
+live audio/kamera, chat, media, artefak, diagnostik) dan `:app` perakit APK,
+plus CI `android-build.yml`/`ownership-guard.yml` dan dokumentasi GCP.
+Toolchain dipin dari riset Desember 2026 (`RESEARCH.md`/`DECISIONS.md`);
+sandbox sesi tidak memiliki JDK/Android SDK sehingga bukti build diambil
+dari GitHub Actions (B.8.6) — status akhir (hijau/merah + tautan run)
+ditulis di `FINAL_REPORT.md` setelah CI memberi bukti.

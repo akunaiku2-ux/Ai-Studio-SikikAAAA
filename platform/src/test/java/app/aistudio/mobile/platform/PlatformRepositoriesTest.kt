@@ -1,0 +1,271 @@
+package app.aistudio.mobile.platform
+
+import android.Manifest
+import android.app.Application
+import android.content.Context
+import androidx.room.Room
+import androidx.test.core.app.ApplicationProvider
+import app.aistudio.mobile.contract.AuthContext
+import app.aistudio.mobile.contract.ChatUiEvent
+import app.aistudio.mobile.contract.CoreError
+import app.aistudio.mobile.contract.LiveConfig
+import app.aistudio.mobile.contract.LiveEvent
+import app.aistudio.mobile.contract.MdBlock
+import app.aistudio.mobile.contract.Part
+import app.aistudio.mobile.contract.RunSettings
+import app.aistudio.mobile.contract.StudioChunk
+import app.aistudio.mobile.contract.StudioPrompt
+import app.aistudio.mobile.contract.ThemeMode
+import app.aistudio.mobile.contract.UiDependencies
+import app.aistudio.mobile.platform.data.db.AccountEntity
+import app.aistudio.mobile.platform.data.db.AiStudioDatabase
+import app.aistudio.mobile.platform.fake.FakeCoreGateway
+import app.aistudio.mobile.platform.secure.SecureStore
+import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.flow.toList
+import kotlinx.coroutines.runBlocking
+import org.junit.After
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertNotNull
+import org.junit.Assert.assertTrue
+import org.junit.Before
+import org.junit.Test
+import org.junit.runner.RunWith
+import org.robolectric.RobolectricTestRunner
+import org.robolectric.Shadows.shadowOf
+import org.robolectric.annotation.Config
+
+@RunWith(RobolectricTestRunner::class)
+@Config(sdk = [34], application = Application::class)
+class PlatformRepositoriesTest {
+
+    private lateinit var context: Context
+    private lateinit var db: AiStudioDatabase
+    private lateinit var secure: SecureStore
+    private lateinit var fake: FakeCoreGateway
+
+    @Before
+    fun setUp() {
+        context = ApplicationProvider.getApplicationContext()
+        db = Room.inMemoryDatabaseBuilder(context, AiStudioDatabase::class.java)
+            .allowMainThreadQueries()
+            .build()
+        val key = SecureStore.aesKeySpec(ByteArray(32) { i -> (i + 7).toByte() })
+        secure = SecureStore(context) { key }
+        fake = FakeCoreGateway()
+    }
+
+    @After
+    fun tearDown() {
+        db.close()
+    }
+
+    private fun deps(): UiDependencies =
+        PlatformFactory.createUiDependencies(context, fake, db, secure)
+
+    private suspend fun insertAccount(id: String, email: String, active: Boolean) {
+        db.accountDao().upsert(
+            AccountEntity(
+                id = id,
+                displayName = email.substringBefore("@"),
+                email = email,
+                avatarUrl = null,
+                driveLinked = true,
+                driveScopeMode = "FULL_DRIVE",
+                isActive = active,
+                createdAtMillis = System.currentTimeMillis(),
+            ),
+        )
+    }
+
+    private suspend fun seedActiveAccount(apiKey: String = "fake-key", driveToken: String? = "fake-token") {
+        insertAccount("acc-1", "satu@contoh.id", active = true)
+        secure.put("acc-1", SecureStore.FIELD_API_KEY, apiKey)
+        if (driveToken != null) secure.put("acc-1", SecureStore.FIELD_DRIVE_TOKEN, driveToken)
+    }
+
+    @Test
+    fun chatSend_persistsStreamingResultDraftAndTokens() = runBlocking {
+        seedActiveAccount()
+        val deps = deps()
+        val session = deps.chats.createSession("fake-fast")
+        val events = deps.chats.send(session.id, "halo dunia", emptyList()).toList()
+        assertEquals(1, events.size)
+        val message = (events[0] as ChatUiEvent.Message).message
+        assertTrue(message.parts.filterIsInstance<Part.Text>().joinToString("") { it.text }.contains("Balasan fake"))
+        assertNotNull(message.usage)
+
+        val stored = deps.chats.messages(session.id).first()
+        assertEquals(2, stored.size)
+        assertTrue(stored.none { it.isStreaming })
+
+        deps.chats.saveDraft(session.id, "draf yang bertahan")
+        assertEquals("draf yang bertahan", deps.chats.loadDraft(session.id))
+        assertTrue(deps.chats.countTokens(session.id, "tiga kata").totalTokens > 0)
+
+        // Judul otomatis dari pesan pengguna pertama.
+        val sessions = deps.chats.sessions().first()
+        assertTrue(sessions.single().title.contains("halo dunia"))
+    }
+
+    @Test
+    fun chatError429AndCancel_preservePartialText() = runBlocking {
+        seedActiveAccount()
+        val deps = deps()
+
+        val s429 = deps.chats.createSession("fake-error-429")
+        val events429 = deps.chats.send(s429.id, "tolong", emptyList()).toList()
+        assertEquals(1, events429.size)
+        val failure = events429[0] as ChatUiEvent.Failure
+        assertTrue(failure.error is CoreError.RateLimited)
+        val partialText = failure.partial?.parts?.filterIsInstance<Part.Text>()?.joinToString("") { it.text } ?: ""
+        assertTrue(partialText.contains("sebagian"))
+        val stored429 = deps.chats.messages(s429.id).first()
+        assertTrue(stored429.none { it.isStreaming })
+        assertTrue(stored429.last().parts.filterIsInstance<Part.Text>().joinToString("") { it.text }.contains("sebagian"))
+
+        val sCancel = deps.chats.createSession("fake-cancel")
+        val eventsCancel = deps.chats.send(sCancel.id, "tolong", emptyList()).toList()
+        val cancelFailure = eventsCancel[0] as ChatUiEvent.Failure
+        assertTrue(cancelFailure.error is CoreError.Cancelled)
+        val cancelText = cancelFailure.partial?.parts?.filterIsInstance<Part.Text>()?.joinToString("") { it.text } ?: ""
+        assertTrue(cancelText.contains("teks parsial"))
+    }
+
+    @Test
+    fun accountIsolation_sessionsKeysAndSearch() = runBlocking {
+        insertAccount("acc-1", "satu@contoh.id", active = true)
+        insertAccount("acc-2", "dua@contoh.id", active = false)
+        secure.put("acc-1", SecureStore.FIELD_API_KEY, "kunci-1")
+        secure.put("acc-2", SecureStore.FIELD_API_KEY, "kunci-2")
+        val deps = deps()
+
+        val first = deps.chats.createSession("fake-fast")
+        deps.chats.updateSession(first.copy(title = "Topik kopi pagi"))
+        assertEquals(listOf(first.id), deps.chats.sessions().first().map { it.id })
+        assertEquals(listOf(first.id), deps.chats.sessions("kopi").first().map { it.id })
+        assertTrue(deps.chats.sessions("tidak-ada").first().isEmpty())
+
+        deps.accounts.switchTo("acc-2")
+        assertTrue(deps.chats.sessions().first().isEmpty())
+        val second = deps.chats.createSession("fake-fast")
+        assertEquals(listOf(second.id), deps.chats.sessions().first().map { it.id })
+
+        assertEquals("kunci-1", secure.get("acc-1", SecureStore.FIELD_API_KEY))
+        assertEquals("kunci-2", secure.get("acc-2", SecureStore.FIELD_API_KEY))
+    }
+
+    @Test
+    fun librarySync_importPushConflictAndExtraJson() = runBlocking {
+        seedActiveAccount()
+        val remotePrompt = StudioPrompt(
+            title = "Halo Drive",
+            systemInstruction = "sistem uji",
+            settings = RunSettings(),
+            model = "fake-fast",
+            chunks = listOf(StudioChunk("user", "Halo dari Drive", false, listOf(Part.Text("Halo dari Drive")))),
+            extraJson = """{"custom":1}""",
+        )
+        fake.seedDriveFile("Halo.json", remotePrompt, "2026-01-01T00:00:00Z")
+        val deps = deps()
+
+        deps.library.sync()
+        assertEquals("idle", deps.library.syncState.first())
+        val halo = db.sessionDao().listForAccount("acc-1").single { it.title == "Halo Drive" }
+        assertTrue(halo.extraJson.contains("custom"))
+        val exported = deps.library.exportJson(halo.id)
+        assertTrue(exported.contains("Halo Drive"))
+        assertTrue(exported.contains("custom"))
+        val importedMessages = db.messageDao().listForSession(halo.id)
+        assertTrue(importedMessages.any { m -> m.parts.filterIsInstance<Part.Text>().any { it.text.contains("Halo dari Drive") } })
+
+        // Sesi lokal baru terdorong sebagai berkas Drive baru.
+        deps.chats.createSession("fake-fast")
+        deps.library.sync()
+        assertTrue(fake.driveFiles().size >= 2)
+
+        // Konflik: lokal berubah (syncPending) dan remote berubah lebih baru.
+        val haloNow = db.sessionDao().getById(halo.id)!!
+        deps.chats.updateSession(haloNow.toDomain().copy(title = "Versi lokal"))
+        val remoteNewer = remotePrompt.copy(title = "Versi remote")
+        fake.driveWritePrompt(
+            AuthContext(driveAccessToken = "fake-token"),
+            haloNow.driveFileId!!,
+            "fake-folder-id",
+            "Halo.json",
+            remoteNewer,
+        )
+        deps.library.sync()
+        val titles = db.sessionDao().listForAccount("acc-1").map { it.title }
+        assertTrue("judul sesi: $titles", titles.any { it.contains("salinan konflik") })
+        assertTrue(titles.contains("Versi remote"))
+        assertEquals("idle", deps.library.syncState.first())
+    }
+
+    @Test
+    fun factoryAssembly_allDependenciesWorkTogether() = runBlocking {
+        seedActiveAccount()
+        val deps = deps()
+        assertNotNull(deps.accounts)
+        assertNotNull(deps.preferences)
+        assertNotNull(deps.chats)
+        assertNotNull(deps.models)
+        assertNotNull(deps.library)
+        assertNotNull(deps.templates)
+        assertNotNull(deps.live)
+        assertNotNull(deps.media)
+        assertNotNull(deps.artifacts)
+        assertNotNull(deps.diagnostics)
+        assertNotNull(deps.markdown)
+
+        deps.preferences.update { it.copy(themeMode = ThemeMode.PURE_OLED, wrapCode = true) }
+        val prefs = deps.preferences.ui.first()
+        assertEquals(ThemeMode.PURE_OLED, prefs.themeMode)
+        assertTrue(prefs.wrapCode)
+
+        val templates = deps.templates.first()
+        assertTrue(templates.any { it.id == "builtin-ringkas" })
+
+        val blocks = deps.markdown.newStream().append("# Judul Uji\n\nsebuah paragraf")
+        assertTrue(blocks.first() is MdBlock.Heading)
+        assertEquals("Judul Uji", ((blocks.first() as MdBlock.Heading).inlines.first() as app.aistudio.mobile.contract.MdInline.Text).text)
+
+        val diagnostics = deps.diagnostics.runDiagnostics()
+        assertTrue(diagnostics.any { it.first == "Library native Rust" })
+        assertTrue(diagnostics.none { it.second.contains("fake-key") })
+
+        // Artefak diekstrak dari blok berpagar pada riwayat sesi.
+        val session = deps.chats.createSession("fake-fast")
+        deps.chats.send(session.id, "buatkan kode:\n```kotlin\n// file: Contoh.kt\nval x = 1\n```", emptyList()).toList()
+        val artifacts = deps.artifacts.artifactsOf(session.id).first()
+        assertEquals(1, artifacts.size)
+        assertEquals("Contoh.kt", artifacts[0].path)
+        val zipUri = deps.artifacts.export(session.id)
+        assertTrue(zipUri.startsWith("content://"))
+        deps.artifacts.openInExternalBrowser("<html><body>halo</body></html>")
+    }
+
+    @Test
+    fun liveWithoutMicPermission_returnsFailedChannel() = runBlocking {
+        seedActiveAccount()
+        val app = context.applicationContext as Application
+        shadowOf(app).denyPermissions(Manifest.permission.RECORD_AUDIO)
+        val deps = deps()
+        val channel = deps.live.start(LiveConfig(model = "fake-smart"))
+        val first = channel.events.first()
+        assertTrue(first is LiveEvent.Failed)
+        assertTrue(((first as LiveEvent.Failed).error as CoreError.Internal).detail.contains("mikrofon", ignoreCase = true))
+    }
+
+    private fun app.aistudio.mobile.platform.data.db.ChatSessionEntity.toDomain() =
+        app.aistudio.mobile.contract.ChatSession(
+            id = id,
+            title = title,
+            model = model,
+            systemInstruction = systemInstruction,
+            settings = settings,
+            tools = tools,
+            updatedAtMillis = updatedAtMillis,
+            driveFileId = driveFileId,
+        )
+}
