@@ -169,14 +169,12 @@ jobs:
           from pathlib import Path
 
           print(f"::notice::cwd={os.getcwd()}")
-          roots = [Path("app/build/outputs/apk"), Path(".")]
           seen = {}
-          for root in roots:
-              if root.exists():
-                  for candidate in root.rglob("*.apk"):
-                      parts = set(candidate.parts)
-                      if "build" in parts and "outputs" in parts:
-                          seen[str(candidate)] = candidate
+          for candidate in Path(".").rglob("*.apk"):
+              if ".git" in candidate.parts:
+                  continue
+              seen[str(candidate)] = candidate
+          print(f"::notice::apk-ditemukan={list(seen.keys())}")
           apks = sorted(seen.values(), key=lambda p: p.stat().st_mtime, reverse=True)
           if not apks:
               print("::error::Tidak ada APK ditemukan untuk diverifikasi")
@@ -222,11 +220,11 @@ jobs:
             [ -f "$log" ] || continue
             echo "===== $log (error lines) ====="
             grep -E "^e: |FAILED|What went wrong|Unresolved reference|error:" "$log" | head -n 100
-            grep -E "^e: " "$log" | head -n 8 | while IFS= read -r line; do echo "::error::$line"; done
+            grep -E "^e: " "$log" | head -n 3 | while IFS= read -r line; do echo "::error::$line"; done
             echo "===== $log (tail) ====="
             tail -n 60 "$log"
             if [ "$log" = "/tmp/gradle-assemble.log" ]; then
-              tail -n 45 "$log" | while IFS= read -r line; do echo "::error::TAIL $log: $line"; done
+              tail -n 25 "$log" | while IFS= read -r line; do echo "::error::TAIL $log: $line"; done
               find app/build -maxdepth 4 -type f 2>/dev/null | head -n 60 | while IFS= read -r line; do echo "::error::FILE $line"; done
               ls -la | head -n 40 | while IFS= read -r line; do echo "::error::LS $line"; done
               find . -maxdepth 3 -name build -type d 2>/dev/null | head -n 30 | while IFS= read -r line; do echo "::error::BUILDDIR $line"; done
