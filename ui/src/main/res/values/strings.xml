@@ -101,4 +101,23 @@
     <string name="live_user_line">Anda: %1$s</string>
     <string name="live_model_line">Model: %1$s</string>
     <string name="live_interrupted">Respons terinterupsi.</string>
+    <string name="media_title">Buat media</string>
+    <string name="media_image">Gambar</string>
+    <string name="media_video">Video</string>
+    <string name="media_speech">Ucapan</string>
+    <string name="media_music">Musik</string>
+    <string name="media_speech_text">Teks yang dibacakan</string>
+    <string name="media_model_note_pick">Pilih model yang mendukung jenis media ini.</string>
+    <string name="media_model_empty">Tidak ada model media.</string>
+    <string name="media_multi_speaker">Dua pembicara</string>
+    <string name="media_speaker_one">Nama pembicara pertama</string>
+    <string name="media_speaker_two">Nama pembicara kedua</string>
+    <string name="media_generate">Buat media</string>
+    <string name="media_preview">Pratinjau hasil media</string>
+    <string name="media_preview_failure">Pratinjau media tidak tersedia.</string>
+    <string name="media_no_results">Model tidak mengembalikan hasil.</string>
+    <string name="media_failure">Gagal membuat media. Periksa model dan jaringan.</string>
+    <string name="media_save">Simpan ke galeri</string>
+    <string name="media_saved">Media tersimpan.</string>
+    <string name="media_save_failure">Media gagal disimpan.</string>
 </resources>

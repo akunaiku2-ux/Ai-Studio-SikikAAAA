@@ -101,4 +101,23 @@
     <string name="live_user_line">You: %1$s</string>
     <string name="live_model_line">Model: %1$s</string>
     <string name="live_interrupted">Response interrupted.</string>
+    <string name="media_title">Generate media</string>
+    <string name="media_image">Image</string>
+    <string name="media_video">Video</string>
+    <string name="media_speech">Speech</string>
+    <string name="media_music">Music</string>
+    <string name="media_speech_text">Text to speak</string>
+    <string name="media_model_note_pick">Choose a model that supports this media type.</string>
+    <string name="media_model_empty">No media models are available.</string>
+    <string name="media_multi_speaker">Two speakers</string>
+    <string name="media_speaker_one">First speaker name</string>
+    <string name="media_speaker_two">Second speaker name</string>
+    <string name="media_generate">Generate media</string>
+    <string name="media_preview">Generated media preview</string>
+    <string name="media_preview_failure">Media preview is unavailable.</string>
+    <string name="media_no_results">The model returned no results.</string>
+    <string name="media_failure">Could not generate media. Check the model and network.</string>
+    <string name="media_save">Save to gallery</string>
+    <string name="media_saved">Media saved.</string>
+    <string name="media_save_failure">Could not save media.</string>
 </resources>

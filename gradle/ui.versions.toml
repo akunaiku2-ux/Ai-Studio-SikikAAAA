@@ -6,3 +6,6 @@ bom = { module = "androidx.compose:compose-bom", version.ref = "compose" }
 material = { module = "androidx.compose.material3:material3" }
 junit = { module = "junit:junit", version = "4.13.2" }
 camera-view = { module = "androidx.camera:camera-view", version = "1.5.0" }
+coil = { module = "io.coil-kt.coil3:coil-compose", version = "3.3.0" }
+media-player = { module = "androidx.media3:media3-exoplayer", version = "1.8.0" }
+media-ui = { module = "androidx.media3:media3-ui", version = "1.8.0" }

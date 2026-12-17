@@ -47,6 +47,7 @@ public fun AiStudioAppRoot(deps: UiDependencies) {
     BackHandler(enabled = destination != StudioDestination.CHAT) { destination = StudioDestination.CHAT }
     AiStudioTheme(prefs.themeMode.palette(), prefs.dynamicColor, prefs.accentId, prefs.reduceAnimations) {
         when (destination) {
+            StudioDestination.MEDIA -> GenerateMediaScreen(deps) { destination = StudioDestination.CHAT }
             StudioDestination.LIVE -> LiveStreamScreen(deps) { destination = StudioDestination.CHAT }
             StudioDestination.TEMPLATES -> PromptTemplatesScreen(deps, onBack = { destination = StudioDestination.CHAT }, openChat = {
                 appliedSession = it
@@ -79,7 +80,7 @@ public fun AiStudioAppRoot(deps: UiDependencies) {
     }
 }
 
-internal enum class StudioDestination { CHAT, APPEARANCE, TEMPLATES, LIVE }
+internal enum class StudioDestination { CHAT, APPEARANCE, TEMPLATES, LIVE, MEDIA }
 
 @Composable
 private fun PreferenceSwitch(label: String, value: Boolean, onChange: (Boolean) -> Unit) {

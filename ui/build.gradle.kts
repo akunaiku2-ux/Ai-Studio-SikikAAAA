@@ -16,6 +16,9 @@ dependencies {
     implementation(ui.material)
     implementation(libs.activity.compose)
     implementation(ui.camera.view)
+    implementation(ui.coil)
+    implementation(ui.media.player)
+    implementation(ui.media.ui)
     testImplementation(ui.junit)
 }
 

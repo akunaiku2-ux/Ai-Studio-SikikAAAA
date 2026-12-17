@@ -47,8 +47,8 @@ internal class FakeUiDependencies(scenario: CatalogScenario) : UiDependencies {
     }
     override val chats: ChatRepository = FakeChatRepository(activeId, scenario)
     override val models = object : ModelRepository {
-        override val models = MutableStateFlow(if (scenario == CatalogScenario.EMPTY) emptyList() else listOf(demoModel))
-        override suspend fun refresh() { models.value = listOf(demoModel) }
+        override val models = MutableStateFlow(if (scenario == CatalogScenario.EMPTY) emptyList() else demoModels)
+        override suspend fun refresh() { models.value = demoModels }
     }
     override val templates = object : TemplateRepository {
         override val templates = MutableStateFlow<List<PromptTemplate>>(emptyList())
@@ -103,7 +103,13 @@ internal class FakeUiDependencies(scenario: CatalogScenario) : UiDependencies {
         }
     }
     override val media = object : MediaRepository {
-        override fun generate(req: MediaRequest): Flow<MediaEvent> = flow { unsupported() }
+        override fun generate(req: MediaRequest): Flow<MediaEvent> = flow {
+            if (req !is MediaRequest.Image) unsupported()
+            emit(MediaEvent.Progress(null))
+            delay(if (scenario == CatalogScenario.SLOW) 1100 else 180)
+            if (scenario == CatalogScenario.FAILURE) throw CoreError.Network("Demo offline")
+            emit(MediaEvent.Result("image/png", java.util.Base64.getDecoder().decode(demoPng)))
+        }
         override suspend fun saveToGallery(mimeType: String, bytes: ByteArray, name: String): String = unsupported()
     }
 
@@ -112,6 +118,8 @@ internal class FakeUiDependencies(scenario: CatalogScenario) : UiDependencies {
     private companion object {
         val demoModel = ModelInfo("demo-chat", "Model Demo", "Respons lokal deterministik", 2048, 1024,
             supportsThinking = false, supportsMultimodal = false, isMedia = false, isFast = true)
+        val demoModels = listOf(demoModel, demoModel.copy(id = "demo-image", displayName = "Gambar Demo", isMedia = true))
+        const val demoPng = "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+ip1sAAAAASUVORK5CYII="
         fun demoAccounts() = listOf(
             Account("primary", "Akun Demo", "demo@example.invalid", null, true, false, false),
             Account("secondary", "Akun Kedua", "kedua@example.invalid", null, false, false, false),

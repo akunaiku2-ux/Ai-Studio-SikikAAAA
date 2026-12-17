@@ -8,14 +8,14 @@ Kotak dicentang hanya bila kriteria butir terbukti. `Parsial` berarti kode/dokum
 - [ ] C.5: tema, aksen, gerak terbatas dan tes kontras. Parsial: `AiStudioTheme`, tes belum hijau.
 - [ ] C.5: Sym, tonal icons, segmented item, animated sheet close, progress expressive, pil/chip/spring, kartu kode.
 - [ ] C.7: fake chat dan akun terisolasi, skenario lambat/galat/kosong. Kode dan tes ada; belum lulus runner.
-- [ ] C.7: fake semua repository tambahan. Activity katalog debug empat tema dan scenario picker sudah ditulis; operasi live/media/ekspor fake belum didukung.
+- [ ] C.7: fake semua repository tambahan. Activity katalog debug empat tema dan scenario picker sudah ditulis; fake mendukung transkrip Live teks dan gambar; preview kamera, audio/video serta ekspor belum didukung.
 - [ ] C.6.1: navigasi adaptif dan predictive/shared back, ViewModel factory dan SavedStateHandle. Parsial: halaman Compose dengan `rememberSaveable`.
 - [ ] C.6.2–3: top bar/filter model, switcher akun, drawer mode dan pengelompokan riwayat. Parsial: filter model chat baru, switcher akun, dan pencarian.
 - [ ] C.6.4: feed, sitasi, aksi pesan, thinking duration, code card dan auto-scroll. Parsial: AST, teks parsial, thinking expandable, aksi edit/ulang/salin/token, sitasi HTTP(S), kartu kode dan layar penuh. Durasi dan scroll streaming belum tuntas.
 - [ ] C.6.5: lampiran dengan SAF/kamera/progres, Live Mode, chip alat. Parsial: composer teks/draf/token, picker kamera/galeri/dokumen/audio dan progres unggah. Chip alat, Live Mode, indikator wavy dan verifikasi Android belum tuntas.
 - [ ] C.6.6: run settings tiga tab, validasi dan wiring semua parameter/alat/kemampuan via `updateSession`. Parsial: system, sampling, stop sequences dan tools; tes form belum dijalankan.
 - [ ] C.6.7: Live screen, izin kontekstual, CameraX preview, mic meter, transkrip, suara dan stop ditulis. Verifikasi perangkat, dukungan metadata model, aksi interupsi manual dan tes CI belum tuntas.
-- [ ] C.6.8: media forms, progres, player/pratinjau dan simpan.
+- [ ] C.6.8: formulir empat mode, progres, Coil/Media3, simpan lewat repository ditulis. Fake gambar tersedia; kompatibilitas per model, hasil audio/video dan verifikasi perangkat masih terbuka.
 - [ ] C.6.9: CRUD, cari, dan terapkan templat. Implementasi dan tes fake ditulis, belum dijalankan di Android CI.
 - [ ] C.6.10: tree, sorot kode, ekspor/share dan preview eksternal.
 - [ ] C.6.11: akun/key/Drive, tema dan preferensi lengkap, bantuan dan diagnostik. Parsial: tampilan dan gerak.

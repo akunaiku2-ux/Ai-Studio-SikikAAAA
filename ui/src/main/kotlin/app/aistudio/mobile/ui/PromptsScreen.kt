@@ -96,6 +96,9 @@ private fun AccountPrompts(deps: UiDependencies, accountId: String, appliedSessi
             TextButton(onClick = { scope.launch { drawer.close(); navigate(StudioDestination.LIVE) } }) {
                 Text(stringResource(R.string.live_title))
             }
+            TextButton(onClick = { scope.launch { drawer.close(); navigate(StudioDestination.MEDIA) } }) {
+                Text(stringResource(R.string.media_title))
+            }
             TextButton(onClick = { scope.launch { drawer.close(); navigate(StudioDestination.TEMPLATES) } }) {
                 Text(stringResource(R.string.templates_title))
             }
