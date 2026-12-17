@@ -1,5 +1,6 @@
 package app.aistudio.mobile.ui
 
+import androidx.compose.ui.semantics.SemanticsProperties
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.assertCountEquals
 import androidx.compose.ui.test.junit4.createComposeRule
@@ -7,6 +8,11 @@ import androidx.compose.ui.test.onAllNodesWithText
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performTextInput
+import app.aistudio.mobile.contract.ChatRepository
+import app.aistudio.mobile.contract.ChatUiEvent
+import app.aistudio.mobile.contract.Part
+import app.aistudio.mobile.contract.UiDependencies
+import kotlinx.coroutines.flow.filter
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.runBlocking
 import org.junit.Assert.assertEquals
@@ -40,6 +46,26 @@ class PromptsScreenTest {
         compose.waitUntil(timeoutMillis = 10_000) { compose.onAllNodesWithText(error).fetchSemanticsNodes().isNotEmpty() }
         compose.onNodeWithText(error).assertIsDisplayed()
         compose.onNodeWithText("Ini respons demo.").assertIsDisplayed()
+    }
+
+    @Test fun savedHistoryAcknowledgesSendEvenWithoutUserStreamEvent() {
+        val base = FakeUiDependencies(CatalogScenario.NORMAL)
+        val deps = object : UiDependencies by base {
+            override val chats = object : ChatRepository by base.chats {
+                override fun send(sessionId: String, text: String, attachments: List<Part>) =
+                    base.chats.send(sessionId, text, attachments).filter {
+                        it !is ChatUiEvent.Message || it.message.role != "user"
+                    }
+            }
+        }
+        compose.setContent { AiStudioAppRoot(deps) }
+        compose.onNodeWithText(label(R.string.new_chat)).performClick()
+        val input = compose.onNodeWithText(label(R.string.composer_hint))
+        input.performTextInput("Halo")
+        compose.onNodeWithText(label(R.string.send_chat)).performClick()
+        compose.waitUntil(timeoutMillis = 10_000) {
+            input.fetchSemanticsNode().config[SemanticsProperties.EditableText].text.isEmpty()
+        }
     }
 
     @Test fun choosingAnotherModelUpdatesTheCurrentSession() {

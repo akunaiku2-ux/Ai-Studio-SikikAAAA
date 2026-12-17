@@ -243,19 +243,34 @@ private fun ColumnScope.ActiveChat(deps: UiDependencies, sessionId: String, open
     val scope = rememberCoroutineScope()
     var draft by rememberSaveable { mutableStateOf<String?>(null) }
     var timeline by remember { mutableStateOf(ChatTimeline()) }
+    var historyReady by remember { mutableStateOf(false) }
     var operation by remember { mutableStateOf<Job?>(null) }
     var stopping by remember { mutableStateOf(false) }
     var fault by remember { mutableStateOf<Int?>(null) }
     var tokens by remember { mutableStateOf<Int?>(null) }
     var attachments by remember { mutableStateOf(emptyList<PendingAttachment>()) }
     var uploading by remember { mutableStateOf(false) }
+    var awaitingSend by remember { mutableStateOf<SubmittedDraft?>(null) }
+    fun acknowledge(message: ChatMessage) {
+        val submitted = awaitingSend ?: return
+        if (submitted.matches(message)) {
+            if (draft == submitted.text) draft = ""
+            val sentIds = submitted.files.map { it.id }.toSet()
+            attachments = attachments.filterNot { it.id in sentIds }
+            awaitingSend = null
+        }
+    }
     val listState = rememberLazyListState()
     val visible = timeline.visible
     var followLatest by rememberSaveable(sessionId) { mutableStateOf(true) }
     val dragging by listState.interactionSource.collectIsDraggedAsState()
 
     LaunchedEffect(chats, sessionId) {
-        chats.messages(sessionId).catch { fault = it.chatError() }.collect { timeline = timeline.reconcile(it) }
+        chats.messages(sessionId).catch { fault = it.chatError() }.collect { messages ->
+            messages.forEach(::acknowledge)
+            timeline = timeline.reconcile(messages)
+            historyReady = true
+        }
     }
     LaunchedEffect(chats, sessionId) {
         if (draft == null) try {
@@ -308,18 +323,15 @@ private fun ColumnScope.ActiveChat(deps: UiDependencies, sessionId: String, open
         if (operation != null || stopping) return
         fault = null
         timeline = timeline.copy(error = null)
+        if (sentDraft != null) {
+            awaitingSend = SubmittedDraft(sentDraft, sentFiles,
+                timeline.visible.filter { it.role == "user" }.map { it.id }.toSet())
+        }
         operation = scope.launch(start = kotlinx.coroutines.CoroutineStart.LAZY) {
             try {
                 events().collect { event ->
                     timeline = timeline.apply(event)
-                    if (sentDraft != null && event is ChatUiEvent.Message && event.message.role == "user" &&
-                        (sentDraft.isEmpty() || event.message.parts.any { it is Part.Text && it.text == sentDraft }) &&
-                        sentFiles.all { it.part in event.message.parts }
-                    ) {
-                        if (draft == sentDraft) draft = ""
-                        val sentIds = sentFiles.map { it.id }.toSet()
-                        attachments = attachments.filterNot { it.id in sentIds }
-                    }
+                    if (event is ChatUiEvent.Message) acknowledge(event.message)
                 }
             } catch (e: CancellationException) {
                 throw e
@@ -390,7 +402,7 @@ private fun ColumnScope.ActiveChat(deps: UiDependencies, sessionId: String, open
                 }
             }) { Text(stringResource(R.string.stop_chat)) }
         } else {
-            Button(enabled = !uploading && (!draft.isNullOrBlank() || attachments.isNotEmpty()), onClick = {
+            Button(enabled = historyReady && !uploading && (!draft.isNullOrBlank() || attachments.isNotEmpty()), onClick = {
                 val text = draft.orEmpty()
                 val files = attachments
                 run(text, files) { chats.send(sessionId, text, files.map { it.part }) }

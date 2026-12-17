@@ -30,3 +30,7 @@ Chat mengikuti bagian akhir selama pengguna belum menyeret daftar menjauh dari b
 ## 17 Desember 2026 — pemilih model chat aktif
 
 Pill menampilkan model sesi aktif; memilih model non-media pada sesi terbuka memperbarui sesi melalui `ChatRepository.updateSession`. Tanpa sesi, pilihan tetap menentukan model untuk chat baru. Perubahan dilaporkan melalui state sesi repository, dengan galat terlihat bila gagal. Tidak ada klaim bahwa semua parameter yang tersimpan kompatibel dengan model baru; kemampuan rinci masih dilacak di issue #32.
+
+## 17 Desember 2026 — pengakuan pengiriman draf
+
+Implementasi Platform yang terintegrasi menyimpan pesan pengguna ke history tetapi tidak mengeluarkan `ChatUiEvent.Message` untuk pesan itu. UI kini menerima pengakuan dari history ataupun event, mencocokkan teks/lampiran dan mengabaikan ID yang sudah ada sebelum pengiriman. Kirim menunggu history awal agar pesan lama tidak disalahartikan; draf baru yang telah diubah pengguna tidak dihapus. Tes fake mensimulasikan repository yang hanya mengirim pengakuan lewat history.
