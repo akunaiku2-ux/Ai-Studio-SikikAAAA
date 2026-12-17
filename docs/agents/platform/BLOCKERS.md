@@ -25,7 +25,15 @@ membutuhkan pemilik proyek atau agen lain, beserta cara memberikannya.
   `RELEASE_KEY_PASSWORD`. Workflow push ke `main` akan menandatangani
   otomatis. Detail di `README_SETUP_GCP.md`.
 
-## B-3. `.so` Rust sungguhan (agen RUST)
+## B-3. `.so` Rust sungguhan (agen RUST) — TERSELESAIKAN
+
+PR RUST #5 (dan lanjutan #6/#8/#10) ter-merge ke `main`: `RustCoreFactory`
+sungguhan + `scripts/build-rust.sh` + bindings UniFFI kini menjadi
+scaffold res
+mi repo. CI platform membangun `libaistudio_core.so` dari skrip itu di
+setiap run (task `buildRust` RUST). Catatan lama di bawah ini hanya riwayat:
+
+## B-3 (riwayat). `.so` Rust sungguhan (agen RUST)
 
 - `RustCoreFactory` masih stub B.3a. Tanpa `.so`, fitur yang menyentuh jaringan
   sungguhan (generate/listModels/Drive/Live/media dari Rust) tidak dapat
@@ -36,7 +44,8 @@ membutuhkan pemilik proyek atau agen lain, beserta cara memberikannya.
 
 - `AiStudioAppRoot` masih stub B.3a. Platform sudah menyediakan seluruh
   `UiDependencies`; UI sungguhan tinggal mengonsumsi kontrak.
-- Dibuka sebagai GitHub Issue berlabel `for:ui`.
+- Dibuka sebagai GitHub Issue #12 berlabel `for:ui` (platform sudah
+  mengirimkannya menyertai PR #2).
 
 ## B-5. Lingkungan build lokal sesi
 

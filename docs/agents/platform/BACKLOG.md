@@ -65,3 +65,14 @@ kosong bila semua butir Definition of Done (C.11) hijau.
 - [ ] Aktifkan `org.gradle.configuration-cache` setelah CI stabil (D5).
 - [ ] Tes instrumentasi/emulator (membutuhkan emulator; sandbox sesi ini
       tidak memilikinya — CI hanya menjalankan unit test JVM + Robolectric).
+
+## Penutupan sesi platform (17 Des 2026)
+
+- [x] Rebase ke scaffold RUST `main` + katalog union + minSdk 28 (D14).
+- [x] `testDebugUnitTest`, `lintDebug`, `assembleDebug` hijau di PR #2.
+- [x] PR #2 ter-merge ke `main` (`c7962c4`).
+- [x] Push-to-main: `assembleRelease` + R8 + APK arm64-only + artefak.
+- [x] Skema Room ter-commit oleh CI (`bd85e96`).
+- [x] Dua putaran audit diri (FINAL_REPORT.md) + Issue #11 (`for:rust`),
+      #12 (`for:ui`) dibuka.
+- [x] `FINAL_REPORT.md` (C.12) ditulis.
