@@ -41,7 +41,7 @@ on:
       - ".github/workflows/android-build.yml"
 
 permissions:
-  contents: read
+  contents: write
   # Hanya untuk step diagnostik yang memposting ringkasan kegagalan sebagai
   # komentar PR; job build tidak menulis apa pun ke repo selain itu.
   pull-requests: write
@@ -399,6 +399,21 @@ jobs:
           print("comment POST status:", result.returncode)
           print(result.stdout[:500])
           PY
+
+      - name: Commit Room schemas (push ke main)
+        if: github.event_name == 'push'
+        run: |
+          set -uo pipefail
+          if git status --porcelain -- platform/schemas | grep -q .; then
+            git config user.name "github-actions[bot]"
+            git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+            git add platform/schemas
+            git commit -m "[ci] Skema Room ter-generate (platform/schemas)"
+            git push origin "HEAD:${GITHUB_REF_NAME}"
+            echo "Skema Room ter-commit ke branch ${GITHUB_REF_NAME}."
+          else
+            echo "Tidak ada perubahan skema Room."
+          fi
 
       - name: Upload Room schemas (generated, untuk di-commit)
         if: github.event_name == 'push'
