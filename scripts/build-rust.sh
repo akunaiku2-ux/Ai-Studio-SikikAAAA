@@ -63,6 +63,10 @@ if [[ "$TARGET_RUSTFLAGS" != *"max-page-size=16384"* ]]; then
   TARGET_RUSTFLAGS="${TARGET_RUSTFLAGS:+$TARGET_RUSTFLAGS }-C link-arg=-Wl,-z,max-page-size=16384"
 fi
 
+# Remove previous output so cargo-ndk's mtime freshness check never skips copying
+# an unstripped binary (e.g. after llvm-strip or switching debug <-> release).
+rm -f "$SO_PATH"
+
 echo "Building aistudio_core (${PROFILE}) for arm64-v8a (API ${ANDROID_PLATFORM})..."
 CARGO_ARGS=(-p aistudio_core --lib)
 if [[ "$PROFILE" == "release" ]]; then
@@ -87,11 +91,17 @@ if [[ ! -f "$SO_PATH" ]]; then
   exit 1
 fi
 
-echo "Generating UniFFI Kotlin bindings..."
+UNSTRIPPED_SO="${CARGO_TARGET_DIR:-$RUST_DIR/target}/aarch64-linux-android/${PROFILE}/libaistudio_core.so"
+BINDGEN_SOURCE="$SO_PATH"
+if [[ -f "$UNSTRIPPED_SO" ]]; then
+  BINDGEN_SOURCE="$UNSTRIPPED_SO"
+fi
+
+echo "Generating UniFFI Kotlin bindings from ${BINDGEN_SOURCE}..."
 (
   cd "$RUST_DIR"
   cargo run -p aistudio_core --features bindgen-cli --bin uniffi-bindgen -- \
-    generate "$SO_PATH" --language kotlin --no-format --crate aistudio_core \
+    generate "$BINDGEN_SOURCE" --language kotlin --no-format --crate aistudio_core \
     --metadata-no-deps --out-dir "$BINDINGS_DIR"
 )
 

@@ -213,6 +213,10 @@ jobs:
             echo "$BAD_NEEDED" >&2
             exit 1
           fi
+          if ! readelf --dyn-syms -W "$SO" | grep -q "uniffi_aistudio_core_fn_constructor_fficorebridge_new"; then
+            echo "ERROR: Missing expected exported UniFFI constructor symbol in $SO!" >&2
+            exit 1
+          fi
           python3 - <<'PY'
           import base64, gzip, pathlib
           data = pathlib.Path("/tmp/elf_metrics.txt").read_bytes()
