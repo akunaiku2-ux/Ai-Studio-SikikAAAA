@@ -1,0 +1,81 @@
+import org.jetbrains.kotlin.gradle.dsl.JvmTarget
+
+plugins {
+    alias(libs.plugins.android.library)
+    alias(libs.plugins.kotlin.android)
+}
+
+val uniffiBindingsDir = layout.buildDirectory.dir("generated/source/uniffi/main/kotlin")
+
+android {
+    namespace = "app.aistudio.mobile.rustbridge"
+    compileSdk = 36
+
+    defaultConfig {
+        minSdk = 28
+        consumerProguardFiles("consumer-rules.pro")
+
+        ndk {
+            abiFilters += "arm64-v8a"
+        }
+    }
+
+    sourceSets {
+        getByName("main") {
+            kotlin.srcDir(uniffiBindingsDir)
+        }
+    }
+
+    buildFeatures {
+        buildConfig = false
+        resValues = false
+    }
+
+    testOptions {
+        unitTests.isReturnDefaultValues = true
+    }
+
+    compileOptions {
+        sourceCompatibility = JavaVersion.VERSION_17
+        targetCompatibility = JavaVersion.VERSION_17
+    }
+}
+
+kotlin {
+    compilerOptions {
+        jvmTarget.set(JvmTarget.JVM_17)
+    }
+}
+
+val rustProfile: String = providers.gradleProperty("rustProfile").orNull
+    ?: if (gradle.startParameter.taskNames.any { it.contains("Release", ignoreCase = true) }) {
+        "release"
+    } else {
+        "debug"
+    }
+
+val buildRust by tasks.registering(Exec::class) {
+    group = "build"
+    description = "Builds libaistudio_core.so (arm64-v8a) and generates UniFFI Kotlin bindings."
+    workingDir = rootProject.projectDir
+    commandLine("bash", "scripts/build-rust.sh", rustProfile)
+    onlyIf { !project.hasProperty("skipRustBuild") }
+}
+
+tasks.named("preBuild") {
+    dependsOn(buildRust)
+}
+
+dependencies {
+    api(project(":contract"))
+    implementation(libs.kotlinx.coroutines.core)
+    implementation(rust.jna.aar) {
+        artifact {
+            type = "aar"
+        }
+    }
+
+    testImplementation(rust.jna.jvm)
+    testImplementation(rust.junit)
+    testImplementation(rust.kotlinx.coroutines.test)
+}

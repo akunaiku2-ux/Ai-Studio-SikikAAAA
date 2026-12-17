@@ -1,0 +1,21 @@
+# Backlog — Agen Rust
+
+- [x] **T-01**: Simpan `MASTER_PROMPT_1_AGEN_RUST.md` di workspace & GitHub (`docs/agents/rust/`).
+- [x] **T-02**: Periksa `origin/main` dan bangun scaffold 6 modul Gradle + `:contract` v1 + stub minimal (Treaty B.3a).
+- [x] **T-03**: Riset wajib API Gemini & Drive per Desember 2026 + verifikasi versi crate/Android (`RESEARCH.md`, `DECISIONS.md`).
+- [x] **T-04**: Kerangka workspace Cargo `rust-core/` (`Cargo.toml`, `aistudio_core/Cargo.toml`, `uniffi.toml`, `error.rs`, `types.rs`, `runtime.rs`, `tokens.rs`, `crypto.rs`).
+- [x] **T-05**: Parser SSE tahan banting berbasis byte (`sse.rs`) + uji potong eksaustif setiap batas byte (UTF-8 & emoji 4-byte).
+- [x] **T-06**: Codec JSON AI Studio defensif & lossless (`drive/codec.rs`) + klien Drive REST v3 (`drive/mod.rs`) + uji round-trip.
+- [x] **T-07**: Lexer Markdown inkremental (`markdown.rs`, `pulldown-cmark`) + uji kesetaraan properti (`proptest`) & uji kompleksitas non-kuadratik.
+- [x] **T-08**: Klien Gemini (`gemini/wire.rs`, `gemini/mod.rs`): `generate`, `stream_generate`, `count_tokens`, `list_models`, retry eksponensial + jitter, pembatalan kooperatif dengan `partialText`, pemetaan error HTTP & `Retry-After`.
+- [x] **T-09**: Interactions API (`gemini/interactions.rs`): stateful `previous_interaction_id`, `steps` schema, streaming SSE (termasuk resume `last_event_id`), polling tugas latar `background`.
+- [x] **T-10**: Files API (`gemini/files.rs`): resumable upload streaming dari disk, resume query offset, progres, polling `PROCESSING -> ACTIVE`.
+- [x] **T-11**: Media API (`gemini/media.rs`): Imagen + Gemini native image, Veo LRO + poll + unduh aman, TTS single/multi-speaker, Lyria 3.5/3 (dan legacy Lyria 2; penolakan `lyria-realtime-exp`).
+- [x] **T-12**: Live API (`gemini/live.rs`): `BidiGenerateContent` via `tokio-tungstenite` + `rustls`, backpressure kanal berbatas, PCM 16k/24k, JPEG, transkrip, interupsi, `turnComplete`, `sessionResumption` + `goAway` reconnect, ping keep-alive, close 1000, kompatibilitas flag Gemini 2.5 vs 3/4 Live.
+- [x] **T-13**: Jembatan UniFFI (`ffi.rs`, `bin/uniffi_bindgen.rs`) mengekspos seluruh `CoreGateway`.
+- [x] **T-14**: Skrip `scripts/build-rust.sh <debug|release>` + modul Gradle `:rustbridge` (`RustCoreFactory`, `RustCoreGateway`, `NativeBridge`, `Mappers`, `consumer-rules.pro`, task `buildRust` → `preBuild`) + unit test JVM dengan fake binding.
+- [x] **T-15**: Workflow CI `.github/workflows/rust-core.yml` sesuai Treaty B.7 & C.6 + validasi YAML.
+- [ ] **T-16**: Dorong ke GitHub, buka PR, verifikasi seluruh check CI hijau (fmt, clippy, test, bebas OpenSSL, build `.so`, `:rustbridge` compile + unit test, scaffold compile), perbaiki bila ada gagal.
+- [ ] **T-17**: Merge PR ke `main`, pantau run CI `push` ke `main` (build `release` `.so`), catat ukuran `.so` di `SIZE.md`.
+- [ ] **T-18**: Audit diri Putaran 1 & Putaran 2 (Treaty B.8.4) sampai dua putaran berturut-turut tanpa temuan baru.
+- [ ] **T-19**: Tulis `FINAL_REPORT.md` lengkap berbasis bukti, pastikan CI `main` hijau, kirim ringkasan akhir.

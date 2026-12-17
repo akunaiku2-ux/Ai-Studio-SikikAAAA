@@ -1,0 +1,667 @@
+#![cfg_attr(
+    not(test),
+    deny(clippy::unwrap_used, clippy::expect_used, clippy::panic)
+)]
+
+use std::sync::Arc;
+use std::time::Instant;
+
+use base64::engine::general_purpose::STANDARD as BASE64;
+use base64::Engine;
+use serde_json::{json, Map, Value};
+
+use crate::error::{CoreError, CoreResult};
+use crate::gemini::wire::{normalize_model_path, strip_model_prefix};
+use crate::gemini::{sleep_or_cancel, GeminiClient, API_KEY_HEADER};
+use crate::runtime::with_retry;
+use crate::types::{CancelToken, FfiAuthContext, FfiMediaEvent, FfiMediaRequest, FfiVoiceSpec};
+
+pub async fn generate_media<F>(
+    client: &GeminiClient,
+    auth: &FfiAuthContext,
+    req: &FfiMediaRequest,
+    cancel: &Arc<CancelToken>,
+    mut on_event: F,
+) -> CoreResult<()>
+where
+    F: FnMut(FfiMediaEvent),
+{
+    let api_key = GeminiClient::require_api_key(auth)?;
+    if cancel.is_cancelled() {
+        return Err(CoreError::Cancelled {
+            partial_text: String::new(),
+        });
+    }
+
+    match req {
+        FfiMediaRequest::Image {
+            model,
+            prompt,
+            aspect_ratio,
+            count,
+        } => {
+            generate_image(
+                client,
+                api_key,
+                model,
+                prompt,
+                aspect_ratio,
+                *count,
+                &mut on_event,
+            )
+            .await
+        }
+        FfiMediaRequest::Video {
+            model,
+            prompt,
+            aspect_ratio,
+            image_base64,
+        } => {
+            generate_video(
+                client,
+                api_key,
+                model,
+                prompt,
+                aspect_ratio,
+                image_base64.as_deref(),
+                cancel,
+                &mut on_event,
+            )
+            .await
+        }
+        FfiMediaRequest::Speech {
+            model,
+            text,
+            voices,
+        } => generate_speech(client, api_key, model, text, voices, &mut on_event).await,
+        FfiMediaRequest::Music { model, prompt } => {
+            generate_music(client, api_key, model, prompt, &mut on_event).await
+        }
+    }
+}
+
+async fn generate_image<F: FnMut(FfiMediaEvent)>(
+    client: &GeminiClient,
+    api_key: &str,
+    model: &str,
+    prompt: &str,
+    aspect_ratio: &str,
+    count: i32,
+    on_event: &mut F,
+) -> CoreResult<()> {
+    on_event(FfiMediaEvent::Progress { fraction: None });
+    let short = strip_model_prefix(model).to_ascii_lowercase();
+    let model_path = normalize_model_path(model);
+
+    if short.starts_with("imagen") {
+        let url = format!("{}/v1beta/{model_path}:predict", client.cfg.gemini_base_url);
+        let body = json!({
+            "instances": [{ "prompt": prompt }],
+            "parameters": {
+                "sampleCount": count.max(1),
+                "aspectRatio": aspect_ratio,
+            }
+        });
+        let val = client.post_json_with_retry(&url, api_key, &body).await?;
+        let preds = val
+            .get("predictions")
+            .and_then(Value::as_array)
+            .ok_or_else(|| CoreError::Parse {
+                detail: "missing predictions in Imagen response".to_owned(),
+            })?;
+        for pred in preds {
+            let b64 = pred
+                .get("bytesBase64Encoded")
+                .and_then(Value::as_str)
+                .ok_or_else(|| CoreError::Parse {
+                    detail: "missing bytesBase64Encoded in Imagen prediction".to_owned(),
+                })?;
+            let mime = pred
+                .get("mimeType")
+                .and_then(Value::as_str)
+                .unwrap_or("image/png")
+                .to_owned();
+            let bytes = decode_base64(b64)?;
+            on_event(FfiMediaEvent::Result {
+                mime_type: mime,
+                bytes,
+            });
+        }
+        return Ok(());
+    }
+
+    // Gemini native image generation (e.g., gemini-nano-banana-3, gemini-3.1-flash-image).
+    let url = format!(
+        "{}/v1beta/{model_path}:generateContent",
+        client.cfg.gemini_base_url
+    );
+    let mut gen_cfg = Map::new();
+    gen_cfg.insert("responseModalities".to_owned(), json!(["IMAGE"]));
+    gen_cfg.insert(
+        "imageConfig".to_owned(),
+        json!({ "aspectRatio": aspect_ratio }),
+    );
+    if count > 1 {
+        gen_cfg.insert("candidateCount".to_owned(), json!(count));
+    }
+    let body = json!({
+        "contents": [{ "role": "user", "parts": [{ "text": prompt }] }],
+        "generationConfig": Value::Object(gen_cfg),
+    });
+    let val = client.post_json_with_retry(&url, api_key, &body).await?;
+    emit_inline_media_from_generate(&val, "image/png", on_event)
+}
+
+#[allow(clippy::too_many_arguments)]
+async fn generate_video<F: FnMut(FfiMediaEvent)>(
+    client: &GeminiClient,
+    api_key: &str,
+    model: &str,
+    prompt: &str,
+    aspect_ratio: &str,
+    image_base64: Option<&str>,
+    cancel: &Arc<CancelToken>,
+    on_event: &mut F,
+) -> CoreResult<()> {
+    on_event(FfiMediaEvent::Progress {
+        fraction: Some(0.0),
+    });
+    let model_path = normalize_model_path(model);
+    let url = format!(
+        "{}/v1beta/{model_path}:predictLongRunning",
+        client.cfg.gemini_base_url
+    );
+
+    let mut instance = Map::new();
+    instance.insert("prompt".to_owned(), json!(prompt));
+    if let Some(b64) = image_base64.filter(|s| !s.trim().is_empty()) {
+        let mime = sniff_image_mime_from_base64(b64);
+        instance.insert(
+            "image".to_owned(),
+            json!({ "bytesBase64Encoded": b64.trim(), "mimeType": mime }),
+        );
+    }
+
+    let body = json!({
+        "instances": [Value::Object(instance)],
+        "parameters": { "aspectRatio": aspect_ratio },
+    });
+
+    let mut op = client.post_json_with_retry(&url, api_key, &body).await?;
+    let op_name = op
+        .get("name")
+        .and_then(Value::as_str)
+        .ok_or_else(|| CoreError::Parse {
+            detail: "missing operation name in Veo predictLongRunning response".to_owned(),
+        })?
+        .to_owned();
+
+    let start = Instant::now();
+    let mut delay = client.cfg.poll_initial_delay;
+    while !op.get("done").and_then(Value::as_bool).unwrap_or(false) {
+        let frac = op
+            .get("metadata")
+            .and_then(|m| m.get("progressPercent"))
+            .and_then(Value::as_f64)
+            .map(|p| (p / 100.0).clamp(0.0, 0.99) as f32);
+        on_event(FfiMediaEvent::Progress { fraction: frac });
+
+        if start.elapsed() > client.cfg.poll_timeout {
+            return Err(CoreError::Timeout);
+        }
+        sleep_or_cancel(delay, cancel).await?;
+        let poll_url = format!(
+            "{}/v1beta/{}",
+            client.cfg.gemini_base_url,
+            op_name.trim_start_matches('/')
+        );
+        op = client.get_json_with_retry(&poll_url, api_key).await?;
+        delay = (delay * 3 / 2).min(client.cfg.poll_max_delay);
+    }
+
+    if let Some(err) = op.get("error").and_then(Value::as_object) {
+        let msg = err
+            .get("message")
+            .and_then(Value::as_str)
+            .unwrap_or("video generation failed");
+        return Err(CoreError::Internal {
+            detail: msg.to_owned(),
+        });
+    }
+
+    on_event(FfiMediaEvent::Progress {
+        fraction: Some(1.0),
+    });
+
+    let response = op.get("response").ok_or_else(|| CoreError::Parse {
+        detail: "completed Veo operation missing response".to_owned(),
+    })?;
+    let samples = response
+        .get("generateVideoResponse")
+        .and_then(|r| r.get("generatedSamples"))
+        .or_else(|| response.get("generatedSamples"))
+        .or_else(|| response.get("videos"))
+        .and_then(Value::as_array)
+        .ok_or_else(|| CoreError::Parse {
+            detail: "missing generatedSamples in Veo response".to_owned(),
+        })?;
+
+    let mut emitted = false;
+    for sample in samples {
+        let video = sample.get("video").unwrap_or(sample);
+        let mime = video
+            .get("mimeType")
+            .and_then(Value::as_str)
+            .unwrap_or("video/mp4")
+            .to_owned();
+        if let Some(b64) = video.get("bytesBase64Encoded").and_then(Value::as_str) {
+            on_event(FfiMediaEvent::Result {
+                mime_type: mime,
+                bytes: decode_base64(b64)?,
+            });
+            emitted = true;
+        } else if let Some(uri) = video.get("uri").and_then(Value::as_str) {
+            let bytes = download_video_safely(client, api_key, uri).await?;
+            on_event(FfiMediaEvent::Result {
+                mime_type: mime,
+                bytes,
+            });
+            emitted = true;
+        }
+    }
+
+    if !emitted {
+        return Err(CoreError::Parse {
+            detail: "Veo response contained no downloadable video".to_owned(),
+        });
+    }
+    Ok(())
+}
+
+async fn download_video_safely(
+    client: &GeminiClient,
+    api_key: &str,
+    uri: &str,
+) -> CoreResult<Vec<u8>> {
+    let attach_key = is_same_origin_host(&client.cfg.gemini_base_url, uri);
+    with_retry(&client.cfg, || async {
+        let mut rb = client.http.get(uri).timeout(client.cfg.request_timeout);
+        if attach_key {
+            rb = rb.header(API_KEY_HEADER, api_key);
+        }
+        let resp = rb.send().await.map_err(CoreError::from_reqwest)?;
+        let status = resp.status();
+        if !status.is_success() {
+            let headers = resp.headers().clone();
+            let text = resp.text().await.unwrap_or_default();
+            return Err(CoreError::from_http(status, &headers, &text));
+        }
+        resp.bytes()
+            .await
+            .map(|b| b.to_vec())
+            .map_err(CoreError::from_reqwest)
+    })
+    .await
+}
+
+fn is_same_origin_host(base_url: &str, target_url: &str) -> bool {
+    let Ok(base) = url::Url::parse(base_url) else {
+        return false;
+    };
+    let Ok(target) = url::Url::parse(target_url) else {
+        return false;
+    };
+    base.host_str().is_some()
+        && base.host_str() == target.host_str()
+        && (target.scheme() == "https" || target.scheme() == base.scheme())
+}
+
+async fn generate_speech<F: FnMut(FfiMediaEvent)>(
+    client: &GeminiClient,
+    api_key: &str,
+    model: &str,
+    text: &str,
+    voices: &[FfiVoiceSpec],
+    on_event: &mut F,
+) -> CoreResult<()> {
+    on_event(FfiMediaEvent::Progress { fraction: None });
+    let model_path = normalize_model_path(model);
+    let url = format!(
+        "{}/v1beta/{model_path}:generateContent",
+        client.cfg.gemini_base_url
+    );
+
+    let speech_config = if voices.len() >= 2 {
+        let speakers: Vec<Value> = voices
+            .iter()
+            .map(|v| {
+                json!({
+                    "speaker": v.speaker,
+                    "voiceConfig": { "prebuiltVoiceConfig": { "voiceName": v.voice } }
+                })
+            })
+            .collect();
+        json!({ "multiSpeakerVoiceConfig": { "speakerVoiceConfigs": speakers } })
+    } else {
+        let voice_name = voices
+            .first()
+            .map(|v| v.voice.as_str())
+            .filter(|s| !s.is_empty())
+            .unwrap_or("Puck");
+        json!({ "voiceConfig": { "prebuiltVoiceConfig": { "voiceName": voice_name } } })
+    };
+
+    let body = json!({
+        "contents": [{ "role": "user", "parts": [{ "text": text }] }],
+        "generationConfig": {
+            "responseModalities": ["AUDIO"],
+            "speechConfig": speech_config,
+        }
+    });
+    let val = client.post_json_with_retry(&url, api_key, &body).await?;
+    emit_inline_media_from_generate(&val, "audio/wav", on_event)
+}
+
+async fn generate_music<F: FnMut(FfiMediaEvent)>(
+    client: &GeminiClient,
+    api_key: &str,
+    model: &str,
+    prompt: &str,
+    on_event: &mut F,
+) -> CoreResult<()> {
+    let short = strip_model_prefix(model).to_ascii_lowercase();
+    if short.contains("realtime") {
+        return Err(CoreError::BadRequest {
+            detail: "Lyria RealTime (lyria-realtime-exp) was shut down on 2026-12-15; use lyria-3.5 or lyria-3-clip-preview.".to_owned(),
+        });
+    }
+    on_event(FfiMediaEvent::Progress { fraction: None });
+    let model_path = normalize_model_path(model);
+
+    if short.contains("lyria-002") {
+        let url = format!("{}/v1beta/{model_path}:predict", client.cfg.gemini_base_url);
+        let body = json!({ "instances": [{ "prompt": prompt }] });
+        let val = client.post_json_with_retry(&url, api_key, &body).await?;
+        let preds = val
+            .get("predictions")
+            .and_then(Value::as_array)
+            .ok_or_else(|| CoreError::Parse {
+                detail: "missing predictions in Lyria response".to_owned(),
+            })?;
+        for pred in preds {
+            let b64 = pred
+                .get("audioContent")
+                .or_else(|| pred.get("bytesBase64Encoded"))
+                .and_then(Value::as_str)
+                .ok_or_else(|| CoreError::Parse {
+                    detail: "missing audioContent in Lyria prediction".to_owned(),
+                })?;
+            let mime = pred
+                .get("mimeType")
+                .and_then(Value::as_str)
+                .unwrap_or("audio/wav")
+                .to_owned();
+            on_event(FfiMediaEvent::Result {
+                mime_type: mime,
+                bytes: decode_base64(b64)?,
+            });
+        }
+        return Ok(());
+    }
+
+    // Lyria 3.5 / Lyria 3 via generateContent.
+    let url = format!(
+        "{}/v1beta/{model_path}:generateContent",
+        client.cfg.gemini_base_url
+    );
+    let body = json!({
+        "contents": [{ "role": "user", "parts": [{ "text": prompt }] }],
+        "generationConfig": { "responseModalities": ["AUDIO", "TEXT"] },
+    });
+    let val = client.post_json_with_retry(&url, api_key, &body).await?;
+    emit_inline_media_from_generate(&val, "audio/mpeg", on_event)
+}
+
+fn emit_inline_media_from_generate<F: FnMut(FfiMediaEvent)>(
+    val: &Value,
+    default_mime: &str,
+    on_event: &mut F,
+) -> CoreResult<()> {
+    let mut emitted = false;
+    if let Some(candidates) = val.get("candidates").and_then(Value::as_array) {
+        for cand in candidates {
+            if let Some(parts) = cand
+                .get("content")
+                .and_then(|c| c.get("parts"))
+                .and_then(Value::as_array)
+            {
+                for part in parts {
+                    if let Some(inline) = part.get("inlineData").and_then(Value::as_object) {
+                        if let Some(b64) = inline.get("data").and_then(Value::as_str) {
+                            let mime = inline
+                                .get("mimeType")
+                                .and_then(Value::as_str)
+                                .unwrap_or(default_mime)
+                                .to_owned();
+                            on_event(FfiMediaEvent::Result {
+                                mime_type: mime,
+                                bytes: decode_base64(b64)?,
+                            });
+                            emitted = true;
+                        }
+                    }
+                }
+            }
+        }
+    }
+    if !emitted {
+        return Err(CoreError::Parse {
+            detail: "response contained no inline media payload".to_owned(),
+        });
+    }
+    Ok(())
+}
+
+fn decode_base64(raw: &str) -> CoreResult<Vec<u8>> {
+    BASE64.decode(raw.trim()).map_err(|e| CoreError::Parse {
+        detail: format!("invalid base64 media payload: {e}"),
+    })
+}
+
+fn sniff_image_mime_from_base64(b64: &str) -> &'static str {
+    let Ok(bytes) = BASE64.decode(b64.trim()) else {
+        return "image/png";
+    };
+    if bytes.starts_with(&[0xFF, 0xD8, 0xFF]) {
+        "image/jpeg"
+    } else if bytes.len() >= 12 && &bytes[0..4] == b"RIFF" && &bytes[8..12] == b"WEBP" {
+        "image/webp"
+    } else {
+        "image/png"
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::gemini::tests::{auth, mock_gemini};
+    use wiremock::matchers::{method, path};
+    use wiremock::{Mock, MockServer, ResponseTemplate};
+
+    #[tokio::test]
+    async fn veo_long_running_poll_and_download() {
+        let server = MockServer::start().await;
+        let client = mock_gemini(&server.uri());
+        let video_url = format!("{}/download/vid.mp4", server.uri());
+
+        Mock::given(method("POST"))
+            .and(path("/v1beta/models/veo-3:predictLongRunning"))
+            .respond_with(ResponseTemplate::new(200).set_body_json(json!({
+                "name": "operations/veo-1",
+                "done": false,
+                "metadata": {"progressPercent": 25}
+            })))
+            .mount(&server)
+            .await;
+
+        Mock::given(method("GET"))
+            .and(path("/v1beta/operations/veo-1"))
+            .respond_with(ResponseTemplate::new(200).set_body_json(json!({
+                "name": "operations/veo-1",
+                "done": true,
+                "response": {
+                    "generateVideoResponse": {
+                        "generatedSamples": [{"video": {"uri": video_url, "mimeType": "video/mp4"}}]
+                    }
+                }
+            })))
+            .mount(&server)
+            .await;
+
+        Mock::given(method("GET"))
+            .and(path("/download/vid.mp4"))
+            .respond_with(ResponseTemplate::new(200).set_body_bytes(b"MP4DATA".to_vec()))
+            .mount(&server)
+            .await;
+
+        let mut events = Vec::new();
+        generate_media(
+            &client,
+            &auth(),
+            &FfiMediaRequest::Video {
+                model: "veo-3".to_owned(),
+                prompt: "ocean wave".to_owned(),
+                aspect_ratio: "16:9".to_owned(),
+                image_base64: None,
+            },
+            &CancelToken::new(),
+            |e| events.push(e),
+        )
+        .await
+        .unwrap();
+
+        assert!(events.iter().any(|e| matches!(e, FfiMediaEvent::Progress { fraction: Some(f) } if (*f - 0.25).abs() < 0.01)));
+        assert!(events.iter().any(|e| matches!(e, FfiMediaEvent::Result { mime_type, bytes } if mime_type == "video/mp4" && bytes == b"MP4DATA")));
+    }
+
+    #[tokio::test]
+    async fn image_tts_and_lyria_generation() {
+        let server = MockServer::start().await;
+        let client = mock_gemini(&server.uri());
+        let b64 = BASE64.encode(b"PAYLOAD");
+
+        // Imagen
+        Mock::given(method("POST"))
+            .and(path("/v1beta/models/imagen-4:predict"))
+            .respond_with(ResponseTemplate::new(200).set_body_json(json!({
+                "predictions": [{"bytesBase64Encoded": b64, "mimeType": "image/jpeg"}]
+            })))
+            .mount(&server)
+            .await;
+        let mut evs = Vec::new();
+        generate_media(
+            &client,
+            &auth(),
+            &FfiMediaRequest::Image {
+                model: "imagen-4".to_owned(),
+                prompt: "cat".to_owned(),
+                aspect_ratio: "1:1".to_owned(),
+                count: 1,
+            },
+            &CancelToken::new(),
+            |e| evs.push(e),
+        )
+        .await
+        .unwrap();
+        assert!(evs.iter().any(
+            |e| matches!(e, FfiMediaEvent::Result { mime_type, .. } if mime_type == "image/jpeg")
+        ));
+
+        // Multi-speaker TTS
+        Mock::given(method("POST"))
+            .and(path("/v1beta/models/gemini-3.8-flash-tts:generateContent"))
+            .respond_with(ResponseTemplate::new(200).set_body_json(json!({
+                "candidates": [{"content": {"parts": [{"inlineData": {"mimeType": "audio/wav", "data": b64}}]}}]
+            })))
+            .mount(&server)
+            .await;
+        let mut tts_evs = Vec::new();
+        generate_media(
+            &client,
+            &auth(),
+            &FfiMediaRequest::Speech {
+                model: "gemini-3.8-flash-tts".to_owned(),
+                text: "Hello!".to_owned(),
+                voices: vec![
+                    FfiVoiceSpec {
+                        speaker: "A".to_owned(),
+                        voice: "Puck".to_owned(),
+                    },
+                    FfiVoiceSpec {
+                        speaker: "B".to_owned(),
+                        voice: "Zephyr".to_owned(),
+                    },
+                ],
+            },
+            &CancelToken::new(),
+            |e| tts_evs.push(e),
+        )
+        .await
+        .unwrap();
+        assert!(tts_evs.iter().any(
+            |e| matches!(e, FfiMediaEvent::Result { mime_type, .. } if mime_type == "audio/wav")
+        ));
+
+        // Lyria 3.5
+        Mock::given(method("POST"))
+            .and(path("/v1beta/models/lyria-3.5:generateContent"))
+            .respond_with(ResponseTemplate::new(200).set_body_json(json!({
+                "candidates": [{"content": {"parts": [{"inlineData": {"mimeType": "audio/mpeg", "data": b64}}]}}]
+            })))
+            .mount(&server)
+            .await;
+        let mut mus_evs = Vec::new();
+        generate_media(
+            &client,
+            &auth(),
+            &FfiMediaRequest::Music {
+                model: "lyria-3.5".to_owned(),
+                prompt: "ambient".to_owned(),
+            },
+            &CancelToken::new(),
+            |e| mus_evs.push(e),
+        )
+        .await
+        .unwrap();
+        assert!(mus_evs.iter().any(
+            |e| matches!(e, FfiMediaEvent::Result { mime_type, .. } if mime_type == "audio/mpeg")
+        ));
+
+        // Deprecated Lyria RealTime rejected clearly
+        let err = generate_media(
+            &client,
+            &auth(),
+            &FfiMediaRequest::Music {
+                model: "lyria-realtime-exp".to_owned(),
+                prompt: "x".to_owned(),
+            },
+            &CancelToken::new(),
+            |_| {},
+        )
+        .await
+        .unwrap_err();
+        assert!(matches!(err, CoreError::BadRequest { .. }));
+    }
+
+    #[test]
+    fn api_key_origin_check_prevents_leak() {
+        assert!(is_same_origin_host(
+            "https://generativelanguage.googleapis.com",
+            "https://generativelanguage.googleapis.com/v1beta/files/x:download"
+        ));
+        assert!(!is_same_origin_host(
+            "https://generativelanguage.googleapis.com",
+            "https://storage.googleapis.com/bucket/signed.mp4"
+        ));
+    }
+}

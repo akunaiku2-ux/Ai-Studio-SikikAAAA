@@ -1,0 +1,121 @@
+# Riset Teknis — Agen Rust (Desember 2026)
+
+Tanggal riset: 2026-12-17. Semua endpoint resmi Google dan versi dependensi diverifikasi terhadap dokumentasi resmi, release notes GitHub, dan registri per Desember 2026.
+
+## 1. Gemini Developer API (`generativelanguage.googleapis.com`)
+
+Autentikasi: header HTTP `x-goog-api-key` (dan header `x-goog-api-key` pada handshake WebSocket agar API key tidak masuk URL/log). Tidak ada scraping cookie sesi atau RPC tertutup.
+
+### 1.1. `generateContent` & `streamGenerateContent`
+- Unary: `POST /v1beta/models/{model}:generateContent`
+- Streaming (SSE): `POST /v1beta/models/{model}:streamGenerateContent?alt=sse`
+- `countTokens`: `POST /v1beta/models/{model}:countTokens`
+- `models.list`: `GET /v1beta/models` (mendukung paginasi `pageToken` / `nextPageToken`).
+- Setiap event SSE `data:` memuat fragmen JSON `GenerateContentResponse`.
+
+### 1.2. Interactions API (`/v1beta/interactions`)
+- Endpoint: `POST /v1beta/interactions` (streaming: `?alt=sse` dengan `"stream": true`).
+- Poll / baca ulang: `GET /v1beta/interactions/{id}` (resume stream: `?stream=true&last_event_id=...`).
+- Perubahan besar Mei/Juni 2026 (skema lama `outputs`/`content.delta` dihapus 8 Juni 2026):
+  - Respons memakai array `steps` bertipe (`user_input`, `model_output`, `thought`, `function_call`, `function_result`, serta step tool server-side seperti `google_search_result`, `code_execution_result`).
+  - `POST` hanya mengembalikan step keluaran model; `GET` mengembalikan linimasa penuh termasuk `user_input`.
+  - Event SSE: `interaction.created`, `step.start`, `step.delta` (`text`, `thought_signature`, `thought_summary`, `arguments_delta`, `image`, `audio`), `step.stop`, `interaction.status_update`, `interaction.completed`.
+  - Untuk pertahanan ekstra, parser juga menerima alias lama (`interaction.start`, `content.start/delta/stop`, `interaction.complete`, `outputs`).
+- *Stateful turns*: `previous_interaction_id` membawa riwayat percakapan di server (`store: true` adalah default). Parameter `tools`, `system_instruction`, dan `generation_config` bersifat *interaction-scoped* sehingga wajib dikirim ulang setiap giliran.
+- *Background execution*: `"background": true` mengembalikan status `in_progress`; klien melakukan polling `GET /v1beta/interactions/{id}` hingga `completed` / `requires_action` / `failed` / `cancelled`.
+- `usage`: `total_input_tokens`, `total_output_tokens`, `total_thought_tokens`, `total_tokens`.
+- `generation_config.thinking_level` memakai huruf kecil (`"minimal"`, `"low"`, `"medium"`, `"high"`).
+
+### 1.3. Konfigurasi Pemikiran (`thinkingConfig`) & `thoughtSignature`
+- **Aturan keras**: dilarang mengirim `thinkingLevel` dan `thinkingBudget` bersamaan (mengembalikan HTTP `400`).
+- **Gemini 3 & Gemini 4** (mis. `gemini-3.8-flash`, `gemini-4-argon`, `gemini-4-carbon`, `gemini-4-neon`, `gemini-4-hydrogen`): memakai `generationConfig.thinkingConfig.thinkingLevel` (`MINIMAL`, `LOW`, `MEDIUM`, `HIGH`).
+- **Gemini 2.5**: memakai `generationConfig.thinkingConfig.thinkingBudget` (`0` = nonaktif pada Flash/Flash-Lite, `-1` = dinamis, atau batas integer).
+- `includeThoughts`: meminta ringkasan pikiran (`part.thought == true`).
+- `thoughtSignature`: representasi terenkripsi di `part.thoughtSignature`; wajib dipertahankan dan dikirim balik apa adanya tanpa menggabungkan/memodifikasi `Part`.
+- Token pikiran dilaporkan di `usageMetadata.thoughtsTokenCount`.
+
+### 1.4. Tools, Structured Output, Grounding, `mediaResolution`, Safety
+- `tools`: `googleSearch: {}`, `googleMaps: {}`, `urlContext: {}`, `codeExecution: {}`, `functionDeclarations: [...]`.
+- Grounding / sitasi:
+  - `candidates[].groundingMetadata.groundingChunks[]`: `web { title, uri }` (`kind = "search"`), `maps { title, uri }` (`kind = "maps"`), `retrievedContext { title, uri }` (`kind = "url"`).
+  - `candidates[].urlContextMetadata.urlMetadata[]`: `retrievedUrl` (`kind = "url"`).
+- Structured output: `generationConfig.responseMimeType` dan `generationConfig.responseSchema` (JSON Schema).
+- `generationConfig.mediaResolution`: `MEDIA_RESOLUTION_LOW`, `MEDIA_RESOLUTION_MEDIUM`, `MEDIA_RESOLUTION_HIGH`, `MEDIA_RESOLUTION_ULTRA_HIGH` (diabaikan bila `UNSPECIFIED`).
+- `safetySettings`: `[{ category, threshold }]`.
+
+### 1.5. Files API (Resumable Upload)
+- Mulai sesi: `POST /upload/v1beta/files?uploadType=resumable` dengan header:
+  - `X-Goog-Upload-Protocol: resumable`
+  - `X-Goog-Upload-Command: start`
+  - `X-Goog-Upload-Header-Content-Length: <bytes>`
+  - `X-Goog-Upload-Header-Content-Type: <mime>`
+  - Body: `{"file": {"displayName": "..."}}`
+- URL unggah diambil dari header respons `X-Goog-Upload-URL` (fallback `Location`).
+- Unggah chunk (kelipatan 256 KiB; default 8 MiB agar memori rendah): `POST <upload_url>` dengan `X-Goog-Upload-Offset` dan `X-Goog-Upload-Command: upload` (atau `upload, finalize` pada chunk terakhir).
+- Pemulihan kegagalan sementara: `X-Goog-Upload-Command: query` membaca `X-Goog-Upload-Size-Received` lalu seek ulang dari offset tersebut.
+- Polling status: `GET /v1beta/{name}` hingga `state == "ACTIVE"` (`PROCESSING` tunggu, `FAILED` error).
+
+### 1.6. Media APIs (Imagen / Gemini Image, Veo, TTS, Lyria)
+- **Image**:
+  - Imagen (`imagen-*`): `POST /v1beta/models/{model}:predict` (`instances: [{prompt}]`, `parameters: {sampleCount, aspectRatio}`), keluaran `predictions[].bytesBase64Encoded`.
+  - Gemini Native Image (`gemini-nano-banana-*`, `gemini-*-image`): `POST /v1beta/models/{model}:generateContent` dengan `generationConfig.responseModalities = ["IMAGE"]` dan `imageConfig: {aspectRatio}`, keluaran `candidates[].content.parts[].inlineData`.
+- **Video (Veo)**:
+  - `POST /v1beta/models/{model}:predictLongRunning` (`instances: [{prompt, image?: {bytesBase64Encoded, mimeType}}]`, `parameters: {aspectRatio}`).
+  - Poll `GET /v1beta/{operation.name}` hingga `done == true` (backoff terbatas).
+  - Ambil video dari `response.generateVideoResponse.generatedSamples[].video` (fallback `generatedSamples[]` / `videos[]`). Jika berupa `uri`, unduh dengan `x-goog-api-key` **hanya** jika host cocok dengan host Gemini API.
+- **Speech (TTS)**:
+  - `POST /v1beta/models/{model}:generateContent` (wajib `v1beta`) dengan `responseModalities: ["AUDIO"]` dan `speechConfig`:
+    - Single-speaker: `voiceConfig.prebuiltVoiceConfig.voiceName`.
+    - Multi-speaker: `multiSpeakerVoiceConfig.speakerVoiceConfigs[{speaker, voiceConfig}]`.
+  - Gemini 3.8 TTS mengembalikan `audio/wav` (24 kHz mono PCM 16-bit dengan header RIFF); model 2.5/3.1 sebelumnya mengembalikan PCM mentah (`audio/L16;codec=pcm;rate=24000`). MIME type server diteruskan utuh.
+- **Music (Lyria)**:
+  - **Penting (Desember 2026)**: `lyria-realtime-exp` / Live Music API resmi dimatikan pada **15 Desember 2026**. Permintaan ke model `realtime` ditolak dengan `CoreError.BadRequest` yang jelas.
+  - `lyria-3.5`, `lyria-3-pro-preview`, `lyria-3-clip-preview`: `POST /v1beta/models/{model}:generateContent` dengan `responseModalities: ["AUDIO", "TEXT"]` (default MP3 44.1 kHz stereo; MIME type server diteruskan utuh).
+  - Legacy `lyria-002`: `POST /v1beta/models/{model}:predict`, keluaran `predictions[].audioContent`.
+
+### 1.7. Live API (`BidiGenerateContent`)
+- Endpoint: `wss://generativelanguage.googleapis.com/ws/google.ai.generativelanguage.v1beta.GenerativeService.BidiGenerateContent`.
+- Pesan pertama wajib `setup` (`model: "models/..."`, `generationConfig.responseModalities`, `speechConfig`, `systemInstruction`, `inputAudioTranscription: {}`, `outputAudioTranscription: {}`, `sessionResumption`). Tunggu `setupComplete` sebelum mengirim input.
+- **Perbedaan versi Live API (Oktober 2026)**: `enableAffectiveDialog` dihapus pada Gemini 3.8 Live / Gemini 4 Live dan tidak didukung pada Gemini 3.1 Flash Live Preview; `proactiveAudio` aktif permanen pada Gemini 3.8/4 Live (mengirim `false` mengembalikan error) dan hanya dapat dikonfigurasi pada Gemini 2.5 Flash Live. Klien hanya menyertakan kedua field tersebut untuk model `gemini-2.5-*` saat diminta `true`.
+- Input realtime:
+  - Audio PCM 16-bit LE 16 kHz: `realtimeInput.audio` (`mimeType: "audio/pcm;rate=16000"`).
+  - Video JPEG: `realtimeInput.video` (`mimeType: "image/jpeg"`).
+  - Teks: `realtimeInput.text`.
+- Output server:
+  - Audio PCM 24 kHz: `serverContent.modelTurn.parts[].inlineData`.
+  - Transkrip: `serverContent.inputTranscription.text` (user) dan `serverContent.outputTranscription.text` (model).
+  - Interupsi & selesai giliran: `serverContent.interrupted`, `serverContent.turnComplete`.
+  - Resumption & pemutusan terencana: `sessionResumptionUpdate.newHandle` dan `goAway` (reconnect dengan `handle`).
+- **Catatan timeout 120 detik**: server menutup koneksi tanpa aktivitas klien selama 120 detik dengan kode WS `1008` tanpa `goAway`; frame Ping/Pong WebSocket tidak mereset timer ini (tetapi tetap dikirim berkala untuk mendeteksi TCP half-open di jaringan seluler).
+
+## 2. Google Drive REST v3 & Skema JSON Prompt AI Studio
+
+- Base URL: `https://www.googleapis.com`, autentikasi `Authorization: Bearer <driveAccessToken>`.
+- Pencarian folder: `GET /drive/v3/files?q=name = 'Google AI Studio' and mimeType = 'application/vnd.google-apps.folder' and trashed = false`.
+- Daftar berpaginasi: `GET /drive/v3/files?q='<id>' in parents and trashed = false&orderBy=modifiedTime desc`.
+- Baca isi: `GET /drive/v3/files/{fileId}?alt=media`.
+- Tulis/update atomik: `POST /upload/drive/v3/files?uploadType=multipart` (baru) atau `PATCH /upload/drive/v3/files/{fileId}?uploadType=multipart` (update).
+- Rename/delete: `PATCH /drive/v3/files/{fileId}` dan `DELETE /drive/v3/files/{fileId}`.
+- Scope `drive.file` hanya melihat file yang dibuat/dibuka aplikasi; fallback impor/ekspor manual disediakan oleh `parsePromptJson` / `serializePromptJson`.
+- Skema JSON asli AI Studio:
+  - `runSettings`: `model`, `temperature`, `topP`, `topK`, `maxOutputTokens`, `stopSequences`, `responseMimeType`, `responseSchema`, `safetySettings`, `mediaResolution`, `thinkingLevel` / `thinkingBudget` / `includeThoughts` (atau `thinkingConfig`), plus field tak dikenal.
+  - `systemInstruction`: bisa `{}`, string, `{"text": "..."}`, atau `{"parts": [{"text": "..."}]}`.
+  - `chunkedPrompt.chunks[]` (varian lama: `contents`, `prompts`, `messages`, `chunks`, atau array JSON langsung): `role`, `text`, `isThought`, `thoughtSignature`, `parts[]` (`text`, `thought`, `thoughtSignature`, `inlineData`, `fileData`, `functionCall`, `functionResponse`), plus metadata tak dikenal (`tokenCount`, `createTime`, `finishReason`, `driveDocument`, dll.).
+  - `chunkedPrompt.pendingInputs` dan field root tak dikenal (mis. `citations`).
+
+## 3. Versi Crate Rust & Ekosistem Android Terverifikasi (Desember 2026)
+
+| Komponen | Versi | Catatan Verifikasi |
+|---|---|---|
+| `uniffi` | `=0.33.0` | Dirilis 2026-11-20. Proc-macro + JNA stabil (`uniffi-bindgen-kotlin-jni` masih eksperimental dengan isu Android `FindClass` #3116). Mendukung enum rekursif & `#[uniffi::export(foreign)]`. |
+| `cargo-ndk` | `4.1.2` | Tag `v4.1.2` di `bbqsrc/cargo-ndk`. |
+| `reqwest` | `0.13.5` | `default-features = false`, fitur `rustls-no-provider`, `json`, `http2`, `charset`, `gzip`, `query` (streaming memakai `response.chunk().await`). Menghindari `aws-lc-sys` dan `native-tls`. |
+| `rustls` | `0.23` | `default-features = false`, fitur `ring`, `std`, `tls12`, `logging` + `webpki-roots = "1"` via `tls_backend_preconfigured` agar tidak memanggil `rustls-platform-verifier` (butuh JNI init di Android). |
+| `tokio-tungstenite` | `0.30.0` | `rustls-tls-webpki-roots` (berbagi `rustls 0.23` & `webpki-roots 1.0`, nol duplikasi tabel root CA). |
+| `tokio` | `1` | `rt-multi-thread`, `net`, `time`, `sync`, `fs`, `io-util`, `macros`. |
+| `pulldown-cmark` | `0.13` | `default-features = false` (tanpa HTML renderer/CLI), mendukung `ENABLE_TABLES` & `ENABLE_MATH`. |
+| `aes-gcm` | `0.10` | AES-256-GCM + `aead::OsRng` (`getrandom`). |
+| `sha2` / `hex` / `base64` / `zeroize` | `0.10` / `0.4` / `0.22` / `1.8` | Kriptografi & encoding murni Rust. |
+| `wiremock` / `proptest` / `tempfile` | `0.6` / `1` / `3` | Dev-dependencies untuk uji tiruan & uji berbasis properti. |
+| `net.java.dev.jna:jna` | `5.19.1` | Dirilis 2026-06-12 (`@aar` untuk Android, JAR untuk unit test JVM). |
+| Gradle / AGP / Kotlin | `8.14.8` / `8.13.2` / `2.2.21` | `compileSdk = 36`, `minSdk = 28`, Java 17 (stabil & kompatibel dengan ekosistem Compose/Hilt/KSP). |
