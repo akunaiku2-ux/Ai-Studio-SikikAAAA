@@ -56,7 +56,7 @@ internal fun RunSettingsSheet(
                     else Text(stringResource(R.string.run_thinking_compatibility), style = MaterialTheme.typography.bodySmall)
                     val modes = ThinkingMode.entries
                     ChoiceField(stringResource(R.string.run_thinking_mode), form.thinkingMode, modes,
-                        { stringResource(it.label) }, thinkingSupported) { form.setThinkingMode(it) }
+                        { stringResource(it.label) }, thinkingSupported) { form.chooseThinkingMode(it) }
                     if (form.thinkingMode == ThinkingMode.LEVEL) {
                         ChoiceField(stringResource(R.string.run_thinking_level), form.level, ThinkingLevel.entries,
                             { it.name }, thinkingSupported) { form.level = it; form.thinkingEdited = true }

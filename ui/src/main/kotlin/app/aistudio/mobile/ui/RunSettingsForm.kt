@@ -47,7 +47,7 @@ internal class RunSettingsForm(session: ChatSession) {
     var schema by mutableStateOf(session.settings.responseSchemaJson.orEmpty())
     var safety by mutableStateOf(session.settings.safety)
 
-    fun setThinkingMode(mode: ThinkingMode) { thinkingMode = mode; thinkingEdited = true }
+    fun chooseThinkingMode(mode: ThinkingMode) { thinkingMode = mode; thinkingEdited = true }
     fun setSafety(category: String, threshold: String) {
         safety = safety.filterNot { it.category == category } + if (threshold.isBlank()) emptyList() else listOf(SafetySetting(category, threshold))
     }

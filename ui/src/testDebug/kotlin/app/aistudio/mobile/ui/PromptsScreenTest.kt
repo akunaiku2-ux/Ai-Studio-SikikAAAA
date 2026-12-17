@@ -6,6 +6,9 @@ import androidx.compose.ui.test.onAllNodesWithText
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performTextInput
+import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.runBlocking
+import org.junit.Assert.assertEquals
 import org.junit.Rule
 import org.junit.Test
 import org.junit.runner.RunWith
@@ -36,6 +39,21 @@ class PromptsScreenTest {
         compose.waitUntil(timeoutMillis = 10_000) { compose.onAllNodesWithText(error).fetchSemanticsNodes().isNotEmpty() }
         compose.onNodeWithText(error).assertIsDisplayed()
         compose.onNodeWithText("Ini respons demo.").assertIsDisplayed()
+    }
+
+    @Test fun runSettingsSaveUpdatesTheRepository() {
+        val deps = FakeUiDependencies(CatalogScenario.NORMAL)
+        compose.setContent { AiStudioAppRoot(deps) }
+        compose.onNodeWithText(label(R.string.new_chat)).performClick()
+        compose.onNodeWithText(label(R.string.run_settings_short)).performClick()
+        compose.onNodeWithText(label(R.string.run_parameters)).performClick()
+        compose.onNodeWithText(label(R.string.run_temperature)).performTextInput("0.7")
+        compose.onNodeWithText(label(R.string.run_save)).performClick()
+        compose.waitUntil(timeoutMillis = 10_000) {
+            runBlocking { deps.chats.sessions().first().firstOrNull()?.settings?.temperature == 0.7 }
+        }
+        val session = runBlocking { deps.chats.sessions().first().first() }
+        assertEquals(0.7, requireNotNull(session.settings.temperature), 0.001)
     }
 
     private fun label(id: Int): String = RuntimeEnvironment.getApplication().getString(id)

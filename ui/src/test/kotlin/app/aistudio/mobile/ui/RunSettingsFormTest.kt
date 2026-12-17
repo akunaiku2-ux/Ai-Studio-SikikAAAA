@@ -32,16 +32,16 @@ class RunSettingsFormTest {
 
     @Test fun thinkingModesAreExclusiveAndBudgetIsValidated() {
         val form = RunSettingsForm(session)
-        form.setThinkingMode(ThinkingMode.BUDGET)
+        form.chooseThinkingMode(ThinkingMode.BUDGET)
         form.budget = "-2"
         assertNull(form.applyTo(session))
         form.budget = "-1"
         form.includeThoughts = false
         assertEquals(ThinkingConfig(budgetTokens = -1, includeThoughts = false), form.applyTo(session)?.settings?.thinking)
-        form.setThinkingMode(ThinkingMode.LEVEL)
+        form.chooseThinkingMode(ThinkingMode.LEVEL)
         form.level = ThinkingLevel.HIGH
         assertEquals(ThinkingConfig(level = ThinkingLevel.HIGH, includeThoughts = false), form.applyTo(session)?.settings?.thinking)
-        form.setThinkingMode(ThinkingMode.DEFAULT)
+        form.chooseThinkingMode(ThinkingMode.DEFAULT)
         assertNull(form.applyTo(session)?.settings?.thinking)
     }
 
