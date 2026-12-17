@@ -104,3 +104,13 @@ yang menunggu persetujuan manusia di tengah pekerjaan.
 
 - arm64-v8a modern: API 26 memberi `java.util.Base64`, `MediaStore` modern,
   dan Credential Manager yang sehat tanpa cabang kompatibilitas lama.
+
+## D14 — Rebase ke scaffold RUST di main (PR #5 merged duluan); minSdk 28 (amandemen D13)
+
+PR RUST (#5) ter-merge ke `main` lebih dulu (B.3a: scaffold pemenang-pertama). Cabang platform di-rebase ke atasnya: berkas scaffold (settings, wrapper Gradle 8.14.8, katalog `libs`/`ui`/`rust`, `contract`, `rustbridge`/`designsystem`/`ui`, `scripts/build-rust.sh`) diambil dari `main`; wilayah platform (`app/**`, `platform/**`, workflow Android, `proguard/**`, dokumentasi platform) tetap milik kami. Stub duplikat dari scaffold awal kami dihapus (kontrak `src/main/java`, stub rustbridge/ui/designsystem, `MainActivity`/`PlatformFactory` versi `src/main/kotlin` dari scaffold `main` versi minimal).
+
+Konsekuensi yang disengaja:
+1. Katalog `libs` menjadi union: pin `main` dipertahankan (AGP 8.13.2, coroutines 1.11.0, lifecycle 2.10.0, Compose BOM 2026.06.01, CameraX 1.5.2, core-ktx 1.18.0) ditambah entri platform (Room 2.7.2, DataStore 1.1.7, Credentials 1.5.0, googleid 1.1.1, play-services-auth 21.3.0, Hilt 2.56.2, WorkManager 2.10.5, splashscreen 1.0.1, Robolectric 4.15.1, test ext) dengan Kotlin 2.2.20 + KSP 2.2.20-2.0.4 (pasangan yang terverifikasi riset).
+2. minSdk diselaraskan ke 28 mengikuti scaffold `main` — D13 direvisi pada poin minSdk (targetSdk/compileSdk tetap 36).
+3. `main` mendaftarkan katalog `ui`/`rust` di `settings.gradle.kts` dan terbukti berfungsi di Gradle 8.14.8 (CI RUST hijau), jadi penundaan registrasi pada keputusan awal kami gugur.
+4. CI Android kini memasang toolchain Rust + cargo-ndk + NDK karena `:rustbridge:preBuild` menjalankan `scripts/build-rust.sh` melalui task `buildRust` milik RUST — setup meniru `rust-core.yml`.

@@ -22,6 +22,7 @@ rustbridge/src/main/jniLibs/**/*.so
 rustbridge/src/generated/
 
 # Secrets & keystores (B.1)
+keystore.properties
 *.jks
 *.keystore
 *.p12

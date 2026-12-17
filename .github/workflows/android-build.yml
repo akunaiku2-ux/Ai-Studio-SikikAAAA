@@ -115,6 +115,45 @@ jobs:
         if: steps.rustscript.outputs.present == 'true'
         run: ./scripts/build-rust.sh ${{ github.event_name == 'push' && 'release' || 'debug' }}
 
+      - name: Install Rust toolchain (aarch64-linux-android)
+        uses: dtolnay/rust-toolchain@stable
+        with:
+          targets: aarch64-linux-android
+
+      - name: Rust cache
+        uses: Swatinem/rust-cache@v2
+        with:
+          workspaces: "rust-core -> target"
+          key: android-${{ github.event_name }}
+
+      - name: Install cargo-ndk
+        uses: taiki-e/install-action@v2
+        with:
+          tool: cargo-ndk@4.1.2
+
+      - name: Ensure Android NDK home
+        run: |
+          set -uo pipefail
+          if [[ -n "${ANDROID_NDK_HOME:-}" && -d "${ANDROID_NDK_HOME}" ]]; then
+            echo "NDK sudah tersedia: $ANDROID_NDK_HOME"
+            exit 0
+          fi
+          for cand in "${ANDROID_NDK_LATEST_HOME:-}" "${ANDROID_HOME:-}/ndk" "/usr/local/lib/android/sdk/ndk"; do
+            if [[ -n "$cand" && -d "$cand" ]]; then
+              LATEST="$(ls -1 "$cand" | sort -V | tail -n 1 || true)"
+              if [[ -n "$LATEST" && -d "$cand/$LATEST" ]]; then
+                echo "ANDROID_NDK_HOME=$cand/$LATEST" >> "$GITHUB_ENV"
+                echo "NDK ditemukan: $cand/$LATEST"
+                exit 0
+              fi
+            fi
+          done
+          echo "NDK belum ditemukan; memasang ndk;27.2.12479018 via sdkmanager..."
+          SDKMANAGER="${ANDROID_HOME}/cmdline-tools/latest/bin/sdkmanager"
+          yes | "$SDKMANAGER" "ndk;27.2.12479018" >/dev/null
+          LATEST="$(ls -1 "$ANDROID_HOME/ndk" | sort -V | tail -n 1)"
+          echo "ANDROID_NDK_HOME=$ANDROID_HOME/ndk/$LATEST" >> "$GITHUB_ENV"
+
       - name: Detect release keystore secret
         id: release-keystore
         env:

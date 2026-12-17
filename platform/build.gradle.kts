@@ -9,7 +9,7 @@ android {
     compileSdk = 36
 
     defaultConfig {
-        minSdk = 26
+        minSdk = 28
         // versionCode/versionName bukan properti defaultConfig library di AGP 8
         // (error kompilasi skrip di CI); BuildConfig versi memakai default AGP.
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
