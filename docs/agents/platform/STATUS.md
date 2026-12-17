@@ -22,3 +22,24 @@ ditulis di `FINAL_REPORT.md` setelah CI memberi bukti.
 - Bukti & audit lengkap: `FINAL_REPORT.md`. Tersisa milik agen lain:
   layar UI (Issue #12 `for:ui`), catatan RUST (Issue #11 `for:rust`),
   Client ID Web + keystore release pemilik proyek (BLOCKERS B-1/B-2).
+
+## Status final pasca-audit (17 Des 2026) — backlog platform kosong
+
+- PR lanjutan ter-merge dengan CI hijau: #14 Room/CameraX (D16), #19
+  build-cache + bukti configuration-cache terblokir (D17), #24
+  configuration-cache ON (D18), #25 secret-scan gitleaks + ukuran APK
+  (C.11.3/C.11.5), #26 tes graf :app + retry 401 (D19), #30 audit
+  workflow C.8.3 + terminalisasi BACKLOG (D20/B-7).
+- Bukti utama di `main`: run push hijau berulang; artefak
+  `app-release-apk` 3.859.601 bytes (3,68 MB) pada run `50124408280`;
+  `.so` hanya `lib/arm64-v8a/`; secret-scan bersih atas seluruh riwayat.
+- Dua putaran audit diri penuh (B.8.4) bersih — rinciannya di
+  `BACKLOG.md` butir terakhir dan Addendum `FINAL_REPORT.md`.
+- `gradle.properties`: `org.gradle.caching=true` +
+  `org.gradle.configuration-cache=true` (keduanya aman & terbukti CI).
+- Di luar wewenang platform (terdokumentasi, bukan tunggakan): B-1
+  Client ID+SHA-1, B-2 keystore opsional, B-4 layar UI (Issue #12),
+  B-6 token uji 7 hari, AGP 9.5 treaty (Issue #29), instrumentasi
+  emulator (B-7, blocker ABI).
+- BACKLOG platform: **kosong** (semua butir `[x]`; yang terakhir adalah
+  butir dua putaran audit itu sendiri).

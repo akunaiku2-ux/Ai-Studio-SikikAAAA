@@ -49,7 +49,18 @@ kosong bila semua butir Definition of Done (C.11) hijau.
 - [x] Push ke `main`: `assembleRelease` + verifikasi R8 + APK release terunggah.
       (Run main hijau berulang; artefak `app-release-apk` 3.859.601 bytes
       pada run `50124408280`, ditambah ringkasan ukuran di job.)
-- [ ] Dua putaran audit diri penuh (B.8.4) dengan temuan dicatat di file ini.
+- [x] Dua putaran audit diri penuh (B.8.4) dengan temuan dicatat di file ini.
+      Putaran 1 (kesehatan kode): tanpa TODO/FIXME/placeholder/`println`,
+      tanpa catch kosong; 12 catch generik diperiksa satu per satu —
+      semua fallback disengaja/terdokumentasi dan
+      `CancellationException` selalu dilempar ulang; tiga file yang
+      tampak "orphan" (Codecs/Daos/Entities) terbukti aktif dirujuk;
+      tanpa WebView/icons-extended/secret di kode platform.
+      Putaran 2 (Treaty/dokumen): `contract/src/main` tak berubah sejak
+      scaffold (hanya commit rebase D14); DECISIONS D1-D20 berurutan;
+      tak ada entri katalog mati; `gradle.properties` kedua cache ON
+      sesuai D17/D18. Temuan staleness diperbaiki di PR penutup yang
+      sama (RESEARCH.md versi Room/Gradle).
 - [x] Konvergensi akhir: periksa CI `main` penuh; isu wilayah lain dibuka
       sebagai Issue berlabel `for:rust`/`for:ui` (sudah dibuka untuk stub).
 

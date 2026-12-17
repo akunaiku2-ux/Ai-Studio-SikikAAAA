@@ -102,8 +102,10 @@ aggregating task dimatikan.
 3. **Pemilik proyek** — `GOOGLE_WEB_CLIENT_ID` + SHA-1 (B-1) dan keystore
    release (B-2) mengikuti `README_SETUP_GCP.md`; tanpa itu aplikasi tetap
    ter-build dan onboarding menampilkan petunjuk.
-4. Pemeliharaan terjadwal: migrasi AGP 9.5 + Gradle 9.6 terkoordinasi,
-   Room 2.8.5, CameraX 1.7.x, tes instrumentasi/emulator.
+4. Pemeliharaan terjadwal: migrasi AGP 9.5 + Gradle 9.6 terkoordinasi
+   (kini Issue treaty #29, DECISIONS D20); tes instrumentasi terkunci
+   blocker ABI (BLOCKERS B-7). Room 2.8.5 + CameraX 1.7.0 sudah selesai
+   (PR #14, D16) — lihat Addendum di bawah.
 
 ## Cara memverifikasi ulang
 
@@ -113,3 +115,50 @@ aggregating task dimatikan.
 # APK harus hanya berisi lib/arm64-v8a/:
 unzip -l app/build/outputs/apk/release/app-release.apk | grep '\.so'
 ```
+
+## Addendum pasca-laporan (17 Des 2026) — celah audit ditutup dengan bukti
+
+Laporan di atas ditulis saat misi utama selesai (PR #2). Peninjauan ulang
+terhadap master prompt Bagian C menemukan celah bukti yang kemudian
+dikerjakan berurutan sampai tuntas — semuanya ter-merge dan terverifikasi
+CI hijau di PR masing-masing:
+
+- **PR #14 (D16)** — Room 2.8.5 + CameraX 1.7.0.
+- **PR #19 (D17)** — build-cache aktif (`org.gradle.caching=true`, flag
+  `--no-build-cache` dibuang). Percobaan configuration-cache gagal dengan
+  bukti CI (`onlyIf { project.hasProperty }` di `rustbridge:76`) lalu
+  di-revert sesuai bukti; RUST memperbaiki penghalangnya (Issue #22).
+- **PR #24 (D18)** — configuration-cache **ON** setelah perbaikan RUST
+  (PR #23/commit `613903f`); reuse terbukti (run lebih singkat).
+- **PR #25** — job `secret-scan` (gitleaks seluruh riwayat, config di
+  `docs/agents/platform/.gitleaks.toml`) hijau; ukuran APK kini tercatat
+  di ringkasan job. Bukti ukuran dari artefak run `main` `50124408280`:
+  `app-release-apk` = **3.859.601 bytes (3,68 MB)**, `room-schemas` terunggah.
+- **PR #26 (D19)** — tes C.7 baru: `AppModuleGraphTest` (graf :app nyata
+  via `AppModule.provideUiDependencies` + CoreGateway palsu) dan
+  `DriveSync401RetryTest` (401 → refresh sekali → retry sekali, C.5.4).
+  Pendekatan framework `@HiltAndroidTest` gagal KSP dua kali di CI dan
+  diganti pendekatan langsung ini; langkah diagnostik workflow kini juga
+  mencetak baris `Caused by:`.
+- **PR #30 (D20, B-7)** — audit ulang folder workflow (C.8.3): tiga
+  workflow tanpa tabrakan artefak, overlap Rust = desain D11; BACKLOG
+  diterminalkan seluruhnya (RUST UniFFI selesai di `main`; UI diserahkan
+  via Issue #12; AGP 9.5 → Issue treaty #29; instrumentasi → blocker ABI
+  B-7 karena APK arm64-only tidak ter-install di emulator x86_64);
+  bump `actions/checkout@v5` + `actions/setup-java@v5`.
+
+**Dua putaran audit diri penuh (B.8.4)** menyertai addendum ini: (1)
+kesehatan kode — tanpa TODO/placeholder/catch kosong/secret/WebView;
+12 catch generik terverifikasi fallback disengaja dengan
+`CancellationException` selalu dilempar ulang; (2) kepatuhan Treaty —
+`contract/src/main` tak berubah sejak scaffold, DECISIONS D1–D20
+berurutan, tak ada dependensi katalog mati. Staleness dokumentasi yang
+ditemukan (versi Room/Gradle di RESEARCH.md, status pemeliharaan di
+laporan ini) diperbaiki pada PR yang sama.
+
+BUILD dan seluruh DoD C.11 kini terbukti di `main` (run push-to-main
+hijau berulang termasuk `assembleRelease`+R8, secret-scan, dan ukuran
+APK tercatat). Tersisa hanya hal-hal di luar wewenang platform:
+B-1 (Client ID+SHA-1), B-2 (keystore, opsional), B-4 (layar UI, Issue
+#12), B-6 (token AVAIL 7 hari), AGP 9.5 (Issue treaty #29), dan jalur
+instrumentasi (B-7) — semuanya terdokumentasi dengan pemilik yang jelas.

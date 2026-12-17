@@ -11,7 +11,7 @@ siklus berikutnya.
 
 | Komponen | Versi dipin | Catatan verifikasi (Des 2026) |
 |---|---|---|
-| Gradle wrapper | 8.13 | Pasangan minimum AGP 8.13. |
+| Gradle wrapper | 8.14.8 | Pasangan AGP 8.13.2 (wrapper aktual di `gradle-wrapper.properties`). |
 | Android Gradle Plugin | 8.13.0 | Garis stabil terakhir lini 8.x; lihat keputusan AGP 9 di bawah. |
 | Kotlin | 2.2.20 | Terakhir stabil lini 2.2 saat pemilihan awal. |
 | KSP | 2.2.20-2.0.4 | KSP mengikuti rilis Kotlin; KSP2 menjadi default. |
@@ -19,7 +19,7 @@ siklus berikutnya.
 | Core KTX / Activity Compose | 1.17.0 / 1.11.0 | Stabil, ter-resolve di Google Maven. |
 | Lifecycle | 2.9.2 | `collectAsState`/Room/WorkManager kompatibel. |
 | Coroutines | 1.10.2 | Termasuk `kotlinx-coroutines-test`. |
-| Room | 2.7.2 | KSP Kotlin (bukan Java); `exportSchema` + `room.schemaLocation`. Room 2.8.5 adalah stabil terbaru Sep 2026 — dijadwalkan naik pada siklus pemeliharaan, API yang dipakai kode ini stabil antarkedua versi. |
+| Room | 2.7.2 | KSP Kotlin (bukan Java); `exportSchema` + `room.schemaLocation`. Room 2.8.5 (stabil Sep 2026) **sudah dipin** sejak PR #14/DECISIONS D16 — API yang dipakai kode ini stabil antarkedua versi. |
 | DataStore Preferences | 1.1.7 | API `preferencesDataStore` stabil; cukup untuk UiPreferences. |
 | Credential Manager | 1.5.0 (`credentials` + `credentials-play-services-auth`) | One-Tap `GetGoogleIdOption` + `GoogleIdTokenCredential`. |
 | Play Services Auth | 21.3.0 | Menyediakan `Identity.getAuthorizationClient` (AuthorizationClient) untuk token Drive. |
