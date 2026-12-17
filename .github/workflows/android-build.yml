@@ -225,6 +225,7 @@ jobs:
             grep -E "^e: " "$log" | head -n 60 | while IFS= read -r line; do echo "::error::$line"; done
             echo "===== $log (tail) ====="
             tail -n 60 "$log"
+            tail -n 45 "$log" | while IFS= read -r line; do echo "::error::TAIL $log: $line"; done
           done
           if [ -f /tmp/apk-listing.txt ]; then
             echo "===== APK listing (baris .so) ====="
