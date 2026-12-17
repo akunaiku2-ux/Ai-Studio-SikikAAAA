@@ -171,3 +171,25 @@ terbukti di D17 hilang. Platform mengaktifkan kembali
 (build penuh + kedua invocation CC store/reuse dalam satu run:
 unit tests, lint, assemble). Bila CI menemukan masalah CC baru, keputusan
 ini di-revert dengan bukti yang sama seperti D17.
+
+## D19 — Tes graf :app via panggilan langsung AppModule; framework hilt-testing gagal di CI
+
+Percobaan pertama memakai framework resmi (`@HiltAndroidTest` +
+`@BindValue` + `hilt-android-testing`) dan gagal dua kali di CI dengan
+`KSP failed with exit code: PROCESSING_ERROR` pada kompilasi tes `:app`
+(run `50124894062`, `50126011724`); pesan akar pemicu tertelan worker KSP
+sehingga diagnostik lama tidak menampilkannya. Dugaan terkuat adalah
+interaksi dengan D15 (`enableAggregatingTask=false`, workaround
+dagger#4976) yang dibutuhkan transform pengujian Hilt, tetapi tanpa
+pesan akar ini tetap dugaan — karenanya langkah diagnostik workflow kini
+juga mencetak baris `Caused by:` agar kegagalan sejenis terbaca lain kali.
+
+Keputusan: tes graf :app ditulis sebagai **panggilan langsung**
+`AppModule.provideUiDependencies(context, fakeCore)` di Robolectric
+(`AppModuleGraphTest` + `FakeCoreGatewayForApp`). Ini menguji rantai
+runtime yang sama (modul → PlatformFactory → semua repository) tanpa
+framework pengujian; resolvasi binding antar-modul tetap terbukti setiap
+CI oleh `assembleDebug` (KSP main). Dependensi `hilt-android-testing`
+dibuang lagi agar tak ada dependensi mati. Hipotesis yang belum teruji
+bila framework ingin dicoba lagi: prosesor perlu di `kspTest`
+secara eksplisit.
