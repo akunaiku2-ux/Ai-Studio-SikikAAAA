@@ -157,12 +157,10 @@ impl SseParser {
                 self.id_buf.extend_from_slice(value);
                 self.has_id = true;
             }
-            b"retry" => {
-                if !value.is_empty() && value.iter().all(|b| b.is_ascii_digit()) {
-                    if let Ok(s) = std::str::from_utf8(value) {
-                        if let Ok(ms) = s.parse::<u64>() {
-                            self.retry = Some(ms);
-                        }
+            b"retry" if !value.is_empty() && value.iter().all(|b| b.is_ascii_digit()) => {
+                if let Ok(s) = std::str::from_utf8(value) {
+                    if let Ok(ms) = s.parse::<u64>() {
+                        self.retry = Some(ms);
                     }
                 }
             }
