@@ -1,0 +1,372 @@
+package app.aistudio.mobile.rustbridge
+
+import app.aistudio.mobile.contract.AuthContext
+import app.aistudio.mobile.contract.Content
+import app.aistudio.mobile.contract.CoreError
+import app.aistudio.mobile.contract.GenerateRequest
+import app.aistudio.mobile.contract.LiveConfig
+import app.aistudio.mobile.contract.LiveEvent
+import app.aistudio.mobile.contract.MdBlock
+import app.aistudio.mobile.contract.MdInline
+import app.aistudio.mobile.contract.MediaEvent
+import app.aistudio.mobile.contract.MediaRequest
+import app.aistudio.mobile.contract.MediaResolution
+import app.aistudio.mobile.contract.Part
+import app.aistudio.mobile.contract.RunSettings
+import app.aistudio.mobile.contract.SafetySetting
+import app.aistudio.mobile.contract.StreamEvent
+import app.aistudio.mobile.contract.StudioChunk
+import app.aistudio.mobile.contract.StudioPrompt
+import app.aistudio.mobile.contract.ThinkingConfig
+import app.aistudio.mobile.contract.ThinkingLevel
+import app.aistudio.mobile.contract.ToolsConfig
+import app.aistudio.mobile.contract.UploadEvent
+import kotlinx.coroutines.async
+import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.flow.take
+import kotlinx.coroutines.flow.toList
+import kotlinx.coroutines.test.runTest
+import org.junit.Assert.assertArrayEquals
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertNull
+import org.junit.Assert.assertTrue
+import org.junit.Assert.fail
+import org.junit.Test
+import uniffi.aistudio_core.CoreException
+import uniffi.aistudio_core.FfiAuthContext
+import uniffi.aistudio_core.FfiCitation
+import uniffi.aistudio_core.FfiContent
+import uniffi.aistudio_core.FfiDriveFileMeta
+import uniffi.aistudio_core.FfiDriveListPage
+import uniffi.aistudio_core.FfiGenerateRequest
+import uniffi.aistudio_core.FfiGenerateResult
+import uniffi.aistudio_core.FfiLiveConfig
+import uniffi.aistudio_core.FfiLiveEvent
+import uniffi.aistudio_core.FfiMdBlock
+import uniffi.aistudio_core.FfiMdBlockList
+import uniffi.aistudio_core.FfiMdInline
+import uniffi.aistudio_core.FfiMdInlineList
+import uniffi.aistudio_core.FfiMdTableRow
+import uniffi.aistudio_core.FfiMediaEvent
+import uniffi.aistudio_core.FfiMediaRequest
+import uniffi.aistudio_core.FfiModelInfo
+import uniffi.aistudio_core.FfiPart
+import uniffi.aistudio_core.FfiStreamEvent
+import uniffi.aistudio_core.FfiStudioPrompt
+import uniffi.aistudio_core.FfiTokenCount
+import uniffi.aistudio_core.FfiUploadEvent
+import uniffi.aistudio_core.FfiUsageInfo
+import java.util.concurrent.atomic.AtomicBoolean
+
+class RustCoreGatewayTest {
+
+    @Test
+    fun mapsAllCoreExceptionVariants() {
+        assertEquals("bad", (CoreException.BadRequest("bad").toContract() as CoreError.BadRequest).detail)
+        assertEquals("unauth", (CoreException.Unauthorized("unauth").toContract() as CoreError.Unauthorized).detail)
+        assertEquals("forb", (CoreException.Forbidden("forb").toContract() as CoreError.Forbidden).detail)
+        assertEquals(30, (CoreException.RateLimited(30).toContract() as CoreError.RateLimited).retryAfterSeconds)
+        assertNull((CoreException.RateLimited(null).toContract() as CoreError.RateLimited).retryAfterSeconds)
+        assertEquals("net", (CoreException.Network("net").toContract() as CoreError.Network).detail)
+        assertTrue(CoreException.Timeout().toContract() is CoreError.Timeout)
+        assertEquals("part", (CoreException.Cancelled("part").toContract() as CoreError.Cancelled).partialText)
+        assertEquals("parse", (CoreException.Parse("parse").toContract() as CoreError.Parse).detail)
+        assertEquals("int", (CoreException.Internal("int").toContract() as CoreError.Internal).detail)
+    }
+
+    @Test
+    fun streamGenerateMapsEventsAndCancelsNativeTaskOnFlowCancel() = runTest {
+        val cancelled = AtomicBoolean(false)
+        val fake = FakeNativeBridge(
+            onStream = { _, _, onEvent, _, _ ->
+                onEvent(FfiStreamEvent.InteractionId("int-1"))
+                onEvent(FfiStreamEvent.ThoughtDelta("hmm"))
+                onEvent(FfiStreamEvent.TextDelta("hello"))
+                onEvent(FfiStreamEvent.Grounding(listOf(FfiCitation("T", "https://e", "search"))))
+                onEvent(FfiStreamEvent.Call("fn", "{}"))
+                onEvent(FfiStreamEvent.Usage(FfiUsageInfo(1, 2, 3, 6)))
+                onEvent(FfiStreamEvent.Finished("STOP"))
+                object : TaskCanceller {
+                    override fun cancel() {
+                        cancelled.set(true)
+                    }
+                }
+            },
+        )
+        val gw = RustCoreGateway(fake)
+        val events = gw.streamGenerate(AuthContext(apiKey = "k"), GenerateRequest("m", contents = emptyList()))
+            .take(3)
+            .toList()
+        assertEquals(3, events.size)
+        assertTrue(events[0] is StreamEvent.InteractionId)
+        assertTrue(events[1] is StreamEvent.ThoughtDelta)
+        assertEquals("hello", (events[2] as StreamEvent.TextDelta).text)
+        assertTrue(cancelled.get())
+    }
+
+    @Test
+    fun streamGeneratePropagatesCancelledPartialText() = runTest {
+        val fake = FakeNativeBridge(
+            onStream = { _, _, onEvent, onError, _ ->
+                onEvent(FfiStreamEvent.TextDelta("partial"))
+                onError(CoreException.Cancelled("partial"))
+                object : TaskCanceller {
+                    override fun cancel() {}
+                }
+            },
+        )
+        val gw = RustCoreGateway(fake)
+        try {
+            gw.streamGenerate(AuthContext(apiKey = "k"), GenerateRequest("m", contents = emptyList())).toList()
+            fail("expected CoreError.Cancelled")
+        } catch (err: CoreError.Cancelled) {
+            assertEquals("partial", err.partialText)
+        }
+    }
+
+    @Test
+    fun mapsGenerateCountModelsDrivePromptCryptoAndMarkdown() = runTest {
+        val fake = FakeNativeBridge()
+        val gw = RustCoreGateway(fake)
+        val auth = AuthContext(apiKey = "k", driveAccessToken = "d")
+
+        val req = GenerateRequest(
+            model = "gemini-3.8-flash",
+            systemInstruction = "sys",
+            contents = listOf(
+                Content(
+                    "user",
+                    listOf(
+                        Part.Text("hi", isThought = false, thoughtSignature = "sig"),
+                        Part.InlineData("image/png", "AA=="),
+                        Part.FileData("video/mp4", "https://f"),
+                        Part.FunctionCall("foo", "{}"),
+                        Part.FunctionResponse("foo", "{\"ok\":true}"),
+                    ),
+                ),
+            ),
+            settings = RunSettings(
+                temperature = 0.5,
+                topP = 0.9,
+                topK = 40,
+                maxOutputTokens = 1024,
+                stopSequences = listOf("END"),
+                thinking = ThinkingConfig(ThinkingLevel.HIGH, 2048, includeThoughts = true),
+                mediaResolution = MediaResolution.ULTRA_HIGH,
+                responseMimeType = "application/json",
+                responseSchemaJson = "{}",
+                safety = listOf(SafetySetting("CAT", "THR")),
+            ),
+            tools = ToolsConfig(
+                googleSearch = true,
+                googleMaps = true,
+                urlContext = true,
+                codeExecution = true,
+                functionDeclarationsJson = "[]",
+            ),
+            useInteractionsApi = true,
+            previousInteractionId = "prev",
+        )
+
+        val res = gw.generate(auth, req)
+        assertEquals("id-1", res.interactionId)
+        assertEquals(5, res.contents.first().parts.size)
+        assertEquals(99, gw.countTokens(auth, req).totalTokens)
+        assertEquals(7, gw.estimateTokensLocal("hello"))
+        assertEquals("gemini-4-argon", gw.listModels(auth).single().id)
+
+        val uploadEvents = gw.uploadFile(auth, "/tmp/a", "text/plain", "a").toList()
+        assertTrue(uploadEvents[0] is UploadEvent.Progress)
+        assertTrue(uploadEvents[1] is UploadEvent.Done)
+
+        val mediaEvents = gw.generateMedia(
+            auth,
+            MediaRequest.Speech("gemini-3.8-flash-tts", "hi", listOf("A" to "Puck")),
+        ).toList()
+        assertTrue(mediaEvents[0] is MediaEvent.Progress)
+        assertEquals("audio/wav", (mediaEvents[1] as MediaEvent.Result).mimeType)
+
+        assertEquals("folder-1", gw.driveFindStudioFolder(auth))
+        val (files, next) = gw.driveList(auth, "folder-1", null)
+        assertEquals(1, files.size)
+        assertEquals("tok-2", next)
+        val prompt = StudioPrompt(
+            title = "T",
+            systemInstruction = "S",
+            settings = req.settings,
+            model = "gemini-3.8-flash",
+            chunks = listOf(StudioChunk("user", "x", false, emptyList())),
+            extraJson = "{\"k\":1}",
+        )
+        assertEquals(prompt, gw.parsePromptJson("{}"))
+        assertEquals("{\"k\":1}", gw.serializePromptJson(prompt))
+        assertEquals("f1", gw.driveWritePrompt(auth, null, "folder-1", "n", prompt).id)
+        assertEquals("T", gw.driveReadPrompt(auth, "f1").title)
+        gw.driveRename(auth, "f1", "n2")
+        gw.driveDelete(auth, "f1")
+
+        val md = gw.newMarkdownStream()
+        val blocks = md.append("# hi")
+        assertTrue(blocks[0] is MdBlock.Heading)
+        assertTrue(blocks[1] is MdBlock.Table)
+        assertTrue(blocks[2] is MdBlock.ListBlock)
+        assertTrue(blocks[3] is MdBlock.MathBlock)
+        assertTrue(blocks[4] is MdBlock.Rule)
+        assertEquals(blocks, md.finish())
+
+        val sealed = gw.encrypt(ByteArray(32), byteArrayOf(1, 2, 3))
+        assertArrayEquals(byteArrayOf(1, 2, 3), gw.decrypt(ByteArray(32), sealed))
+        assertEquals("deadbeef", gw.sha256Hex(byteArrayOf(1)))
+    }
+
+    @Test
+    fun liveChannelForwardsEventsAndCommands() = runTest {
+        var sentText: String? = null
+        var closed = false
+        var emitter: ((FfiLiveEvent) -> Unit)? = null
+        val fake = FakeNativeBridge(
+            onLiveConnect = { _, _, onEvent ->
+                emitter = onEvent
+                object : NativeLiveChannel {
+                    override suspend fun sendAudio(pcm16k: ByteArray) {}
+                    override suspend fun sendVideoFrame(jpeg: ByteArray) {}
+                    override suspend fun sendText(text: String) {
+                        sentText = text
+                    }
+                    override suspend fun close() {
+                        closed = true
+                    }
+                }
+            },
+        )
+        val gw = RustCoreGateway(fake)
+        val ch = gw.liveConnect(AuthContext(apiKey = "k"), LiveConfig("gemini-3.8-live"))
+        val firstEvent = async { ch.events.first() }
+        testScheduler.runCurrent()
+        emitter?.invoke(FfiLiveEvent.Transcript("halo", fromUser = false))
+        assertEquals(LiveEvent.Transcript("halo", fromUser = false), firstEvent.await())
+
+        ch.sendText("hi")
+        ch.close()
+        assertEquals("hi", sentText)
+        assertTrue(closed)
+    }
+
+    private class FakeNativeBridge(
+        private val onStream: (
+            (FfiAuthContext, FfiGenerateRequest, (FfiStreamEvent) -> Unit, (CoreException) -> Unit, () -> Unit) -> TaskCanceller
+        )? = null,
+        private val onLiveConnect: (
+            (FfiAuthContext, FfiLiveConfig, (FfiLiveEvent) -> Unit) -> NativeLiveChannel
+        )? = null,
+    ) : NativeBridge {
+        private var lastPrompt: FfiStudioPrompt? = null
+
+        override fun startStreamGenerate(
+            auth: FfiAuthContext,
+            req: FfiGenerateRequest,
+            onEvent: (FfiStreamEvent) -> Unit,
+            onError: (CoreException) -> Unit,
+            onComplete: () -> Unit,
+        ): TaskCanceller = onStream?.invoke(auth, req, onEvent, onError, onComplete)
+            ?: object : TaskCanceller {
+                override fun cancel() {}
+            }.also { onComplete() }
+
+        override suspend fun generate(auth: FfiAuthContext, req: FfiGenerateRequest): FfiGenerateResult {
+            lastPrompt = FfiStudioPrompt(
+                title = "T",
+                systemInstruction = "S",
+                settings = req.settings,
+                model = "gemini-3.8-flash",
+                chunks = listOf(uniffi.aistudio_core.FfiStudioChunk("user", "x", false, emptyList())),
+                extraJson = "{\"k\":1}",
+            )
+            return FfiGenerateResult(
+                contents = listOf(FfiContent("model", req.contents.first().parts)),
+                usage = FfiUsageInfo(1, 2, 0, 3),
+                citations = emptyList(),
+                interactionId = "id-1",
+            )
+        }
+
+        override suspend fun countTokens(auth: FfiAuthContext, req: FfiGenerateRequest) = FfiTokenCount(99)
+        override fun estimateTokensLocal(text: String) = 7
+        override suspend fun listModels(auth: FfiAuthContext) = listOf(
+            FfiModelInfo("gemini-4-argon", "Argon", null, 1000, 500, true, true, false, true),
+        )
+
+        override fun startUploadFile(
+            auth: FfiAuthContext,
+            localPath: String,
+            mimeType: String,
+            displayName: String,
+            onEvent: (FfiUploadEvent) -> Unit,
+            onError: (CoreException) -> Unit,
+            onComplete: () -> Unit,
+        ): TaskCanceller {
+            onEvent(FfiUploadEvent.Progress(5, 10))
+            onEvent(FfiUploadEvent.Done("https://f", mimeType, "files/1"))
+            onComplete()
+            return object : TaskCanceller {
+                override fun cancel() {}
+            }
+        }
+
+        override suspend fun liveConnect(
+            auth: FfiAuthContext,
+            config: FfiLiveConfig,
+            onEvent: (FfiLiveEvent) -> Unit,
+        ): NativeLiveChannel = onLiveConnect!!.invoke(auth, config, onEvent)
+
+        override fun startGenerateMedia(
+            auth: FfiAuthContext,
+            req: FfiMediaRequest,
+            onEvent: (FfiMediaEvent) -> Unit,
+            onError: (CoreException) -> Unit,
+            onComplete: () -> Unit,
+        ): TaskCanceller {
+            onEvent(FfiMediaEvent.Progress(0.5f))
+            onEvent(FfiMediaEvent.Result("audio/wav", byteArrayOf(1, 2)))
+            onComplete()
+            return object : TaskCanceller {
+                override fun cancel() {}
+            }
+        }
+
+        override suspend fun driveFindStudioFolder(auth: FfiAuthContext) = "folder-1"
+        override suspend fun driveList(auth: FfiAuthContext, folderId: String, pageToken: String?) =
+            FfiDriveListPage(listOf(FfiDriveFileMeta("f1", "n", "2026-12-17T00:00:00Z", "application/json")), "tok-2")
+        override suspend fun driveReadPrompt(auth: FfiAuthContext, fileId: String) = lastPrompt!!
+        override suspend fun driveWritePrompt(
+            auth: FfiAuthContext,
+            fileId: String?,
+            folderId: String,
+            name: String,
+            prompt: FfiStudioPrompt,
+        ) = FfiDriveFileMeta("f1", name, "2026-12-17T00:00:00Z", "application/json")
+        override suspend fun driveRename(auth: FfiAuthContext, fileId: String, newName: String) {}
+        override suspend fun driveDelete(auth: FfiAuthContext, fileId: String) {}
+        override fun parsePromptJson(json: String) = lastPrompt!!
+        override fun serializePromptJson(prompt: FfiStudioPrompt) = prompt.extraJson
+        override fun newMarkdownStream(): NativeMarkdownStream {
+            val sample = listOf(
+                FfiMdBlock.Heading(1, listOf(FfiMdInline.Bold(listOf(FfiMdInline.Text("hi"))))),
+                FfiMdBlock.Table(
+                    header = listOf(FfiMdInlineList(listOf(FfiMdInline.Text("A")))),
+                    rows = listOf(FfiMdTableRow(listOf(FfiMdInlineList(listOf(FfiMdInline.Code("1")))))),
+                ),
+                FfiMdBlock.ListBlock(false, listOf(FfiMdBlockList(listOf(FfiMdBlock.Rule)))),
+                FfiMdBlock.MathBlock("x^2"),
+                FfiMdBlock.Rule,
+            )
+            return object : NativeMarkdownStream {
+                override fun append(chunk: String) = sample
+                override fun finish() = sample
+            }
+        }
+        override fun encrypt(masterKey: ByteArray, plain: ByteArray) = plain.reversedArray()
+        override fun decrypt(masterKey: ByteArray, sealed: ByteArray) = sealed.reversedArray()
+        override fun sha256Hex(data: ByteArray) = "deadbeef"
+    }
+}
