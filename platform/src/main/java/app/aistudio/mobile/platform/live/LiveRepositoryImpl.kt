@@ -10,6 +10,7 @@ import android.media.AudioRecord
 import android.media.AudioTrack
 import android.media.MediaRecorder
 import android.media.audiofx.NoiseSuppressor
+import androidx.annotation.RequiresPermission
 import androidx.camera.core.CameraSelector
 import androidx.camera.core.ImageCapture
 import androidx.camera.core.ImageCaptureException
@@ -69,6 +70,7 @@ class LiveRepositoryImpl(
 
     override fun micLevel(): Flow<Float> = levelFlow
 
+    @RequiresPermission(Manifest.permission.RECORD_AUDIO)
     override suspend fun start(config: LiveConfig): LiveChannel {
         closeSession()
         if (!hasPermission(Manifest.permission.RECORD_AUDIO)) {
@@ -207,6 +209,7 @@ class LiveRepositoryImpl(
 
         val lastVideoFrameMillis = AtomicLong(0L)
 
+        @RequiresPermission(Manifest.permission.RECORD_AUDIO)
         fun begin() {
             startPlayback()
             startRecording()
@@ -239,6 +242,7 @@ class LiveRepositoryImpl(
             }
         }
 
+        @RequiresPermission(Manifest.permission.RECORD_AUDIO)
         private fun startRecording() {
             val minBuffer = AudioRecord.getMinBufferSize(
                 SAMPLE_RATE_IN_HZ,
