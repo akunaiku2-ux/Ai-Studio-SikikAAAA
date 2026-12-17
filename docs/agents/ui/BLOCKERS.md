@@ -3,3 +3,8 @@
 - Sandbox tidak memiliki JDK dan Android SDK. `./gradlew --version` gagal sebelum Gradle berjalan karena `JAVA_HOME` tidak disetel dan `java` tidak ditemukan. Resolver Google Maven dan unduhan SDK tidak termasuk host outbound sandbox. Build Android perlu runner dengan JDK, SDK 37, dan akses repositori Gradle/Google.
 - Situs ArtCraft dan antarmuka AI Studio tidak tersedia melalui akses jaringan sandbox; GitHub README ArtCraft ditinjau sebagai sumber berbeda. Peta di bawah adalah rancangan berbasis kontrak, bukan verifikasi produk Desember 2026.
 - `main` hanya memuat LICENSE saat fetch awal. Scaffold bersama dibuat di branch sesi sesuai B.3a. Rust, Platform, dan launcher belum terintegrasi.
+
+## CI dan scaffold bersama
+
+- [PR #1](https://github.com/akunaiku2-ux/Ai-Studio-SikikAAAA/pull/1), job 154318626050: langkah `Install Android SDK platform` gagal exit 127 sebelum tes. `gh run view --log-failed` tidak dapat mengunduh arsip log dari host eksternal; metadata job dan check annotations melalui GitHub API tetap tersedia.
+- `main` masih hanya LICENSE; PR #2 mendefinisikan scaffold berbeda (AGP 8.13, Gradle 8.13). Jangan menimpa file Platform setelah scaffold bersama masuk; sinkronkan dan sesuaikan hanya modul UI. Sampai check hijau jangan merge PR #1.

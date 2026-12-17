@@ -1,9 +1,26 @@
-# Backlog UI
+# Backlog UI — irisan berukuran PR
 
-- [x] Arsip prompt dan periksa `main`.
-- [x] Susun peta UI dan draft bahasa desain.
-- [ ] Validasi scaffold Android dan tema di runner dengan SDK.
-- [ ] Telaah kode dan screenshot referensi; verifikasi fitur lewat dokumentasi publik resmi.
-- [ ] Selesaikan komponen bersama, katalog debug, fake, navigasi, dan layar C.6.
-- [ ] Tambahkan tes reducer, Compose, screenshot empat tema, audit a11y, serta CI hijau.
-- [ ] Integrasi Platform/Rust dan dua putaran audit mandiri.
+Kotak dicentang hanya bila kriteria butir terbukti. `Parsial` berarti kode/dokumen tersedia, bukan kelulusan.
+
+- [ ] C.1/C.9: konsolidasi scaffold dengan PLATFORM; SDK dan resolver bisa build; UI checks hijau di PR dan `main`. Parsial: workflow ada; run awal gagal pada instalasi SDK.
+- [ ] C.2/C.3: audit keenam referensi (kode, tema, tangkapan layar), selesaikan token dan aturan aksesibilitas. Parsial: `docs/design/DESIGN_LANGUAGE.md`.
+- [ ] C.4: cocokkan fitur AI Studio dengan dokumentasi publik resmi dan lengkapi matriks kemampuan model. Parsial: `AISTUDIO_UI_MAP.md` dan `RESEARCH.md`.
+- [ ] C.5: tema, aksen, gerak terbatas dan tes kontras. Parsial: `AiStudioTheme`, tes belum hijau.
+- [ ] C.5: Sym, tonal icons, segmented item, animated sheet close, progress expressive, pil/chip/spring, kartu kode.
+- [ ] C.7: fake chat dan akun terisolasi, skenario lambat/galat/kosong; tes deterministik.
+- [ ] C.7: fake semua repository tambahan; activity katalog debug empat tema dan scenario picker.
+- [ ] C.6.1: navigasi adaptif dan predictive/shared back, ViewModel factory dan SavedStateHandle. Parsial: halaman Compose dengan `rememberSaveable`.
+- [ ] C.6.2–3: top bar/filter model, switcher akun, drawer mode dan pengelompokan riwayat. Parsial: picker chat baru dan pencarian.
+- [ ] C.6.4: feed, sitasi, aksi pesan, thinking duration, code card dan auto-scroll. Parsial: AST, teks parsial, regenerate, thinking expandable.
+- [ ] C.6.5: lampiran dengan SAF/kamera/progres, Live Mode, chip alat. Parsial: composer teks, draf dan token.
+- [ ] C.6.6: run settings tiga tab, validasi dan wiring semua parameter/alat/kemampuan via `updateSession`.
+- [ ] C.6.7: live voice, izin mikrofon, kamera, preview dan transkrip.
+- [ ] C.6.8: media forms, progres, player/pratinjau dan simpan.
+- [ ] C.6.9: CRUD, cari, dan terapkan templat.
+- [ ] C.6.10: tree, sorot kode, ekspor/share dan preview eksternal.
+- [ ] C.6.11: akun/key/Drive, tema dan preferensi lengkap, bantuan dan diagnostik. Parsial: tampilan dan gerak.
+- [ ] C.6.12: onboarding dan keadaan kosong/galat/luring untuk semua mode.
+- [ ] C.8: tes reducer/ViewModel untuk stream, stop, draf, akun, pengaturan; jalankan lint. Parsial: empat tes reducer ditulis.
+- [ ] C.8–9: tes Compose JVM + golden empat tema, scan dependency, laporan CI dan audit performa/a11y.
+- [ ] C.10: verifikasi build terintegrasi Platform/Rust tanpa mengubah wilayah mereka.
+- [ ] C.11–12: dua audit penuh bersih, laporan dengan bukti unit/Compose/golden/lint/main hijau. Semua lima butir DoD masih terbuka.
