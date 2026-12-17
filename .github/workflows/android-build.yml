@@ -162,6 +162,43 @@ jobs:
           GOOGLE_WEB_CLIENT_ID: ${{ secrets.GOOGLE_WEB_CLIENT_ID }}
         run: ./gradlew assembleRelease -PrustBuildType=release -PGOOGLE_WEB_CLIENT_ID="$GOOGLE_WEB_CLIENT_ID" --stacktrace 2>&1 | tee /tmp/gradle-assemble.log
 
+      - name: Verify APK is arm64-v8a only
+        run: |
+          set -euo pipefail
+          apk="$(find app/build/outputs/apk -name '*.apk' -type f -printf '%T@ %p\n' | sort -nr | head -n 1 | cut -d' ' -f2-)"
+          test -n "$apk"
+          size_bytes="$(stat -c%s "$apk")"
+          unzip -l "$apk" > /tmp/apk-listing.txt
+          grep '\.so' /tmp/apk-listing.txt > /tmp/apk-with-so.txt || true
+          bad_lines="$(grep -v 'lib/arm64-v8a/' /tmp/apk-with-so.txt || true)"
+          if [ -n "$bad_lines" ]; then
+            echo "$bad_lines" | while IFS= read -r line; do
+              echo "::error::Library .so non-arm64-v8a di APK: $line"
+            done
+            exit 1
+          fi
+          {
+            echo "### APK"
+            echo "- Berkas: $(basename "$apk")"
+            echo "- Ukuran: $size_bytes bytes"
+            if [ -s /tmp/apk-with-so.txt ]; then
+              echo "- Native libraries: hanya lib/arm64-v8a/"
+              grep '\.so' /tmp/apk-listing.txt | while IFS= read -r line; do echo "  - $line"; done
+            else
+              echo "- Native libraries: tidak ada .so (stub Rust) — ABI tetap arm64-only via abiFilters"
+            fi
+          } >> "$GITHUB_STEP_SUMMARY" 2>/dev/null || true
+          {
+            echo "### APK"
+            echo "- Berkas: $(basename "$apk")"
+            echo "- Ukuran: $size_bytes bytes"
+          } >> "$GITHUB_STEP_SUMMARY"
+          if [ -s /tmp/apk-with-so.txt ]; then
+            echo "- Native libraries: hanya lib/arm64-v8a/" >> "$GITHUB_STEP_SUMMARY"
+          else
+            echo "- Native libraries: tidak ada .so (stub Rust) — ABI tetap arm64-only via abiFilters" >> "$GITHUB_STEP_SUMMARY"
+          fi
+
       - name: Dump Gradle failure excerpt
         if: failure()
         run: |
@@ -174,6 +211,10 @@ jobs:
             echo "===== $log (tail) ====="
             tail -n 60 "$log"
           done
+          if [ -f /tmp/apk-listing.txt ]; then
+            echo "===== APK listing (baris .so) ====="
+            grep '\.so' /tmp/apk-listing.txt || echo "(tidak ada .so)"
+          fi
           echo "===== test reports ====="
           find . -path '*/build/test-results/*' -name '*.xml' | head -20 | xargs -r grep -lE 'failures="[1-9]|errors="[1-9]' || true
           find . -path '*/build/test-results/*' -name '*.txt' -exec echo "--- {} ---" \; -exec head -n 80 {} \; | head -n 300
@@ -190,28 +231,6 @@ jobs:
           retention-days: 3
           if-no-files-found: ignore
 
-      - name: Verify APK is arm64-v8a only
-        run: |
-          set -euo pipefail
-          apk="$(find app/build/outputs/apk -name '*.apk' -type f -printf '%T@ %p\n' | sort -nr | head -n 1 | cut -d' ' -f2-)"
-          test -n "$apk"
-          size_bytes="$(stat -c%s "$apk")"
-          {
-            echo "### APK"
-            echo "- Berkas: $(basename "$apk")"
-            echo "- Ukuran: $size_bytes bytes"
-          } >> "$GITHUB_STEP_SUMMARY"
-          unzip -l "$apk" | grep '\.so' > /tmp/apk-with-so.txt || true
-          if [ -s /tmp/apk-with-so.txt ]; then
-            cat /tmp/apk-with-so.txt
-            if grep -qv 'lib/arm64-v8a/' /tmp/apk-with-so.txt; then
-              echo "::error::APK berisi library .so di luar lib/arm64-v8a/"
-              exit 1
-            fi
-            echo "- Native libraries: hanya lib/arm64-v8a/" >> "$GITHUB_STEP_SUMMARY"
-          else
-            echo "- Native libraries: tidak ada .so (stub Rust) — ABI tetap arm64-only via abiFilters" >> "$GITHUB_STEP_SUMMARY"
-          fi
 
       - name: Upload Room schemas (generated, untuk di-commit)
         if: github.event_name == 'push'

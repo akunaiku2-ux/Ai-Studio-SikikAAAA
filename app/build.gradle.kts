@@ -99,6 +99,18 @@ android {
         resources {
             excludes += "/META-INF/{AL2.0,LGPL2.1}"
         }
+        jniLibs {
+            // APK wajib hanya lib/arm64-v8a/ (C.2.1). abiFilters saja tidak selalu
+            // menyaring .so multi-ABI dari AAR dependensi (mis. graphics-path),
+            // jadi ABI lain disingkirkan eksplisit di sini; CI memverifikasi ulang.
+            excludes += listOf(
+                "lib/x86/**",
+                "lib/x86_64/**",
+                "lib/armeabi-v7a/**",
+                "lib/mips/**",
+                "lib/mips64/**",
+            )
+        }
     }
 
     testOptions {
