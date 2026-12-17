@@ -93,7 +93,7 @@ impl FfiLiveChannel {
         runtime::run_on_runtime(async move { inner.send_text(text).await }).await
     }
 
-    pub async fn close(&self) -> CoreResult<()> {
+    pub async fn close_session(&self) -> CoreResult<()> {
         let inner = Arc::clone(&self.inner);
         runtime::run_on_runtime(async move { inner.close().await }).await
     }

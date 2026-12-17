@@ -154,6 +154,12 @@ where
                     sleep_or_cancel(client.cfg.retry_base_delay, cancel).await?;
                     if let Ok(Some(server_offset)) = query_upload_offset(client, &upload_url).await
                     {
+                        if server_offset > total_bytes {
+                            return Err(CoreError::Parse {
+                                detail: "server reported upload offset beyond file length"
+                                    .to_owned(),
+                            });
+                        }
                         if server_offset != offset {
                             file.seek(SeekFrom::Start(server_offset))
                                 .await
@@ -404,6 +410,113 @@ mod tests {
         assert!(matches!(
             events.last(),
             Some(FfiUploadEvent::Done { name, mime_type, .. }) if name == "files/demo1" && mime_type == "text/plain"
+        ));
+    }
+
+    #[tokio::test]
+    async fn resumable_upload_empty_file_and_query_recovery() {
+        let server = MockServer::start().await;
+        let client = mock_gemini(&server.uri()); // chunk_size = 16
+
+        // 1. 0-byte file
+        let empty = NamedTempFile::new().unwrap();
+        let empty_url = format!("{}/upload-session/empty", server.uri());
+        Mock::given(method("POST"))
+            .and(path("/upload/v1beta/files"))
+            .and(header("x-goog-upload-header-content-length", "0"))
+            .respond_with(
+                ResponseTemplate::new(200).insert_header("x-goog-upload-url", empty_url.as_str()),
+            )
+            .mount(&server)
+            .await;
+        Mock::given(method("POST"))
+            .and(path("/upload-session/empty"))
+            .and(header("x-goog-upload-offset", "0"))
+            .and(headers("x-goog-upload-command", vec!["upload", "finalize"]))
+            .respond_with(ResponseTemplate::new(200).set_body_json(json!({
+                "file": {
+                    "name": "files/empty",
+                    "uri": "https://generativelanguage.googleapis.com/v1beta/files/empty",
+                    "mimeType": "text/plain",
+                    "state": "ACTIVE"
+                }
+            })))
+            .mount(&server)
+            .await;
+        let mut empty_events = Vec::new();
+        upload_file(
+            &client,
+            &auth(),
+            empty.path().to_str().unwrap(),
+            "text/plain",
+            "empty.txt",
+            &CancelToken::new(),
+            |e| empty_events.push(e),
+        )
+        .await
+        .unwrap();
+        assert!(matches!(
+            empty_events.last(),
+            Some(FfiUploadEvent::Done { name, .. }) if name == "files/empty"
+        ));
+
+        // 2. Transient 503 on first chunk -> query reports offset 16 -> resume from offset 16
+        let mut tmp = NamedTempFile::new().unwrap();
+        tmp.write_all(b"0123456789abcdefXYZ").unwrap(); // 19 bytes
+        tmp.flush().unwrap();
+        let rec_url = format!("{}/upload-session/rec", server.uri());
+        Mock::given(method("POST"))
+            .and(path("/upload/v1beta/files"))
+            .and(header("x-goog-upload-header-content-length", "19"))
+            .respond_with(
+                ResponseTemplate::new(200).insert_header("x-goog-upload-url", rec_url.as_str()),
+            )
+            .mount(&server)
+            .await;
+        Mock::given(method("POST"))
+            .and(path("/upload-session/rec"))
+            .and(header("x-goog-upload-offset", "0"))
+            .and(header("x-goog-upload-command", "upload"))
+            .respond_with(ResponseTemplate::new(503))
+            .mount(&server)
+            .await;
+        Mock::given(method("POST"))
+            .and(path("/upload-session/rec"))
+            .and(header("x-goog-upload-command", "query"))
+            .respond_with(
+                ResponseTemplate::new(200).insert_header("x-goog-upload-size-received", "16"),
+            )
+            .mount(&server)
+            .await;
+        Mock::given(method("POST"))
+            .and(path("/upload-session/rec"))
+            .and(header("x-goog-upload-offset", "16"))
+            .and(headers("x-goog-upload-command", vec!["upload", "finalize"]))
+            .respond_with(ResponseTemplate::new(200).set_body_json(json!({
+                "file": {
+                    "name": "files/rec",
+                    "uri": "https://generativelanguage.googleapis.com/v1beta/files/rec",
+                    "mimeType": "text/plain",
+                    "state": "ACTIVE"
+                }
+            })))
+            .mount(&server)
+            .await;
+        let mut rec_events = Vec::new();
+        upload_file(
+            &client,
+            &auth(),
+            tmp.path().to_str().unwrap(),
+            "text/plain",
+            "rec.txt",
+            &CancelToken::new(),
+            |e| rec_events.push(e),
+        )
+        .await
+        .unwrap();
+        assert!(matches!(
+            rec_events.last(),
+            Some(FfiUploadEvent::Done { name, .. }) if name == "files/rec"
         ));
     }
 }

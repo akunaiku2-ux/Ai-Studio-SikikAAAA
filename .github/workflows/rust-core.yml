@@ -77,8 +77,11 @@ jobs:
             echo "OK: rustfmt clean"
           fi
 
-          echo "=== cargo clippy ==="
-          if ! cargo clippy --manifest-path rust-core/Cargo.toml --all-targets --message-format=short -- -D warnings >/tmp/clippy.log 2>&1; then
+          echo "=== cargo clippy (--lib, no dev-dep unification) ==="
+          if ! (
+            cargo clippy --manifest-path rust-core/Cargo.toml --lib --message-format=short -- -D warnings &&
+            cargo clippy --manifest-path rust-core/Cargo.toml --all-targets --message-format=short -- -D warnings
+          ) >/tmp/clippy.log 2>&1; then
             FAILED=1
             cat /tmp/clippy.log
             tail -c 24000 /tmp/clippy.log > /tmp/clippy_tail.log
@@ -198,6 +201,18 @@ jobs:
             readelf -lW "$SO" | grep -E "LOAD"
             readelf -dW "$SO" | grep -E "NEEDED" || true
           } | tee /tmp/elf_metrics.txt
+          BAD_ALIGN="$(readelf -lW "$SO" | awk '$1 == "LOAD" && $NF != "0x4000" && $NF != "0x10000" { print }')"
+          if [[ -n "$BAD_ALIGN" ]]; then
+            echo "ERROR: Found LOAD segment without >=16 KB alignment:" >&2
+            echo "$BAD_ALIGN" >&2
+            exit 1
+          fi
+          BAD_NEEDED="$(readelf -dW "$SO" | grep -E "NEEDED" | grep -E "libssl|libcrypto|libc\+\+_shared" || true)"
+          if [[ -n "$BAD_NEEDED" ]]; then
+            echo "ERROR: Found forbidden dynamic library dependency:" >&2
+            echo "$BAD_NEEDED" >&2
+            exit 1
+          fi
           python3 - <<'PY'
           import base64, gzip, pathlib
           data = pathlib.Path("/tmp/elf_metrics.txt").read_bytes()
@@ -235,7 +250,18 @@ jobs:
 
       - name: Compile :rustbridge release Kotlin (push to main)
         if: github.event_name == 'push'
-        run: ./gradlew :rustbridge:compileReleaseKotlin -PskipRustBuild --no-daemon
+        run: |
+          set -uo pipefail
+          if ! ./gradlew :rustbridge:compileReleaseKotlin -PskipRustBuild --no-daemon >/tmp/gradle_rel.log 2>&1; then
+            cat /tmp/gradle_rel.log
+            python3 - <<'PY'
+          import base64, gzip, pathlib
+          data = pathlib.Path("/tmp/gradle_rel.log").read_bytes()[-16000:]
+          enc = base64.b64encode(gzip.compress(data, 9)).decode("ascii")
+          print(f"::error title=GRADLE_RELEASE_LOG::{enc}")
+          PY
+            exit 1
+          fi
 
       - name: Upload libaistudio_core.so artifact
         uses: actions/upload-artifact@v7

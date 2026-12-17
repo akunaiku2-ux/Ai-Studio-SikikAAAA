@@ -8,9 +8,9 @@
 
 ## ADR-002: TLS `rustls` + `ring` + `webpki-roots` via `tls_backend_preconfigured`
 - **Konteks**: C.2.1 melarang `openssl`/`openssl-sys`/`native-tls`. Di `reqwest 0.13`, default TLS adalah `aws-lc-rs` + `rustls-platform-verifier`.
-- **Opsi**: (a) `reqwest` 0.13 default (`aws-lc-rs` + `rustls-platform-verifier`), (b) `reqwest` 0.13 `rustls-no-provider` + `rustls` (`ring`) + `webpki-roots 0.26` via `tls_backend_preconfigured`, (c) bertahan di `reqwest` 0.12.
+- **Opsi**: (a) `reqwest` 0.13 default (`aws-lc-rs` + `rustls-platform-verifier`), (b) `reqwest` 0.13 `rustls-no-provider` + `rustls` (`ring`) + `webpki-roots 1.0` via `tls_backend_preconfigured`, (c) bertahan di `reqwest` 0.12.
 - **Keputusan**: (b).
-- **Alasan**: `rustls-platform-verifier` di Android mewajibkan inisialisasi JNI (`init_hosted`) dan artefak AAR Maven khusus serta pernah menolak sertifikat tanpa OCSP responder. `aws-lc-sys` mengompilasi kode C besar dan rawan bentrok simbol `OPENSSL_free`/`sdallocx` di Android. Dengan `ring` + `webpki-roots 0.26`, `reqwest` dan `tokio-tungstenite 0.30` berbagi satu provider kripto dan satu tabel root CA tanpa inisialisasi JNI dan tanpa OpenSSL.
+- **Alasan**: `rustls-platform-verifier` di Android mewajibkan inisialisasi JNI (`init_hosted`) dan artefak AAR Maven khusus serta pernah menolak sertifikat tanpa OCSP responder. `aws-lc-sys` mengompilasi kode C besar dan rawan bentrok simbol `OPENSSL_free`/`sdallocx` di Android. Dengan `ring` + `webpki-roots 1.0`, `reqwest` dan `tokio-tungstenite 0.30` berbagi satu provider kripto dan satu tabel root CA tanpa inisialisasi JNI dan tanpa OpenSSL.
 
 ## ADR-003: Satu Runtime Tokio Terbatas via `OnceLock` (Tanpa `uniffi/tokio`)
 - **Konteks**: C.2.5 mewajibkan satu runtime multi-thread kecil via `OnceLock` dengan jumlah thread terbatas demi baterai dan RAM.

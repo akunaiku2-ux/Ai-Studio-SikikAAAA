@@ -170,7 +170,7 @@ internal class UniffiNativeBridge(private val inner: FfiCoreBridge) : NativeBrid
             override suspend fun sendAudio(pcm16k: ByteArray) = ch.sendAudio(pcm16k)
             override suspend fun sendVideoFrame(jpeg: ByteArray) = ch.sendVideoFrame(jpeg)
             override suspend fun sendText(text: String) = ch.sendText(text)
-            override suspend fun close() = ch.close()
+            override suspend fun close() = ch.closeSession()
         }
     }
 

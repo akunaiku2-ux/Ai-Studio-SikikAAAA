@@ -168,10 +168,11 @@ impl GeminiClient {
     pub async fn list_models(&self, auth: &FfiAuthContext) -> CoreResult<Vec<FfiModelInfo>> {
         let api_key = Self::require_api_key(auth)?;
         let url = format!("{}/v1beta/models", self.cfg.gemini_base_url);
+        const MAX_MODEL_PAGES: usize = 50;
         let mut all = Vec::new();
         let mut page_token: Option<String> = None;
 
-        loop {
+        for _ in 0..MAX_MODEL_PAGES {
             let token_ref = page_token.clone();
             let page: wire::ListModelsResponse = with_retry(&self.cfg, || async {
                 let mut rb = self
