@@ -50,6 +50,7 @@ tokio = { version = "1", default-features = false, features = [
     "sync",
     "fs",
     "io-util",
+    "macros",
 ] }
 tokio-tungstenite = { version = "0.30", features = ["rustls-tls-webpki-roots"] }
 uniffi = { version = "=0.33.0", default-features = false, features = ["macro-scaffolding"] }

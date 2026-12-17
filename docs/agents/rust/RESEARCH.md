@@ -112,7 +112,7 @@ Autentikasi: header HTTP `x-goog-api-key` (dan header `x-goog-api-key` pada hand
 | `reqwest` | `0.13.5` | `default-features = false`, fitur `rustls-no-provider`, `json`, `http2`, `charset`, `gzip`, `query` (streaming memakai `response.chunk().await`). Menghindari `aws-lc-sys` dan `native-tls`. |
 | `rustls` | `0.23` | `default-features = false`, fitur `ring`, `std`, `tls12`, `logging` + `webpki-roots = "0.26"` via `tls_backend_preconfigured` agar tidak memanggil `rustls-platform-verifier` (butuh JNI init di Android). |
 | `tokio-tungstenite` | `0.30.0` | `rustls-tls-webpki-roots` (berbagi `rustls 0.23` & `webpki-roots 0.26`, nol duplikasi tabel root CA). |
-| `tokio` | `1` | `rt-multi-thread`, `net`, `time`, `sync`, `fs`, `io-util`. |
+| `tokio` | `1` | `rt-multi-thread`, `net`, `time`, `sync`, `fs`, `io-util`, `macros`. |
 | `pulldown-cmark` | `0.13` | `default-features = false` (tanpa HTML renderer/CLI), mendukung `ENABLE_TABLES` & `ENABLE_MATH`. |
 | `aes-gcm` | `0.10` | AES-256-GCM + `aead::OsRng` (`getrandom`). |
 | `sha2` / `hex` / `base64` / `zeroize` | `0.10` / `0.4` / `0.22` / `1.8` | Kriptografi & encoding murni Rust. |
