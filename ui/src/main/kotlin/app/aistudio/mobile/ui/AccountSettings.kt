@@ -13,6 +13,7 @@ import app.aistudio.mobile.contract.Account
 import app.aistudio.mobile.contract.DriveScopeMode
 import app.aistudio.mobile.contract.UiDependencies
 import app.aistudio.mobile.designsystem.SegmentedGroup
+import app.aistudio.mobile.designsystem.StudioProgress
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.launch
 
@@ -83,7 +84,7 @@ internal fun AccountSettings(deps: UiDependencies, account: Account?) {
                 act(null) { deps.library.sync() }
             }) { Text(stringResource(R.string.settings_sync)) }
         }
-        if (syncStatus == "syncing") LinearProgressIndicator(Modifier.fillMaxWidth())
+        if (syncStatus == "syncing") StudioProgress(Modifier.fillMaxWidth())
         if (syncStatus.startsWith("error:")) Text(stringResource(R.string.settings_sync_error), color = MaterialTheme.colorScheme.error)
         TextButton(enabled = !pending, onClick = { confirmSignOut = true }) { Text(stringResource(R.string.settings_sign_out)) }
         if (confirmSignOut) AlertDialog(onDismissRequest = { confirmSignOut = false },
@@ -101,7 +102,7 @@ internal fun AccountSettings(deps: UiDependencies, account: Account?) {
         if (checks.isEmpty()) Text(stringResource(R.string.settings_diagnostics_empty))
         else checks.forEach { (name, status) -> Text("$name: $status") }
     }
-    if (pending) LinearProgressIndicator(Modifier.fillMaxWidth())
+    if (pending) StudioProgress(Modifier.fillMaxWidth())
     message?.let { Text(stringResource(it), color = if (error) MaterialTheme.colorScheme.error else MaterialTheme.colorScheme.onSurface) }
     HorizontalDivider()
 }

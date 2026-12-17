@@ -19,6 +19,7 @@ import androidx.compose.ui.text.font.FontStyle
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.withStyle
 import androidx.compose.ui.unit.dp
+import app.aistudio.mobile.designsystem.StudioProgress
 import app.aistudio.mobile.contract.*
 
 @Composable
@@ -50,7 +51,7 @@ internal fun ChatMessageContent(message: ChatMessage, markdown: MarkdownService,
             }
             if (expanded) Text(thoughts, style = MaterialTheme.typography.bodyMedium)
         }
-        if (message.isStreaming) LinearProgressIndicator(Modifier.fillMaxWidth())
+        if (message.isStreaming) StudioProgress(Modifier.fillMaxWidth())
         MarkdownBlocks(blocks, wrapCode)
         CitationLinks(message.citations)
     }

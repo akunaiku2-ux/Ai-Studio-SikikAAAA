@@ -18,6 +18,7 @@ import androidx.media3.ui.PlayerView
 import app.aistudio.mobile.contract.*
 import app.aistudio.mobile.designsystem.SegmentedGroup
 import coil3.compose.AsyncImage
+import app.aistudio.mobile.designsystem.StudioProgress
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
@@ -82,9 +83,7 @@ internal fun GenerateMediaScreen(deps: UiDependencies, onBack: () -> Unit) {
             }
         }
         if (busy) {
-            val fraction = progress
-            if (fraction == null) LinearProgressIndicator(Modifier.fillMaxWidth())
-            else LinearProgressIndicator(progress = { fraction }, modifier = Modifier.fillMaxWidth())
+            StudioProgress(Modifier.fillMaxWidth(), fraction = progress)
             TextButton(onClick = { generation?.cancel() }) { Text(stringResource(R.string.stop_chat)) }
         } else Button(enabled = request != null && !saving, onClick = {
             val task = request ?: return@Button

@@ -18,6 +18,7 @@ import app.aistudio.mobile.contract.Part
 import app.aistudio.mobile.contract.UploadEvent
 import app.aistudio.mobile.designsystem.AiModalSheet
 import app.aistudio.mobile.designsystem.LocalSheetClose
+import app.aistudio.mobile.designsystem.StudioProgress
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
@@ -96,9 +97,7 @@ internal fun AttachmentPicker(
             }
         }
         if (job != null) {
-            val fraction = progress
-            if (fraction == null) LinearProgressIndicator(Modifier.fillMaxWidth())
-            else LinearProgressIndicator(progress = { fraction }, modifier = Modifier.fillMaxWidth())
+            StudioProgress(Modifier.fillMaxWidth(), fraction = progress)
         }
         error?.let { Text(stringResource(it), color = MaterialTheme.colorScheme.error) }
     }

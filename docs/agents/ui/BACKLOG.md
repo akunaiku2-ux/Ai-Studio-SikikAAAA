@@ -2,11 +2,11 @@
 
 Kotak dicentang hanya bila kriteria butir terbukti. `Parsial` berarti kode/dokumen tersedia, bukan kelulusan.
 
-- [ ] C.1/C.9: konsolidasi scaffold dengan PLATFORM; SDK dan resolver bisa build; UI checks hijau di PR dan `main`. Scaffold di main sudah diadopsi; run 50080770635 lulus SDK 36 dan scan native, gagal pada Gradle.
+- [ ] C.1/C.9: konsolidasi scaffold dengan PLATFORM; SDK dan resolver bisa build; UI checks hijau di PR dan `main`. Scaffold di main sudah diadopsi; run PR 50087383679 lulus unit dan lint. Guard dan bukti CI main masih terbuka.
 - [ ] C.2/C.3: audit keenam referensi (kode, tema, tangkapan layar), selesaikan token dan aturan aksesibilitas. Parsial: `docs/design/DESIGN_LANGUAGE.md`.
 - [ ] C.4: cocokkan fitur AI Studio dengan dokumentasi publik resmi dan lengkapi matriks kemampuan model. Parsial: `AISTUDIO_UI_MAP.md` dan `RESEARCH.md`.
 - [ ] C.5: tema, aksen, gerak terbatas dan tes kontras. Parsial: `AiStudioTheme`, tes belum hijau.
-- [ ] C.5: Sym, tonal icons, segmented item, animated sheet close, progress expressive, pil/chip/spring, kartu kode.
+- [ ] C.5: Sym, tonal icons, segmented item, animated sheet close, progress expressive, pil/chip/spring, kartu kode. Progres wavy dan jalur statis reduce motion ditulis.
 - [ ] C.7: fake chat dan akun terisolasi, skenario lambat/galat/kosong. Kode dan tes ada; belum lulus runner.
 - [ ] C.7: fake semua repository tambahan. Activity katalog debug empat tema dan scenario picker sudah ditulis; fake mendukung transkrip Live teks dan gambar; preview kamera, audio/video serta ekspor belum didukung.
 - [ ] C.6.1: navigasi adaptif dan predictive/shared back, ViewModel factory dan SavedStateHandle. Parsial: halaman Compose dengan `rememberSaveable`.
