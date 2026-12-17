@@ -33,50 +33,57 @@ where
         });
     }
 
-    match req {
-        FfiMediaRequest::Image {
-            model,
-            prompt,
-            aspect_ratio,
-            count,
-        } => {
-            generate_image(
-                client,
-                api_key,
+    let fut = async {
+        match req {
+            FfiMediaRequest::Image {
                 model,
                 prompt,
                 aspect_ratio,
-                *count,
-                &mut on_event,
-            )
-            .await
-        }
-        FfiMediaRequest::Video {
-            model,
-            prompt,
-            aspect_ratio,
-            image_base64,
-        } => {
-            generate_video(
-                client,
-                api_key,
+                count,
+            } => {
+                generate_image(
+                    client,
+                    api_key,
+                    model,
+                    prompt,
+                    aspect_ratio,
+                    *count,
+                    &mut on_event,
+                )
+                .await
+            }
+            FfiMediaRequest::Video {
                 model,
                 prompt,
                 aspect_ratio,
-                image_base64.as_deref(),
-                cancel,
-                &mut on_event,
-            )
-            .await
+                image_base64,
+            } => {
+                generate_video(
+                    client,
+                    api_key,
+                    model,
+                    prompt,
+                    aspect_ratio,
+                    image_base64.as_deref(),
+                    cancel,
+                    &mut on_event,
+                )
+                .await
+            }
+            FfiMediaRequest::Speech {
+                model,
+                text,
+                voices,
+            } => generate_speech(client, api_key, model, text, voices, &mut on_event).await,
+            FfiMediaRequest::Music { model, prompt } => {
+                generate_music(client, api_key, model, prompt, &mut on_event).await
+            }
         }
-        FfiMediaRequest::Speech {
-            model,
-            text,
-            voices,
-        } => generate_speech(client, api_key, model, text, voices, &mut on_event).await,
-        FfiMediaRequest::Music { model, prompt } => {
-            generate_music(client, api_key, model, prompt, &mut on_event).await
-        }
+    };
+    tokio::select! {
+        biased;
+        () = cancel.cancelled() => Err(CoreError::Cancelled { partial_text: String::new() }),
+        res = fut => res,
     }
 }
 
@@ -313,6 +320,7 @@ fn is_same_origin_host(base_url: &str, target_url: &str) -> bool {
     };
     base.host_str().is_some()
         && base.host_str() == target.host_str()
+        && base.port_or_known_default() == target.port_or_known_default()
         && (target.scheme() == "https" || target.scheme() == base.scheme())
 }
 
@@ -359,7 +367,68 @@ async fn generate_speech<F: FnMut(FfiMediaEvent)>(
         }
     });
     let val = client.post_json_with_retry(&url, api_key, &body).await?;
-    emit_inline_media_from_generate(&val, "audio/wav", on_event)
+    let mut emit = |ev| match ev {
+        FfiMediaEvent::Result { mime_type, bytes } => {
+            let (mime_type, bytes) = wrap_raw_pcm_as_wav(mime_type, bytes);
+            on_event(FfiMediaEvent::Result { mime_type, bytes });
+        }
+        other => on_event(other),
+    };
+    emit_inline_media_from_generate(&val, "audio/wav", &mut emit)
+}
+
+/// Wraps headerless 16-bit signed little-endian PCM returned by Gemini TTS (`audio/l16` or
+/// `audio/pcm`) in a 44-byte RIFF/WAVE header so ExoPlayer and MediaStore can play and save it.
+fn wrap_raw_pcm_as_wav(mime_type: String, bytes: Vec<u8>) -> (String, Vec<u8>) {
+    let lower = mime_type.trim().to_ascii_lowercase();
+    let base = lower.split(';').next().unwrap_or("").trim();
+    if base != "audio/l16" && base != "audio/pcm" {
+        return (mime_type, bytes);
+    }
+    let Ok(data_len) = u32::try_from(bytes.len()) else {
+        return (mime_type, bytes);
+    };
+    let Some(riff_size) = data_len.checked_add(36) else {
+        return (mime_type, bytes);
+    };
+    let sample_rate = parse_mime_u32_param(&lower, "rate")
+        .unwrap_or(24_000)
+        .clamp(1, 384_000);
+    let channels = parse_mime_u32_param(&lower, "channels")
+        .unwrap_or(1)
+        .clamp(1, 8) as u16;
+    let bits_per_sample: u16 = 16;
+    let block_align = channels * (bits_per_sample / 8);
+    let byte_rate = sample_rate.saturating_mul(u32::from(block_align));
+
+    let mut wav = Vec::with_capacity(44 + bytes.len());
+    wav.extend_from_slice(b"RIFF");
+    wav.extend_from_slice(&riff_size.to_le_bytes());
+    wav.extend_from_slice(b"WAVE");
+    wav.extend_from_slice(b"fmt ");
+    wav.extend_from_slice(&16u32.to_le_bytes());
+    wav.extend_from_slice(&1u16.to_le_bytes());
+    wav.extend_from_slice(&channels.to_le_bytes());
+    wav.extend_from_slice(&sample_rate.to_le_bytes());
+    wav.extend_from_slice(&byte_rate.to_le_bytes());
+    wav.extend_from_slice(&block_align.to_le_bytes());
+    wav.extend_from_slice(&bits_per_sample.to_le_bytes());
+    wav.extend_from_slice(b"data");
+    wav.extend_from_slice(&data_len.to_le_bytes());
+    wav.extend_from_slice(&bytes);
+    ("audio/wav".to_owned(), wav)
+}
+
+fn parse_mime_u32_param(lower_mime: &str, key: &str) -> Option<u32> {
+    for part in lower_mime.split(';').skip(1) {
+        let Some((k, v)) = part.split_once('=') else {
+            continue;
+        };
+        if k.trim() == key {
+            return v.trim().trim_matches('"').parse::<u32>().ok();
+        }
+    }
+    None
 }
 
 async fn generate_music<F: FnMut(FfiMediaEvent)>(
@@ -663,5 +732,29 @@ mod tests {
             "https://generativelanguage.googleapis.com",
             "https://storage.googleapis.com/bucket/signed.mp4"
         ));
+        assert!(!is_same_origin_host(
+            "https://generativelanguage.googleapis.com",
+            "https://generativelanguage.googleapis.com:8443/v1beta/files/x"
+        ));
+    }
+
+    #[test]
+    fn tts_wraps_raw_pcm_l16_as_wav_and_keeps_wav_unchanged() {
+        let pcm = vec![0x01, 0x02, 0x03, 0x04];
+        let (mime, wav) =
+            wrap_raw_pcm_as_wav("audio/L16;codec=pcm;rate=24000".to_owned(), pcm.clone());
+        assert_eq!(mime, "audio/wav");
+        assert_eq!(wav.len(), 48);
+        assert_eq!(&wav[0..4], b"RIFF");
+        assert_eq!(u32::from_le_bytes([wav[4], wav[5], wav[6], wav[7]]), 40);
+        assert_eq!(&wav[8..12], b"WAVE");
+        assert_eq!(u16::from_le_bytes([wav[22], wav[23]]), 1);
+        assert_eq!(u32::from_le_bytes([wav[24], wav[25], wav[26], wav[27]]), 24_000);
+        assert_eq!(&wav[40..44], &4u32.to_le_bytes());
+        assert_eq!(&wav[44..], &pcm[..]);
+
+        let (kept_mime, kept) = wrap_raw_pcm_as_wav("audio/wav".to_owned(), b"RIFF...".to_vec());
+        assert_eq!(kept_mime, "audio/wav");
+        assert_eq!(kept, b"RIFF...");
     }
 }

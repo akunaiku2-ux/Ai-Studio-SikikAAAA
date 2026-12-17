@@ -1,6 +1,8 @@
 use std::fmt::Debug;
 use std::sync::{Arc, Mutex};
 
+use zeroize::Zeroize;
+
 use crate::crypto;
 use crate::drive::{codec, DriveClient};
 use crate::error::{CoreError, CoreResult};
@@ -315,11 +317,17 @@ impl FfiCoreBridge {
     }
 
     pub fn encrypt(&self, master_key: Vec<u8>, plain: Vec<u8>) -> CoreResult<Vec<u8>> {
-        crypto::encrypt(&master_key, &plain)
+        let mut key = master_key;
+        let res = crypto::encrypt(&key, &plain);
+        key.zeroize();
+        res
     }
 
     pub fn decrypt(&self, master_key: Vec<u8>, sealed: Vec<u8>) -> CoreResult<Vec<u8>> {
-        crypto::decrypt(&master_key, &sealed)
+        let mut key = master_key;
+        let res = crypto::decrypt(&key, &sealed);
+        key.zeroize();
+        res
     }
 
     pub fn sha256_hex(&self, data: Vec<u8>) -> String {

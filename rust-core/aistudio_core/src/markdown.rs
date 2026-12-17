@@ -78,7 +78,7 @@ impl MarkdownLexer {
     }
 
     fn advance_scanner(&mut self) {
-        let mut commit_at: Option<(usize, Vec<FfiMdBlock>)> = None;
+        let mut candidate_splits: Vec<usize> = Vec::new();
         let mut trigger_full_reparse = false;
 
         let mut pos = self.scan_pos;
@@ -126,15 +126,7 @@ impl MarkdownLexer {
                     && !self.pending_has_link_def
                     && is_safe_commit_trigger(line)
                 {
-                    let prefix = &self.pending[..split];
-                    #[cfg(test)]
-                    {
-                        self.total_bytes_parsed += prefix.len();
-                    }
-                    let parsed = parse_markdown(prefix);
-                    if !ends_with_unclosed_code_block(&parsed) {
-                        commit_at = Some((split, parsed));
-                    }
+                    candidate_splits.push(split);
                 }
                 self.last_blank_end = None;
             }
@@ -162,6 +154,20 @@ impl MarkdownLexer {
             self.reset_pending_state();
             self.pending_has_link_def = true;
             return;
+        }
+
+        let mut commit_at: Option<(usize, Vec<FfiMdBlock>)> = None;
+        for split in candidate_splits.into_iter().rev() {
+            let prefix = &self.pending[..split];
+            #[cfg(test)]
+            {
+                self.total_bytes_parsed += prefix.len();
+            }
+            let parsed = parse_markdown(prefix);
+            if !ends_with_unclosed_code_block(&parsed) {
+                commit_at = Some((split, parsed));
+                break;
+            }
         }
 
         if let Some((split, parsed)) = commit_at {
@@ -737,6 +743,24 @@ mod tests {
         assert!(
             lexer.total_bytes_parsed < doc.len() * 6,
             "parsed {} bytes for {} byte doc",
+            lexer.total_bytes_parsed,
+            doc.len()
+        );
+    }
+
+    #[test]
+    fn single_append_of_large_doc_is_linear() {
+        let mut doc = String::new();
+        for i in 0..400 {
+            doc.push_str(&format!("Paragraph number {i} with **bold** text.\n\n"));
+        }
+        let mut lexer = MarkdownLexer::new();
+        let snap = lexer.append(&doc);
+        assert_eq!(snap.len(), 400);
+        assert_eq!(snap, lexer.finish());
+        assert!(
+            lexer.total_bytes_parsed < doc.len() * 3,
+            "single append parsed {} bytes for {} byte doc",
             lexer.total_bytes_parsed,
             doc.len()
         );

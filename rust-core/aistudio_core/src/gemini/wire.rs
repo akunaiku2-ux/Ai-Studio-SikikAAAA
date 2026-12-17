@@ -353,6 +353,16 @@ pub fn parse_stream_chunk(
     if let Some(usage) = extract_usage(val) {
         events.push(FfiStreamEvent::Usage { usage });
     }
+    if finish_reason.is_none() {
+        if let Some(reason) = val
+            .get("promptFeedback")
+            .and_then(|pf| pf.get("blockReason"))
+            .and_then(Value::as_str)
+            .filter(|r| !r.is_empty() && *r != "BLOCK_REASON_UNSPECIFIED")
+        {
+            finish_reason = Some(reason.to_owned());
+        }
+    }
     if let Some(reason) = finish_reason {
         events.push(FfiStreamEvent::Finished { reason });
     }
