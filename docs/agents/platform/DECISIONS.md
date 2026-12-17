@@ -114,3 +114,7 @@ Konsekuensi yang disengaja:
 2. minSdk diselaraskan ke 28 mengikuti scaffold `main` — D13 direvisi pada poin minSdk (targetSdk/compileSdk tetap 36).
 3. `main` mendaftarkan katalog `ui`/`rust` di `settings.gradle.kts` dan terbukti berfungsi di Gradle 8.14.8 (CI RUST hijau), jadi penundaan registrasi pada keputusan awal kami gugur.
 4. CI Android kini memasang toolchain Rust + cargo-ndk + NDK karena `:rustbridge:preBuild` menjalankan `scripts/build-rust.sh` melalui task `buildRust` milik RUST — setup meniru `rust-core.yml`.
+
+## D15 — Task agregasi Hilt dimatikan (`enableAggregatingTask = false`)
+
+`hiltAggregateDepsDebug` gagal dengan `NoSuchMethodError: com.squareup.javapoet.ClassName.canonicalName()` di classpath worker plugin Hilt pada kombinasi Hilt 2.56.2 + KSP 2.2.20 + Gradle 8.14.8 — isu dikenal (google/dagger#4976, #4048). Memaksa versi JavaPoet di konfigurasi proyek tidak menjangkau classpath worker plugin. Workaround terbukti: `hilt { enableAggregatingTask = false }` di `:app`; agregasi dilakukan annotation processor via classpath seperti biasa. Dampak: inkremental multi-modul sedikit lebih lambat, tidak ada perubahan semantik.

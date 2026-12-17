@@ -120,6 +120,15 @@ android {
     }
 }
 
+hilt {
+    // Task agregasi deps Hilt gagal di worker classpath
+    // (NoSuchMethodError ClassName.canonicalName — dagger#4976 dkk.)
+    // pada kombinasi Hilt 2.56.2 + KSP2 + Gradle 8.14.
+    // Agregasi via classpath annotation processing tetap berfungsi
+    // untuk arsitektur satu modul aplikasi ini. Lihat DECISIONS D15.
+    enableAggregatingTask = false
+}
+
 dependencies {
     implementation(project(":contract"))
     implementation(project(":rustbridge"))
