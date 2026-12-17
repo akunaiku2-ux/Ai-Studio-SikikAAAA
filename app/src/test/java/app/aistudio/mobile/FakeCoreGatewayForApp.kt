@@ -97,6 +97,7 @@ class FakeCoreGatewayForApp : CoreGateway {
 
     override fun newMarkdownStream(): MarkdownStream = object : MarkdownStream {
         override fun append(chunk: String): List<MdBlock> = emptyList()
+        override fun finish(): List<MdBlock> = emptyList()
     }
 
     override fun encrypt(masterKey: ByteArray, plain: ByteArray): ByteArray = plain
