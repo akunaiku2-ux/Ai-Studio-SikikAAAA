@@ -164,40 +164,38 @@ jobs:
 
       - name: Verify APK is arm64-v8a only
         run: |
-          set -euo pipefail
-          apk="$(find app/build/outputs/apk -name '*.apk' -type f -printf '%T@ %p\n' | sort -nr | head -n 1 | cut -d' ' -f2-)"
-          test -n "$apk"
-          size_bytes="$(stat -c%s "$apk")"
-          unzip -l "$apk" > /tmp/apk-listing.txt
-          grep '\.so' /tmp/apk-listing.txt > /tmp/apk-with-so.txt || true
-          bad_lines="$(grep -v 'lib/arm64-v8a/' /tmp/apk-with-so.txt || true)"
-          if [ -n "$bad_lines" ]; then
-            echo "$bad_lines" | while IFS= read -r line; do
-              echo "::error::Library .so non-arm64-v8a di APK: $line"
-            done
-            exit 1
-          fi
-          {
-            echo "### APK"
-            echo "- Berkas: $(basename "$apk")"
-            echo "- Ukuran: $size_bytes bytes"
-            if [ -s /tmp/apk-with-so.txt ]; then
-              echo "- Native libraries: hanya lib/arm64-v8a/"
-              grep '\.so' /tmp/apk-listing.txt | while IFS= read -r line; do echo "  - $line"; done
-            else
-              echo "- Native libraries: tidak ada .so (stub Rust) — ABI tetap arm64-only via abiFilters"
-            fi
-          } >> "$GITHUB_STEP_SUMMARY" 2>/dev/null || true
-          {
-            echo "### APK"
-            echo "- Berkas: $(basename "$apk")"
-            echo "- Ukuran: $size_bytes bytes"
-          } >> "$GITHUB_STEP_SUMMARY"
-          if [ -s /tmp/apk-with-so.txt ]; then
-            echo "- Native libraries: hanya lib/arm64-v8a/" >> "$GITHUB_STEP_SUMMARY"
-          else
-            echo "- Native libraries: tidak ada .so (stub Rust) — ABI tetap arm64-only via abiFilters" >> "$GITHUB_STEP_SUMMARY"
-          fi
+          python3 - <<'PY'
+          import os, sys, zipfile
+          from pathlib import Path
+
+          apks = sorted(Path("app/build/outputs/apk").rglob("*.apk"), key=lambda p: p.stat().st_mtime, reverse=True)
+          if not apks:
+              print("::error::Tidak ada APK ditemukan untuk diverifikasi")
+              sys.exit(1)
+          apk = apks[0]
+          names = zipfile.ZipFile(apk).namelist()
+          sos = [n for n in names if n.endswith(".so")]
+          bad = [n for n in sos if not n.startswith("lib/arm64-v8a/")]
+          for line in sos:
+              print(f"native-lib: {line}")
+          if bad:
+              for line in bad:
+                  print(f"::error::Library .so non-arm64-v8a di APK: {line}")
+              sys.exit(1)
+          summary_path = os.environ.get("GITHUB_STEP_SUMMARY", "")
+          if summary_path:
+              with open(summary_path, "a", encoding="utf-8") as fh:
+                  fh.write("### APK\n")
+                  fh.write(f"- Berkas: {apk.name}\n")
+                  fh.write(f"- Ukuran: {apk.stat().st_size} bytes\n")
+                  if sos:
+                      fh.write("- Native libraries: hanya lib/arm64-v8a/\n")
+                      for line in sos:
+                          fh.write(f"  - {line}\n")
+                  else:
+                      fh.write("- Native libraries: tidak ada .so (stub Rust) - ABI tetap arm64-only via abiFilters\n")
+          print(f"OK arm64-only: {apk} ({len(sos)} native libraries)")
+          PY
 
       - name: Dump Gradle failure excerpt
         if: failure()
