@@ -338,7 +338,7 @@ jobs:
           fi
           AAR="rustbridge/build/outputs/aar/rustbridge-release.aar"
           test -f "$AAR"
-          JNI_ENTRIES="$(unzip -Z1 "$AAR" | grep '^jni/' | sort)"
+          JNI_ENTRIES="$((unzip -Z1 "$AAR" | grep '^jni/' | grep -v '/$' || true) | sort | paste -sd, -)"
           if [[ "$JNI_ENTRIES" != "jni/arm64-v8a/libaistudio_core.so" ]]; then
             echo "::error title=AAR_ABI_CHECK::Unexpected JNI entries in release AAR: ${JNI_ENTRIES}"
             exit 1
