@@ -15,7 +15,7 @@
 - [x] **T-13**: Jembatan UniFFI (`ffi.rs`, `bin/uniffi_bindgen.rs`) mengekspos seluruh `CoreGateway`.
 - [x] **T-14**: Skrip `scripts/build-rust.sh <debug|release>` + modul Gradle `:rustbridge` (`RustCoreFactory`, `RustCoreGateway`, `NativeBridge`, `Mappers`, `consumer-rules.pro`, task `buildRust` → `preBuild`) + unit test JVM dengan fake binding.
 - [x] **T-15**: Workflow CI `.github/workflows/rust-core.yml` sesuai Treaty B.7 & C.6 + validasi YAML.
-- [x] **T-16**: Dorong ke GitHub, buka PR (`#5`, `#6`, `#8`), verifikasi seluruh check CI hijau (fmt, clippy, test, bebas OpenSSL, build `.so`, `:rustbridge` compile + unit test, scaffold compile), perbaiki semua kegagalan CI.
-- [x] **T-17**: Merge PR ke `main` (`23c0309`, `9054ee3`, `4ca76e9`), pantau run CI `push` ke `main` (`#50067057473`, `#50080948027`, build `release` `.so` hijau), catat ukuran `.so` (4.294.008 byte / 4,10 MiB; 2.141.281 byte ZIP) di `SIZE.md`.
-- [x] **T-18**: Audit diri bertahap (Putaran 1–5, Treaty B.8.4) sampai dua putaran berturut-turut tanpa temuan baru, plus audit integrasi lintas-agen terhadap PR `#2` (PR `#8` & Issue `#9` `for:platform`).
+- [x] **T-16**: Dorong ke GitHub, buka PR (`#5`, `#6`, `#8`, `#15`, `#18`), verifikasi seluruh check CI hijau (fmt, clippy, test, bebas OpenSSL, build `.so`, `:rustbridge` compile + unit test, scaffold & `Android Build` compile), perbaiki semua kegagalan CI.
+- [x] **T-17**: Merge PR ke `main` (`23c0309`, `9054ee3`, `4ca76e9`, `d6ced01`, `3fbb7f1`), pantau run CI `push` ke `main` (`#50118150876` & `Android Build` `#50118150853`, build `release` `.so` & APK R8 hijau), catat ukuran `.so` (4.314.480 byte / 4,11 MiB; 2.151.308 byte ZIP) di `SIZE.md`.
+- [x] **T-18**: Audit diri bertahap (Putaran 1–7, Treaty B.8.4) sampai bersih tanpa temuan baru, plus audit integrasi lintas-agen terhadap `:app`/`:platform` (PR `#2`, `#13`, `#14`) dan PR `#1` `[ui]` (PR `#8`, `#15`, `#18`; Issue `#9`, `#16` `for:platform`; Issue `#17` `for:ui`; Issue `#11` ditutup).
 - [x] **T-19**: Tulis `FINAL_REPORT.md` lengkap berbasis bukti, pastikan CI `main` hijau, kirim ringkasan akhir.
