@@ -3,7 +3,7 @@
     deny(clippy::unwrap_used, clippy::expect_used, clippy::panic)
 )]
 
-use std::collections::{HashMap, HashSet};
+use std::collections::{BTreeMap, HashSet};
 use std::sync::Arc;
 use std::time::Instant;
 
@@ -115,7 +115,7 @@ where
     let mut interaction_id: Option<String> = None;
     let mut finished = false;
     let mut resumed_once = false;
-    let mut pending_calls: HashMap<i64, (String, String)> = HashMap::new();
+    let mut pending_calls: BTreeMap<i64, (String, String)> = BTreeMap::new();
     let mut seen_citations: HashSet<String> = HashSet::new();
 
     loop {

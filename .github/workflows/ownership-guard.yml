@@ -1,0 +1,125 @@
+# Ownership Guard — pemilik: PLATFORM (Treaty B.2/B.4.4/C.8.2).
+# Memastikan PR hanya menyentuh path milik agen berdasarkan awalan branch.
+# Label `scaffold` membypass guard untuk PR scaffold awal (B.3a);
+# branch arena/* diperlakukan sebagai agen platform sesi ini.
+name: Ownership Guard
+
+on:
+  pull_request:
+    branches: [main]
+
+permissions:
+  contents: read
+  pull-requests: read
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  guard:
+    name: Periksa kepemilikan path
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - name: Checkout (full history)
+        uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+
+      - name: Check changed paths against branch owner
+        env:
+          GH_TOKEN: ${{ github.token }}
+          HEAD_REF: ${{ github.head_ref }}
+          BASE_REF: ${{ github.base_ref }}
+          PR_NUMBER: ${{ github.event.pull_request.number }}
+        run: |
+          python3 - <<'PY'
+          import fnmatch, json, os, subprocess, sys
+
+          head = os.environ["HEAD_REF"]
+          base = os.environ["BASE_REF"]
+          pr = os.environ["PR_NUMBER"]
+
+          labels = []
+          try:
+              out = subprocess.check_output(
+                  ["gh", "pr", "view", pr, "--json", "labels"],
+                  text=True, timeout=30,
+              )
+              labels = [x["name"] for x in json.loads(out).get("labels", [])]
+          except Exception as exc:
+              print(f"::warning::Tidak dapat membaca label PR ({exc}); lanjut tanpa label.")
+
+          if "scaffold" in labels:
+              print("Label scaffold ditemukan — guard dilewati (Treaty B.3a).")
+              sys.exit(0)
+
+          changed = subprocess.check_output(
+              ["git", "diff", "--name-only", f"origin/{base}...HEAD"], text=True,
+          ).splitlines()
+          changed = [c.strip() for c in changed if c.strip()]
+          if not changed:
+              print("Tidak ada file berubah.")
+              sys.exit(0)
+
+          shared = ["contract/**", "docs/treaty/**"]
+          rules = {
+              "rust": [
+                  "rust-core/**", "rustbridge/**", "scripts/build-rust.sh",
+                  "gradle/rust.versions.toml", ".github/workflows/rust-core.yml",
+                  "docs/agents/rust/**",
+              ],
+              "platform": [
+                  "app/**", "platform/**", "build.gradle.kts", "settings.gradle.kts",
+                  "gradle.properties", ".gitignore",
+                  "gradle/libs.versions.toml", "gradle/wrapper/**",
+                  ".github/workflows/android-build.yml",
+                  ".github/workflows/ownership-guard.yml", ".github/CODEOWNERS",
+                  "README.md", "README_SETUP_GCP.md", "proguard/**",
+                  "docs/agents/platform/**",
+              ],
+              "ui": [
+                  "designsystem/**", "ui/**", "gradle/ui.versions.toml",
+                  ".github/workflows/ui-checks.yml", "docs/design/**",
+                  "docs/agents/ui/**",
+              ],
+          }
+
+          if head.startswith("rust/"):
+              owner = "rust"
+          elif head.startswith("platform/") or head.startswith("arena/"):
+              owner = "platform"
+          elif head.startswith("ui/"):
+              owner = "ui"
+          else:
+              print(f"::error::Awalan branch tidak dikenal: {head} (pakai rust/, platform/, atau ui/).")
+              sys.exit(1)
+
+          treaty_amendment = "treaty-amendment" in labels
+          violations = []
+          for path in changed:
+              allowed = list(rules[owner])
+              if path.startswith("contract/") or path.startswith("docs/treaty/"):
+                  if treaty_amendment:
+                      allowed = shared
+                  else:
+                      # Kontrak/docs treaty hanya boleh diubah lewat amandemen B.6.
+                      other = "rust" if owner != "rust" else "ui"
+                      violations.append(
+                          f"{path} -> butuh PR amandemen berlabel treaty-amendment (B.6), bukan branch {owner}"
+                      )
+                      continue
+              if not any(fnmatch.fnmatch(path, pattern) for pattern in allowed):
+                  violations.append(f"{path} -> di luar wilayah {owner} (Treaty B.2)")
+
+          if violations:
+              print("::error::Ownership Guard gagal. File di luar wilayah agen:")
+              for violation in violations:
+                  print(f"  - {violation}")
+              print("Keluarkan file tersebut dari PR, atau pindahkan ke branch pemiliknya,")
+              print("atau (untuk scaffold awal) beri label: scaffold.")
+              sys.exit(1)
+
+          print(f"OK: {len(changed)} file berubah semuanya milik {owner} (branch {head}).")
+          PY

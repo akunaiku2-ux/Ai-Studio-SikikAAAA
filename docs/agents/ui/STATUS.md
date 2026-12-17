@@ -1,5 +1,3 @@
 # Status UI
 
-Scaffold `main` telah diadopsi. Run `50085532977` menolak Material 3 1.5.0 stabil pada metadata AAR karena membutuhkan SDK/AGP lebih tinggi dari baseline bersama. Pin Expressive awal `1.5.0-alpha01` diajukan untuk diverifikasi pada PR #1. Pengaturan kini menampilkan tahapan setup berdasarkan akun, API Key dan Drive (opsional), dengan tes pemetaan status. XML bilingual dan diff diperiksa; tes Android dan DoD belum lulus.
-
-Riwayat chat kini dikelompokkan dengan hari kalender zona waktu perangkat dan diurutkan dari terbaru. Tes batas tengah malam dan tujuh hari ditambahkan. Run Expressive SDK 36 `50085978764` telah melewati persiapan SDK; hasil Gradle masih belum terverifikasi saat catatan ini ditulis.
+Run PR `50085978764` pada `9b86494` hijau untuk tes unit dan lint Android dengan Material 3 `1.5.0-alpha01`, serta menerbitkan `ui-reports`. Hasil itu mendahului pengelompokan riwayat dan perubahan baseline Platform. PR #1 konflik setelah Platform #2 masuk ke `main` (`c7962c4`); baseline telah diselaraskan dengan mempertahankan hanya perubahan wilayah UI. Verifikasi ulang diperlukan pada HEAD terkini sebelum merge. Tes Compose JVM, golden dan seluruh DoD belum terpenuhi.

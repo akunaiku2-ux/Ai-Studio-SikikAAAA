@@ -47,7 +47,11 @@ kotlin {
     }
 }
 
-val rustProfile: String = providers.gradleProperty("rustProfile").orNull
+val rustProfile: String = providers.gradleProperty("rustProfile")
+    .orElse(providers.gradleProperty("rustBuildType"))
+    .orNull
+    ?.lowercase()
+    ?.takeIf { it == "debug" || it == "release" }
     ?: if (gradle.startParameter.taskNames.any { it.contains("Release", ignoreCase = true) }) {
         "release"
     } else {
@@ -59,6 +63,16 @@ val buildRust by tasks.registering(Exec::class) {
     description = "Builds libaistudio_core.so (arm64-v8a) and generates UniFFI Kotlin bindings."
     workingDir = rootProject.projectDir
     commandLine("bash", "scripts/build-rust.sh", rustProfile)
+    inputs.property("rustProfile", rustProfile)
+    inputs.file(rootProject.file("scripts/build-rust.sh"))
+    inputs.file(rootProject.file("rust-core/Cargo.toml"))
+    inputs.files(
+        fileTree(rootProject.file("rust-core/aistudio_core")) {
+            exclude("target/**")
+        },
+    )
+    outputs.file(layout.projectDirectory.file("src/main/jniLibs/arm64-v8a/libaistudio_core.so"))
+    outputs.dir(uniffiBindingsDir)
     onlyIf { !project.hasProperty("skipRustBuild") }
 }
 

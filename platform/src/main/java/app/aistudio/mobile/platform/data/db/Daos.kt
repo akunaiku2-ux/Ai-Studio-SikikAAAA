@@ -1,0 +1,155 @@
+package app.aistudio.mobile.platform.data.db
+
+import androidx.room.Dao
+import androidx.room.Insert
+import androidx.room.OnConflictStrategy
+import androidx.room.Query
+import kotlinx.coroutines.flow.Flow
+
+@Dao
+interface AccountDao {
+    @Query("SELECT * FROM accounts ORDER BY createdAtMillis ASC")
+    fun observeAll(): Flow<List<AccountEntity>>
+
+    @Query("SELECT * FROM accounts WHERE isActive = 1 LIMIT 1")
+    fun observeActive(): Flow<AccountEntity?>
+
+    @Query("SELECT * FROM accounts WHERE isActive = 1 LIMIT 1")
+    suspend fun getActive(): AccountEntity?
+
+    @Query("SELECT * FROM accounts WHERE id = :id")
+    suspend fun getById(id: String): AccountEntity?
+
+    @Insert(onConflict = OnConflictStrategy.REPLACE)
+    suspend fun upsert(account: AccountEntity)
+
+    @Query("UPDATE accounts SET isActive = 0")
+    suspend fun clearActive()
+
+    @Query("DELETE FROM accounts WHERE id = :id")
+    suspend fun deleteById(id: String)
+
+    @Query("SELECT id FROM accounts ORDER BY createdAtMillis ASC LIMIT 1")
+    suspend fun firstId(): String?
+}
+
+@Dao
+interface ChatSessionDao {
+    @Query(
+        "SELECT * FROM chat_sessions WHERE accountId = :accountId AND " +
+            "(:query IS NULL OR :query = '' OR title LIKE '%' || :query || '%') " +
+            "ORDER BY updatedAtMillis DESC",
+    )
+    fun observeForAccount(accountId: String, query: String?): Flow<List<ChatSessionEntity>>
+
+    @Query("SELECT * FROM chat_sessions WHERE id = :id")
+    suspend fun getById(id: String): ChatSessionEntity?
+
+    @Query("SELECT * FROM chat_sessions WHERE accountId = :accountId AND driveFileId = :driveFileId LIMIT 1")
+    suspend fun getByDriveFileId(accountId: String, driveFileId: String): ChatSessionEntity?
+
+    @Query("SELECT * FROM chat_sessions WHERE accountId = :accountId")
+    suspend fun listForAccount(accountId: String): List<ChatSessionEntity>
+
+    @Insert(onConflict = OnConflictStrategy.REPLACE)
+    suspend fun upsert(session: ChatSessionEntity)
+
+    @Query("DELETE FROM chat_sessions WHERE id = :id")
+    suspend fun deleteById(id: String)
+
+    @Query("DELETE FROM chat_sessions WHERE accountId = :accountId")
+    suspend fun deleteForAccount(accountId: String)
+}
+
+@Dao
+interface ChatMessageDao {
+    @Query("SELECT * FROM chat_messages WHERE sessionId = :sessionId ORDER BY createdAtMillis ASC, id ASC")
+    fun observeForSession(sessionId: String): Flow<List<ChatMessageEntity>>
+
+    @Query("SELECT * FROM chat_messages WHERE sessionId = :sessionId ORDER BY createdAtMillis ASC, id ASC")
+    suspend fun listForSession(sessionId: String): List<ChatMessageEntity>
+
+    @Query("SELECT * FROM chat_messages WHERE id = :id")
+    suspend fun getById(id: String): ChatMessageEntity?
+
+    @Insert(onConflict = OnConflictStrategy.REPLACE)
+    suspend fun upsert(message: ChatMessageEntity)
+
+    @Query("DELETE FROM chat_messages WHERE id = :id")
+    suspend fun deleteById(id: String)
+
+    @Query("DELETE FROM chat_messages WHERE sessionId = :sessionId AND createdAtMillis >= :fromMillis")
+    suspend fun deleteFrom(sessionId: String, fromMillis: Long)
+
+    @Query("DELETE FROM chat_messages WHERE sessionId = :sessionId")
+    suspend fun deleteForSession(sessionId: String)
+
+    @Query("DELETE FROM chat_messages WHERE accountId = :accountId")
+    suspend fun deleteForAccount(accountId: String)
+}
+
+@Dao
+interface TemplateDao {
+    @Query("SELECT * FROM templates WHERE accountId = :accountId ORDER BY title ASC")
+    fun observeForAccount(accountId: String): Flow<List<TemplateEntity>>
+
+    @Insert(onConflict = OnConflictStrategy.REPLACE)
+    suspend fun upsert(template: TemplateEntity)
+
+    @Query("DELETE FROM templates WHERE id = :id")
+    suspend fun deleteById(id: String)
+
+    @Query("DELETE FROM templates WHERE accountId = :accountId")
+    suspend fun deleteForAccount(accountId: String)
+}
+
+@Dao
+interface SyncDao {
+    @Query("SELECT * FROM sync_queue WHERE accountId = :accountId ORDER BY createdAtMillis ASC, opId ASC")
+    suspend fun pendingForAccount(accountId: String): List<SyncOpEntity>
+
+    @Insert(onConflict = OnConflictStrategy.REPLACE)
+    suspend fun enqueue(op: SyncOpEntity)
+
+    @Query("DELETE FROM sync_queue WHERE opId = :opId")
+    suspend fun deleteById(opId: Long)
+
+    @Query("DELETE FROM sync_queue WHERE accountId = :accountId AND sessionId = :sessionId AND kind = 'upsert'")
+    suspend fun clearUpsertsForSession(accountId: String, sessionId: String)
+
+    @Query("DELETE FROM sync_queue WHERE accountId = :accountId")
+    suspend fun deleteForAccount(accountId: String)
+}
+
+@Dao
+interface ModelCacheDao {
+    @Query("SELECT * FROM model_cache WHERE accountId = :accountId ORDER BY displayName ASC")
+    fun observeForAccount(accountId: String): Flow<List<ModelEntity>>
+
+    @Query("DELETE FROM model_cache WHERE accountId = :accountId")
+    suspend fun clearForAccount(accountId: String)
+
+    @Insert(onConflict = OnConflictStrategy.REPLACE)
+    suspend fun insertAll(models: List<ModelEntity>)
+
+    @Query("DELETE FROM model_cache WHERE accountId = :accountId")
+    suspend fun deleteForAccount(accountId: String)
+}
+
+@Dao
+interface ArtifactDao {
+    @Query("SELECT * FROM artifacts WHERE sessionId = :sessionId ORDER BY path ASC")
+    fun observeForSession(sessionId: String): Flow<List<ArtifactEntity>>
+
+    @Query("SELECT * FROM artifacts WHERE sessionId = :sessionId")
+    suspend fun listForSession(sessionId: String): List<ArtifactEntity>
+
+    @Insert(onConflict = OnConflictStrategy.REPLACE)
+    suspend fun insertAll(items: List<ArtifactEntity>)
+
+    @Query("DELETE FROM artifacts WHERE sessionId = :sessionId")
+    suspend fun deleteForSession(sessionId: String)
+
+    @Query("DELETE FROM artifacts WHERE accountId = :accountId")
+    suspend fun deleteForAccount(accountId: String)
+}

@@ -34,4 +34,5 @@ dependencies {
     api(libs.kotlinx.coroutines.core)
     api(libs.androidx.lifecycle.common)
     api(libs.androidx.camera.core)
+    testImplementation(libs.junit)
 }

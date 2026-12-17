@@ -1,0 +1,49 @@
+# CI_AUDIT — Audit folder `.github/workflows/` (C.8.3)
+
+Audit baca-saja atas seluruh workflow yang ada di `main` pada saat pengerjaan.
+Workflow milik agen lain hanya dilaporkan lewat Issue bila ada temuan; tidak
+pernah diedit oleh platform.
+
+## Yang diaudit
+
+| Workflow | Pemilik (B.2) | Cache | Pemicu | Concurrency | Debug/Release |
+|---|---|---|---|---|---|
+| `android-build.yml` | platform | Gradle `setup-gradle@v4`; Rust `rust-cache@v2` kondisional | `push`→`main`, `pull_request`→`main`, dengan `paths` presisi | grup per-workflow+ref, cancel-in-progress | PR: debug; push main: release+R8 |
+| `ownership-guard.yml` | platform | tidak perlu cache | `pull_request`→`main` saja | sama seperti di atas | — (skrip Python, tanpa build) |
+| `rust-core.yml` | rust | — | — | — | Belum ada di repo saat audit ini (milik RUST) |
+| `ui-checks.yml` | ui | — | — | — | Belum ada di repo saat audit ini (milik UI) |
+
+## Pemeriksaan (instruksi audit CI/CD pemilik proyek)
+
+1. **Cache sesuai teknologi nyata, tanpa ganda yang bentrok** — ✅
+   Gradle hanya lewat `gradle/actions/setup-gradle@v4`; `setup-java` tidak
+   memakai `cache: 'gradle'`. Rust hanya bila `scripts/build-rust.sh` ada
+   (`Swatinem/rust-cache@v2`, `workspaces: rust-core -> target`) plus cache
+   biner `cargo-ndk` terpisah yang tidak bertabrakan.
+2. **Tanpa pemicu ganda** — ✅ `push` hanya ke `main`, `pull_request` hanya ke
+   `main`. `android-build.yml` memakai `paths` berisi modul yang memengaruhi
+   APK + workflow itu sendiri, sehingga PR dokumentasi agen lain tidak
+   membakar kuota build APK.
+3. **Concurrency** — ✅ `group: ${{ github.workflow }}-${{ github.ref }}`,
+   `cancel-in-progress: true` pada kedua workflow.
+4. **Debug di PR, release hanya di push** — ✅ termasuk langkah Rust
+   (`debug` untuk PR, `release` untuk push) dan unggah artefak APK berumur
+   pendek (7 hari).
+5. **YAML valid** — ✅ divalidasi dengan PyYAML (`yaml.safe_load`) sebelum PR;
+   ringkasan teknologi + cache dicantumkan di header komentar workflow dan
+   wajib diulang di deskripsi PR.
+6. **Permissions minimal** — ✅ `contents: read` (guard juga
+   `pull-requests: read` untuk membaca label). Versi action dipin ke rilis
+   utama yang dikenal (`actions/checkout@v4`, `actions/setup-java@v4`,
+   `gradle/actions/setup-gradle@v4`, `android-actions/setup-android@v3`,
+   `actions/cache@v4`, `actions/upload-artifact@v4`). `timeout-minutes`
+   terpasang di setiap job.
+
+## Temuan di luar wilayah (hanya dicatat)
+
+- `rust-core.yml` dan `ui-checks.yml` belum ada — masing-masing pemilik
+  (RUST/UI) yang membuatnya sesuai B.7. Bila nanti sudah ada, audit ini
+  diulang dan temuan dilaporkan sebagai Issue `for:rust`/`for:ui`.
+- Label GitHub `scaffold`, `treaty-amendment`, `for:rust`, `for:ui` harus
+  ada di repo agar guard dan alur Issue bekerja; pembuatan label adalah
+  tindakan repo satu kali (platform membuatnya lewat `gh label create`).

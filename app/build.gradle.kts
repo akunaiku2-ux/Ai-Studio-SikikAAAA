@@ -1,11 +1,38 @@
-// STUB-OWNER: platform
-import org.jetbrains.kotlin.gradle.dsl.JvmTarget
+import java.util.Properties
 
 plugins {
     alias(libs.plugins.android.application)
     alias(libs.plugins.kotlin.android)
     alias(libs.plugins.kotlin.compose)
+    alias(libs.plugins.ksp)
+    alias(libs.plugins.hilt.android)
 }
+
+// GOOGLE_WEB_CLIENT_ID (Treaty C.2.3): -PGOOGLE_WEB_CLIENT_ID > local.properties >
+// env GOOGLE_WEB_CLIENT_ID > "" (build tetap hijau; onboarding menampilkan petunjuk).
+val localProperties = Properties().apply {
+    val localPropsFile = rootProject.file("local.properties")
+    if (localPropsFile.isFile) {
+        localPropsFile.inputStream().use { load(it) }
+    }
+}
+val googleWebClientId: String =
+    providers.gradleProperty("GOOGLE_WEB_CLIENT_ID").orNull
+        ?: localProperties.getProperty("GOOGLE_WEB_CLIENT_ID")
+        ?: System.getenv("GOOGLE_WEB_CLIENT_ID")
+        ?: ""
+val googleWebClientIdEscaped = googleWebClientId.replace("\\", "\\\\").replace("\"", "\\\"")
+
+// Penandatanganan release opsional via keystore.properties (di-gitignore):
+// storeFile=..., storePassword=..., keyAlias=..., keyPassword=...
+// Tanpa itu, release CI ditandatangani kunci debug HANYA untuk verifikasi R8.
+val keystoreProperties = Properties().apply {
+    val ksFile = file("keystore.properties")
+    if (ksFile.isFile) {
+        ksFile.inputStream().use { load(it) }
+    }
+}
+val hasReleaseSigning = keystoreProperties.getProperty("storeFile") != null
 
 android {
     namespace = "app.aistudio.mobile"
@@ -17,9 +44,41 @@ android {
         targetSdk = 36
         versionCode = 1
         versionName = "0.1.0"
-
+        testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
+        // Kunci ABI Treaty B.3/C.2.1: APK hanya boleh berisi lib/arm64-v8a/.
         ndk {
             abiFilters += "arm64-v8a"
+        }
+        buildConfigField("String", "GOOGLE_WEB_CLIENT_ID", "\"$googleWebClientIdEscaped\"")
+    }
+
+    signingConfigs {
+        create("release") {
+            if (hasReleaseSigning) {
+                storeFile = file(keystoreProperties.getProperty("storeFile"))
+                storePassword = keystoreProperties.getProperty("storePassword")
+                keyAlias = keystoreProperties.getProperty("keyAlias")
+                keyPassword = keystoreProperties.getProperty("keyPassword")
+            }
+        }
+    }
+
+    buildTypes {
+        debug {
+            // applicationId debug sengaja sama: SHA-1 debug & release didaftarkan sama-sama.
+        }
+        release {
+            signingConfig = if (hasReleaseSigning) {
+                signingConfigs.getByName("release")
+            } else {
+                signingConfigs.getByName("debug")
+            }
+            isMinifyEnabled = true
+            isShrinkResources = true
+            proguardFiles(
+                getDefaultProguardFile("proguard-android-optimize.txt"),
+                rootProject.file("proguard/proguard-rules.pro"),
+            )
         }
     }
 
@@ -32,12 +91,42 @@ android {
         sourceCompatibility = JavaVersion.VERSION_17
         targetCompatibility = JavaVersion.VERSION_17
     }
+    kotlinOptions {
+        jvmTarget = "17"
+    }
+
+    packaging {
+        resources {
+            excludes += "/META-INF/{AL2.0,LGPL2.1}"
+        }
+        jniLibs {
+            // APK wajib hanya lib/arm64-v8a/ (C.2.1). abiFilters saja tidak selalu
+            // menyaring .so multi-ABI dari AAR dependensi (mis. graphics-path),
+            // jadi ABI lain disingkirkan eksplisit di sini; CI memverifikasi ulang.
+            excludes += listOf(
+                "lib/x86/**",
+                "lib/x86_64/**",
+                "lib/armeabi-v7a/**",
+                "lib/mips/**",
+                "lib/mips64/**",
+            )
+        }
+    }
+
+    testOptions {
+        unitTests {
+            isIncludeAndroidResources = true
+        }
+    }
 }
 
-kotlin {
-    compilerOptions {
-        jvmTarget.set(JvmTarget.JVM_17)
-    }
+hilt {
+    // Task agregasi deps Hilt gagal di worker classpath
+    // (NoSuchMethodError ClassName.canonicalName — dagger#4976 dkk.)
+    // pada kombinasi Hilt 2.56.2 + KSP2 + Gradle 8.14.
+    // Agregasi via classpath annotation processing tetap berfungsi
+    // untuk arsitektur satu modul aplikasi ini. Lihat DECISIONS D15.
+    enableAggregatingTask = false
 }
 
 dependencies {
@@ -45,7 +134,15 @@ dependencies {
     implementation(project(":rustbridge"))
     implementation(project(":platform"))
     implementation(project(":ui"))
+
+    implementation(libs.androidx.core.ktx)
     implementation(libs.androidx.activity.compose)
-    implementation(platform(libs.androidx.compose.bom))
-    implementation(libs.androidx.compose.ui)
+    implementation(libs.androidx.lifecycle.runtime.ktx)
+    implementation(libs.androidx.core.splashscreen)
+    implementation(libs.androidx.work.runtime.ktx)
+    implementation(libs.hilt.android)
+    ksp(libs.hilt.compiler)
+
+    testImplementation(libs.junit)
+    testImplementation(libs.kotlinx.coroutines.test)
 }
