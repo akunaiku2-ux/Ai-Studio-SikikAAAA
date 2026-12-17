@@ -115,7 +115,10 @@ if ! grep -q "class FfiCoreBridge" "$EXPECTED_KT"; then
 fi
 
 if [[ "$PROFILE" == "release" ]]; then
-  LLVM_STRIP="$(find "$ANDROID_NDK_HOME/toolchains/llvm/prebuilt" -maxdepth 3 -name llvm-strip -type f | head -n 1 || true)"
+  LLVM_STRIP="$(find "$ANDROID_NDK_HOME/toolchains/llvm/prebuilt" -maxdepth 3 -name llvm-strip \( -type f -o -type l \) | head -n 1 || true)"
+  if [[ -z "$LLVM_STRIP" || ! -x "$LLVM_STRIP" ]]; then
+    LLVM_STRIP="$(command -v llvm-strip || true)"
+  fi
   if [[ -z "$LLVM_STRIP" || ! -x "$LLVM_STRIP" ]]; then
     echo "ERROR: llvm-strip not found inside $ANDROID_NDK_HOME" >&2
     exit 1
