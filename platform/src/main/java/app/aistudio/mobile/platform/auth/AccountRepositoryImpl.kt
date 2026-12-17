@@ -6,7 +6,6 @@ import android.util.Base64
 import androidx.credentials.CredentialManager
 import androidx.credentials.CustomCredential
 import androidx.credentials.GetCredentialRequest
-import androidx.credentials.GetGoogleIdOption
 import androidx.credentials.exceptions.GetCredentialCancellationException
 import androidx.credentials.exceptions.GetCredentialException
 import androidx.credentials.exceptions.GetCredentialProviderConfigurationException
@@ -21,7 +20,8 @@ import app.aistudio.mobile.platform.data.db.AccountEntity
 import app.aistudio.mobile.platform.data.db.AiStudioDatabase
 import app.aistudio.mobile.platform.secure.SecureStore
 import com.google.android.gms.auth.api.identity.AuthorizationResult
-import com.google.android.gms.auth.api.identity.GoogleIdTokenCredential
+import com.google.android.libraries.identity.googleid.GetGoogleIdOption
+import com.google.android.libraries.identity.googleid.GoogleIdTokenCredential
 import com.google.android.gms.auth.api.identity.Identity
 import com.google.android.gms.common.api.ApiException
 import com.google.android.gms.common.api.Scope
@@ -77,7 +77,7 @@ class AccountRepositoryImpl(
             ) {
                 return Result.failure(IllegalStateException("Respons login bukan kredensial Google yang dikenal."))
             }
-            val googleCredential = GoogleIdTokenCredential.createFrom(credential)
+            val googleCredential = GoogleIdTokenCredential.createFrom(credential.data)
             val claims = parseIdTokenClaims(googleCredential.idToken)
             val email = claims.optString("email")
             val subject = claims.optString("sub").ifBlank { email }

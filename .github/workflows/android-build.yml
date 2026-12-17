@@ -146,24 +146,24 @@ jobs:
       - name: Unit tests (semua modul)
         env:
           GOOGLE_WEB_CLIENT_ID: ${{ secrets.GOOGLE_WEB_CLIENT_ID }}
-        run: ./gradlew testDebugUnitTest -PGOOGLE_WEB_CLIENT_ID="$GOOGLE_WEB_CLIENT_ID" --stacktrace --no-build-cache 2>&1 | tee /tmp/gradle-test.log
+        run: set -o pipefail; ./gradlew testDebugUnitTest -PGOOGLE_WEB_CLIENT_ID="$GOOGLE_WEB_CLIENT_ID" --stacktrace --no-build-cache 2>&1 | tee /tmp/gradle-test.log
 
       - name: Lint debug
         env:
           GOOGLE_WEB_CLIENT_ID: ${{ secrets.GOOGLE_WEB_CLIENT_ID }}
-        run: ./gradlew lintDebug -PGOOGLE_WEB_CLIENT_ID="$GOOGLE_WEB_CLIENT_ID" --stacktrace --no-build-cache 2>&1 | tee /tmp/gradle-lint.log
+        run: set -o pipefail; ./gradlew lintDebug -PGOOGLE_WEB_CLIENT_ID="$GOOGLE_WEB_CLIENT_ID" --stacktrace --no-build-cache 2>&1 | tee /tmp/gradle-lint.log
 
       - name: Assemble debug (pull request)
         if: github.event_name == 'pull_request'
         env:
           GOOGLE_WEB_CLIENT_ID: ${{ secrets.GOOGLE_WEB_CLIENT_ID }}
-        run: ./gradlew clean assembleDebug -PGOOGLE_WEB_CLIENT_ID="$GOOGLE_WEB_CLIENT_ID" --stacktrace --no-build-cache 2>&1 | tee /tmp/gradle-assemble.log
+        run: set -o pipefail; ./gradlew clean assembleDebug -PGOOGLE_WEB_CLIENT_ID="$GOOGLE_WEB_CLIENT_ID" --stacktrace --no-build-cache 2>&1 | tee /tmp/gradle-assemble.log
 
       - name: Assemble release + verifikasi R8 (push ke main)
         if: github.event_name == 'push'
         env:
           GOOGLE_WEB_CLIENT_ID: ${{ secrets.GOOGLE_WEB_CLIENT_ID }}
-        run: ./gradlew clean assembleRelease -PrustBuildType=release -PGOOGLE_WEB_CLIENT_ID="$GOOGLE_WEB_CLIENT_ID" --stacktrace --no-build-cache 2>&1 | tee /tmp/gradle-assemble.log
+        run: set -o pipefail; ./gradlew clean assembleRelease -PrustBuildType=release -PGOOGLE_WEB_CLIENT_ID="$GOOGLE_WEB_CLIENT_ID" --stacktrace --no-build-cache 2>&1 | tee /tmp/gradle-assemble.log
 
       - name: Diagnose assemble output
         if: always()
@@ -295,6 +295,11 @@ jobs:
               "### Diagnostik CI (otomatis dari workflow)",
               "",
               "Run: " + os.environ.get("GITHUB_SERVER_URL", "https://github.com") + "/" + os.environ.get("GITHUB_REPOSITORY", "") + "/actions/runs/" + os.environ.get("GITHUB_RUN_ID", ""),
+              "",
+              "#### Baris error kompilasi (assemble log)",
+              "```",
+              grep_lines("/tmp/gradle-assemble.log", "e: file://", 80),
+              "```",
               "",
               "#### Baris task :app: (assemble log)",
               "```",
