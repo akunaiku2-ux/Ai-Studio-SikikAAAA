@@ -569,7 +569,10 @@ mod tests {
             .write_prompt(&auth(), Some("p1"), "folder-9", "Updated", &prompt)
             .await
             .unwrap();
-        assert_eq!(updated.mime_type, "application/vnd.google-makersuite.prompt");
+        assert_eq!(
+            updated.mime_type,
+            "application/vnd.google-makersuite.prompt"
+        );
         let received = server.received_requests().await.unwrap();
         let patch_req = received.last().unwrap();
         let patch_body = String::from_utf8_lossy(&patch_req.body);

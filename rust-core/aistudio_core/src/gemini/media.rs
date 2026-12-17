@@ -749,7 +749,10 @@ mod tests {
         assert_eq!(u32::from_le_bytes([wav[4], wav[5], wav[6], wav[7]]), 40);
         assert_eq!(&wav[8..12], b"WAVE");
         assert_eq!(u16::from_le_bytes([wav[22], wav[23]]), 1);
-        assert_eq!(u32::from_le_bytes([wav[24], wav[25], wav[26], wav[27]]), 24_000);
+        assert_eq!(
+            u32::from_le_bytes([wav[24], wav[25], wav[26], wav[27]]),
+            24_000
+        );
         assert_eq!(&wav[40..44], &4u32.to_le_bytes());
         assert_eq!(&wav[44..], &pcm[..]);
 
