@@ -1,0 +1,31 @@
+# Gradle & Android
+.gradle/
+**/build/
+local.properties
+*.apk
+*.aab
+*.ap_
+*.dex
+captures/
+.cxx/
+.externalNativeBuild/
+
+# IDE
+.idea/
+*.iml
+.vscode/
+.DS_Store
+
+# Rust & generated native/FFI artifacts (B.5)
+rust-core/target/
+rustbridge/src/main/jniLibs/**/*.so
+rustbridge/src/generated/
+
+# Secrets & keystores (B.1)
+*.jks
+*.keystore
+*.p12
+*.pem
+.env
+.env.*
+google-services.json
