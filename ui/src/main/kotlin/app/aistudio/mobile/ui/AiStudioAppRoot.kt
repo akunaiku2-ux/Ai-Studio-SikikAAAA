@@ -1,5 +1,7 @@
 package app.aistudio.mobile.ui
 
+import android.os.Build
+
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.selection.toggleable
@@ -20,6 +22,7 @@ import app.aistudio.mobile.contract.UiPreferences
 import app.aistudio.mobile.designsystem.AiStudioTheme
 import app.aistudio.mobile.designsystem.SegmentedGroup
 import app.aistudio.mobile.designsystem.StudioPalette
+import app.aistudio.mobile.designsystem.usesDynamicColor
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.launch
 
@@ -83,16 +86,17 @@ public fun AiStudioAppRoot(deps: UiDependencies) {
                     PreferenceSwitch(stringResource(R.string.dynamic_color), prefs.dynamicColor) { enabled ->
                         update { it.copy(dynamicColor = enabled) }
                     }
+                    if (Build.VERSION.SDK_INT < 31) Text(stringResource(R.string.dynamic_color_unavailable))
+                    else if (prefs.dynamicColor && !usesDynamicColor(prefs.themeMode.palette(), true, Build.VERSION.SDK_INT)) {
+                        Text(stringResource(R.string.dynamic_color_palette_note))
+                    }
                     PreferenceSwitch(stringResource(R.string.reduce_motion), prefs.reduceAnimations) { enabled ->
                         update { it.copy(reduceAnimations = enabled) }
                     }
                     PreferenceSwitch(stringResource(R.string.code_wrap), prefs.wrapCode) { enabled ->
                         update { it.copy(wrapCode = enabled) }
                     }
-                    Text(stringResource(R.string.settings_accent), style = MaterialTheme.typography.titleMedium)
-                    SegmentedGroup(listOf("default", "ochre"), prefs.accentId, {
-                        stringResource(if (it == "ochre") R.string.settings_accent_ochre else R.string.settings_accent_default)
-                    }, { accent -> update { it.copy(accentId = accent) } })
+                    AccentPicker(prefs) { accent -> update { it.copy(accentId = accent) } }
                     if (failed) Text(stringResource(R.string.preference_error), color = MaterialTheme.colorScheme.error)
                     HorizontalDivider()
                     ParameterGuide()
@@ -114,6 +118,16 @@ private fun PreferenceSwitch(label: String, value: Boolean, onChange: (Boolean) 
         Text(label, Modifier.weight(1f))
         Switch(value, onCheckedChange = null)
     }
+}
+
+@Composable
+internal fun AccentPicker(prefs: UiPreferences, onSelect: (String) -> Unit) {
+    val overridden = usesDynamicColor(prefs.themeMode.palette(), prefs.dynamicColor, Build.VERSION.SDK_INT)
+    Text(stringResource(R.string.settings_accent), style = MaterialTheme.typography.titleMedium)
+    if (overridden) Text(stringResource(R.string.settings_accent_dynamic_note))
+    SegmentedGroup(listOf("default", "ochre"), prefs.accentId, {
+        stringResource(if (it == "ochre") R.string.settings_accent_ochre else R.string.settings_accent_default)
+    }, onSelect, enabled = !overridden)
 }
 
 private fun ThemeMode.palette(): StudioPalette = when (this) {

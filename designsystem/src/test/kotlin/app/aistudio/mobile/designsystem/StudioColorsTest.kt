@@ -3,10 +3,20 @@ package app.aistudio.mobile.designsystem
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.luminance
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
 import org.junit.Test
 
 class StudioColorsTest {
+    @Test fun dynamicColorRequiresSupportedSdkEnabledPreferenceAndSupportedPalette() {
+        for (palette in StudioPalette.entries) {
+            assertFalse(usesDynamicColor(palette, false, 34))
+            assertFalse(usesDynamicColor(palette, true, 30))
+            assertEquals(palette in setOf(StudioPalette.SYSTEM, StudioPalette.LIGHT, StudioPalette.DARK),
+                usesDynamicColor(palette, true, 31))
+        }
+    }
+
     @Test fun oledSurfaceIsPureBlack() {
         val scheme = studioColors(StudioPalette.OLED, "default")
         assertEquals(Color.Black, scheme.surface)

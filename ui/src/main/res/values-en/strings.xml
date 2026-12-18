@@ -6,6 +6,9 @@
     <string name="theme_dark">Dark</string>
     <string name="theme_dusk">Dusk</string>
     <string name="theme_oled">Pure OLED</string>
+    <string name="dynamic_color_unavailable">Dynamic color requires Android 12 or later.</string>
+    <string name="dynamic_color_palette_note">Dynamic color is not used for Dusk or OLED themes.</string>
+    <string name="settings_accent_dynamic_note">Dynamic color is in use. Turn it off to use your saved accent.</string>
     <string name="dynamic_color">Dynamic color</string>
     <string name="reduce_motion">Reduce motion</string>
     <string name="preference_error">Could not save the setting. Try again.</string>
