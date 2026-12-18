@@ -323,7 +323,8 @@ fn count_double_dollar(line: &str) -> usize {
 }
 
 fn looks_like_link_ref_def(line: &str) -> bool {
-    let Some(rest) = strip_up_to_three_spaces(line) else {
+    let (inner, _, _) = strip_opening_container(line);
+    let Some(rest) = strip_up_to_three_spaces(inner) else {
         return false;
     };
     rest.contains("]:")
@@ -918,6 +919,15 @@ mod tests {
         // Escaped `$$` and inline code `` `$$` `` do not falsely toggle math state.
         assert_eq!(count_double_dollar("use `$$` literally and \\$$ here"), 0);
         assert_eq!(count_double_dollar("b$$ and $$c"), 2);
+
+        // Blockquote-wrapped retroactive link ref definition and idempotent finish().
+        let quoted_ref = "See [q] here.\n\nMiddle.\n\n> [q]: https://example.com\n";
+        let mut q_lexer = MarkdownLexer::new();
+        q_lexer.append("See [q] here.\n\nMiddle.\n\n");
+        q_lexer.append("> [q]: https://example.com\n");
+        let q_first = q_lexer.finish();
+        assert_eq!(q_first, parse_markdown(quoted_ref));
+        assert_eq!(q_lexer.finish(), q_first);
 
         // Documents without `[` do not duplicate committed text in memory.
         let mut plain_lexer = MarkdownLexer::new();

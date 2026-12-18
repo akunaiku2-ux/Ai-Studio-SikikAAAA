@@ -34,10 +34,13 @@ pub fn strip_model_prefix(model: &str) -> &str {
 pub fn require_model_id(model: &str) -> CoreResult<&str> {
     let id = strip_model_prefix(model);
     if id.is_empty()
+        || id == "."
         || id.contains('/')
         || id.contains('?')
         || id.contains('#')
+        || id.contains(':')
         || id.contains("..")
+        || id.chars().any(char::is_whitespace)
     {
         return Err(CoreError::BadRequest {
             detail: "invalid or empty model id".to_owned(),
@@ -199,8 +202,13 @@ fn build_generation_config(model: &str, s: &FfiRunSettings) -> CoreResult<Map<St
     if let Some(mr) = media_resolution_to_wire(s.media_resolution) {
         cfg.insert("mediaResolution".to_owned(), Value::String(mr.to_owned()));
     }
-    if let Some(ref mime) = s.response_mime_type {
-        cfg.insert("responseMimeType".to_owned(), Value::String(mime.clone()));
+    if let Some(mime) = s
+        .response_mime_type
+        .as_deref()
+        .map(str::trim)
+        .filter(|m| !m.is_empty())
+    {
+        cfg.insert("responseMimeType".to_owned(), Value::String(mime.to_owned()));
     }
     if let Some(ref schema_raw) = s.response_schema_json {
         let trimmed = schema_raw.trim();
@@ -554,7 +562,7 @@ pub(crate) fn format_fenced_code(language: &str, body: &str) -> String {
     }
     let fence = "`".repeat(fence_len);
     let lang = language.trim().to_ascii_lowercase();
-    let trimmed_body = body.trim_end_matches('\n');
+    let trimmed_body = body.trim_end_matches(['\r', '\n']);
     format!("\n{fence}{lang}\n{trimmed_body}\n{fence}\n")
 }
 
@@ -825,6 +833,14 @@ mod tests {
         ));
         assert!(matches!(
             require_model_path("../secret?x=1"),
+            Err(CoreError::BadRequest { .. })
+        ));
+        assert!(matches!(
+            require_model_path("."),
+            Err(CoreError::BadRequest { .. })
+        ));
+        assert!(matches!(
+            require_model_path("gemini 3:foo"),
             Err(CoreError::BadRequest { .. })
         ));
         assert_eq!(

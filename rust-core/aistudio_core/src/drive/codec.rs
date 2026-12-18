@@ -1056,6 +1056,13 @@ mod tests {
         let p2 = parse_prompt_json(&out).unwrap();
         assert_eq!(p1, p2);
 
+        // Non-array chunkedPrompt.chunks must be preserved rather than overwritten with [].
+        let weird_chunks = parse_prompt_json(r#"{"chunkedPrompt":{"chunks":"legacy"}}"#).unwrap();
+        let weird_chunks_out = serialize_prompt_json(&weird_chunks).unwrap();
+        let weird_chunks_val: Value = serde_json::from_str(&weird_chunks_out).unwrap();
+        assert_eq!(weird_chunks_val["chunkedPrompt"]["chunks"], "legacy");
+        assert_eq!(weird_chunks, parse_prompt_json(&weird_chunks_out).unwrap());
+
         // Non-object runSettings must not double-wrap across round-trips.
         let weird = parse_prompt_json(r#"{"runSettings":"raw-val"}"#).unwrap();
         let weird_out = serialize_prompt_json(&weird).unwrap();
