@@ -32,3 +32,6 @@ Golden komponen `SegmentedGroup` untuk Light, Dark, Dusk dan OLED dibuat dengan 
 
 
 PR #86 memperkuat penyalinan lampiran berbatas dan menangani kegagalan pemilih, dengan tes unit. PR #88 mengunci editor templat saat menyimpan dan mencoba pembersihan sesi tak terekspos saat pembatalan; tes Compose/korutin tersedia. Seluruh checks kedua PR lulus. Ini tidak menggantikan uji SAF/kamera perangkat; pembatalan sebelum `createSession` mengembalikan ID masih memerlukan jaminan di repository.
+
+
+PR #91 melindungi Run Settings dari penutupan oleh pengguna selama penyimpanan; tes Compose menguji gestur dan penutupan programatis, bukan Back/TalkBack perangkat. PR #94 menambahkan ekspor ZIP artefak offline khusus katalog debug dengan FileProvider terpisah dan tes konten serta path. UI checks, build APK arm64-v8a, guard dan secret scan kedua PR lulus. Berbagi perangkat dan integrasi provider produksi belum diverifikasi. Issue #90 melacak celah pembatalan sebelum ID sesi dikembalikan; issue #93 melacak galat pembukaan browser artefak yang ditelan Platform.
