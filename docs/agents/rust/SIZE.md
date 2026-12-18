@@ -6,7 +6,8 @@ Pengukuran diambil langsung dari GitHub Actions (`ubuntu-latest`) menggunakan to
 
 | Profil | Run CI | Commit | Ukuran Tidak Terkompresi | Ukuran Artefak ZIP | Status Strip |
 | --- | --- | --- | ---: | ---: | --- |
-| `release` (`main` push, PR `#124`) | [`#50261601526`](https://github.com/akunaiku2-ux/Ai-Studio-SikikAAAA/actions/runs/50261601526) | `b97545a` | **4.173.872 byte** (~3,98 MiB / 4,17 MB) | **2.037.704 byte** (~1,94 MiB / 2,04 MB) | `llvm-strip --strip-unneeded` (pasca-`uniffi-bindgen`) |
+| `release` (`main` push, PR `#133`) | [`#50269754130`](https://github.com/akunaiku2-ux/Ai-Studio-SikikAAAA/actions/runs/50269754130) | `35b301a` | **4.174.320 byte** (~3,98 MiB / 4,17 MB) | **2.037.936 byte** (~1,94 MiB / 2,04 MB) | `llvm-strip --strip-unneeded` (pasca-`uniffi-bindgen`) |
+| `release` (`main` push, PR `#124`) | [`#50261601526`](https://github.com/akunaiku2-ux/Ai-Studio-SikikAAAA/actions/runs/50261601526) | `b97545a` | 4.173.872 byte (~3,98 MiB / 4,17 MB) | 2.037.704 byte (~1,94 MiB / 2,04 MB) | `llvm-strip --strip-unneeded` (pasca-`uniffi-bindgen`) |
 | `release` (`main` push, PR `#115`) | [`#50255580509`](https://github.com/akunaiku2-ux/Ai-Studio-SikikAAAA/actions/runs/50255580509) | `3e9ea8a` | 4.173.056 byte (~3,98 MiB / 4,17 MB) | 2.037.104 byte (~1,94 MiB / 2,04 MB) | `llvm-strip --strip-unneeded` (pasca-`uniffi-bindgen`) |
 | `release` (`main` push, PR `#111`) | [`#50247702496`](https://github.com/akunaiku2-ux/Ai-Studio-SikikAAAA/actions/runs/50247702496) | `6583183` | 4.172.160 byte (~3,98 MiB / 4,17 MB) | 2.036.443 byte (~1,94 MiB / 2,04 MB) | `llvm-strip --strip-unneeded` (pasca-`uniffi-bindgen`) |
 | `release` (`main` push, PR `#104`) | [`#50243975827`](https://github.com/akunaiku2-ux/Ai-Studio-SikikAAAA/actions/runs/50243975827) | `6e19716` | 4.173.464 byte (~3,98 MiB / 4,17 MB) | 2.037.171 byte (~1,94 MiB / 2,04 MB) | `llvm-strip --strip-unneeded` (pasca-`uniffi-bindgen`) |
@@ -25,6 +26,7 @@ Pengukuran diambil langsung dari GitHub Actions (`ubuntu-latest`) menggunakan to
 | `release` (`main` push, PR `#15`) | [`#50114826212`](https://github.com/akunaiku2-ux/Ai-Studio-SikikAAAA/actions/runs/50114826212) | `d6ced01` | 4.314.480 byte (~4,11 MiB / 4,31 MB) | 2.151.283 byte (~2,05 MiB / 2,15 MB) | `llvm-strip --strip-unneeded` (pasca-`uniffi-bindgen`) |
 | `release` (`main` push, PR `#8` & `#2`) | [`#50080948027`](https://github.com/akunaiku2-ux/Ai-Studio-SikikAAAA/actions/runs/50080948027) / [`#50086446077`](https://github.com/akunaiku2-ux/Ai-Studio-SikikAAAA/actions/runs/50086446077) | `4ca76e9` / `c7962c4` | 4.294.008 byte (~4,10 MiB / 4,29 MB) | 2.141.281 byte (~2,04 MiB / 2,14 MB) | `llvm-strip --strip-unneeded` (pasca-`uniffi-bindgen`) |
 | `release` (`main` push, PR `#6`) | [`#50067057473`](https://github.com/akunaiku2-ux/Ai-Studio-SikikAAAA/actions/runs/50067057473) | `9054ee3` | 4.288.288 byte (~4,09 MiB / 4,29 MB) | 2.137.748 byte (~2,04 MiB / 2,14 MB) | `llvm-strip --strip-unneeded` (pasca-`uniffi-bindgen`) |
+| `debug` (PR `#133`) | [`#50268476703`](https://github.com/akunaiku2-ux/Ai-Studio-SikikAAAA/actions/runs/50268476703) | `aaaf796` | 99.715.784 byte (~95,10 MiB / 99,72 MB) | 25.000.486 byte | Tidak di-strip |
 | `debug` (PR `#124`) | [`#50260493790`](https://github.com/akunaiku2-ux/Ai-Studio-SikikAAAA/actions/runs/50260493790) | `2795fc9` | 99.805.352 byte (~95,18 MiB / 99,81 MB) | 25.039.827 byte | Tidak di-strip |
 | `debug` (PR `#115`) | [`#50254462120`](https://github.com/akunaiku2-ux/Ai-Studio-SikikAAAA/actions/runs/50254462120) | `ce8ac44` | 99.623.144 byte (~95,01 MiB / 99,62 MB) | 24.986.671 byte | Tidak di-strip |
 | `debug` (PR `#111`) | [`#50246874667`](https://github.com/akunaiku2-ux/Ai-Studio-SikikAAAA/actions/runs/50246874667) | `f202c0c` | 99.662.528 byte (~95,05 MiB / 99,66 MB) | 25.003.538 byte | Tidak di-strip |
@@ -41,10 +43,10 @@ Pengukuran diambil langsung dari GitHub Actions (`ubuntu-latest`) menggunakan to
 | `debug` (PR `#33`) | [`#50136314554`](https://github.com/akunaiku2-ux/Ai-Studio-SikikAAAA/actions/runs/50136314554) | `db871b8` | 99.207.208 byte (~94,61 MiB / 99,21 MB) | — | Tidak di-strip |
 | `debug` (PR `#27`) | [`#50126650283`](https://github.com/akunaiku2-ux/Ai-Studio-SikikAAAA/actions/runs/50126650283) | `b06e3c5` | 100.867.312 byte (~96,19 MiB / 100,87 MB) | — | Tidak di-strip |
 
-Perbandingan: perbaikan audit siklus-15 (PR `#124`, ADR-030: *fallback* independen `X-Goog-Upload-URL` → `Location`, pembatalan seketika HTTP 200 *chunk* `cancelled`, finalisasi 0-byte `active` di offset penuh & cek `error` sebelum `name` pada `gemini/files.rs`; preservasi `signature` `text`/eksekusi kode, penyaringan `data`/`uri`/`mime_type` kosong, `Value::Null => "{}"`, guard transport pasca-`Finished`, & *fallback* `status` kosong pada `gemini/interactions.rs`; *fail-fast* `error` setup, `setupComplete`/`goAway` `null`, & penyaringan `AudioChunk` kosong pada `gemini/live.rs`; pemutus *self-redirect* eksplisit `next == resp_url` di `drive/mod.rs` & `gemini/media.rs` plus `raiFilteredReason` tingkat atas & *fallback* `audioContent` kosong Lyria 002; trim `status` & pemetaan `400..=499` di `error.rs`; serta penghilangan `{"functionDeclarations": []}` kosong di `gemini/wire.rs`) hanya menambah **816 byte** pada `libaistudio_core.so` release (**+600 byte** ZIP) dibanding PR `#115` (`3e9ea8a`), dan tetap **151.784 byte** (~148,2 KiB) lebih kecil (**-119.470 byte** / ~116,7 KiB ZIP) dibanding PR `#27` (`e1945a7`) berkat pelepasan fitur `reqwest` `charset` (ADR-017, dijaga sebagai *gate* CI wajib `TREE_ENCODING_RS`).
+Perbandingan: perbaikan audit siklus-16 (PR `#133`, ADR-031: pelacakan pagar di dalam blok HTML CommonMark §4.6 tipe 6/7 `markdown.rs`, `ServerFrame`/`server_frame_stop` untuk frame `error` tengah-sesi di `gemini/live.rs`, normalisasi `args`/`response: null` → `"{}"` di `drive/codec.rs`, serta penghentian bersih galat transport/*timeout* pasca-`Finished` di `gemini/mod.rs` & `gemini/interactions.rs`) hanya menambah **448 byte** pada `libaistudio_core.so` release (**+232 byte** ZIP) dibanding PR `#124` (`b97545a`), dan tetap **151.336 byte** (~147,8 KiB) lebih kecil (**-119.238 byte** / ~116,4 KiB ZIP) dibanding PR `#27` (`e1945a7`) berkat pelepasan fitur `reqwest` `charset` (ADR-017, dijaga sebagai *gate* CI wajib `TREE_ENCODING_RS`).
 
-- **AAR release `:rustbridge`** (`rustbridge-release.aar`, run [`#50261601526`](https://github.com/akunaiku2-ux/Ai-Studio-SikikAAAA/actions/runs/50261601526)): **2.511.928 byte** (~2,40 MiB / 2,51 MB, **`+414 byte`** vs `3e9ea8a`); terverifikasi hanya berisi `jni/arm64-v8a/libaistudio_core.so` dan `proguard.txt`.
-- **Artefak APK penuh**: Pada PR `#124` (`2795fc9`), `Android Build` [`#50260493939`](https://github.com/akunaiku2-ux/Ai-Studio-SikikAAAA/actions/runs/50260493939) lulus (`app-debug-apk` `44.672.402 byte` / ~42,60 MiB). Pada `push` `main` `b97545a`, `Android Build` `#50261601545` (`gitleaks` lulus `7s`) dibatalkan *concurrency* (`7m25s`) oleh PR UI `#126` (`2b3bf76`); pada `2b3bf76` (mencakup PR `#124` dan `#126`), `Android Build` [`#50262929753`](https://github.com/akunaiku2-ux/Ai-Studio-SikikAAAA/actions/runs/50262929753) **lulus penuh** dan mengunggah `app-release-apk` **5.877.707 byte** (~5,61 MiB, **`+5.196 byte`** vs `9a4ab8e` / `#50256217278`, R8 *full mode*, `arm64-v8a` tunggal; `room-schemas` `3.869 byte`).
+- **AAR release `:rustbridge`** (`rustbridge-release.aar`, run [`#50269754130`](https://github.com/akunaiku2-ux/Ai-Studio-SikikAAAA/actions/runs/50269754130)): **2.512.039 byte** (~2,40 MiB / 2,51 MB, **`+111 byte`** vs `b97545a`); terverifikasi hanya berisi `jni/arm64-v8a/libaistudio_core.so` dan `proguard.txt`.
+- **Artefak APK penuh**: Pada PR `#133` (`aaaf796`), `Android Build` [`#50268476759`](https://github.com/akunaiku2-ux/Ai-Studio-SikikAAAA/actions/runs/50268476759) lulus (`app-debug-apk` `44.646.377 byte` / ~42,58 MiB). Pada `push` `main`, `Android Build` gagal di step 15 (`Unit tests`) pada `35b301a` (`#50269754191`) dan `9d50e57` (`#50270829798`, PR UI `#134`) pasca-merge PR Platform `#87` (`18bc612`) sehingga `app-release-apk` belum terunggah ulang (terlapor di Issue `#135`); `app-release-apk` `main` hijau terakhir adalah `45101a1` (PR `#129`, **5.877.667 byte** / ~5,61 MiB, `room-schemas` `3.869 byte`).
 
 ## Profil Release & Optimasi Ukuran (`rust-core/Cargo.toml`)
 
@@ -62,7 +64,7 @@ Catatan tambahan:
 - Fitur default dinonaktifkan (`default-features = false`) pada `reqwest`, `rustls`, `tokio`, `pulldown-cmark`, `futures-util`, dan `uniffi`.
 - `RUSTFLAGS` target `aarch64-linux-android` menambahkan `-C link-arg=-Wl,-z,max-page-size=16384` demi kepatuhan *16 KB page size* Google Play (Android 15/16).
 
-## Verifikasi ELF & Eksklusivitas ABI (`release`, run `#50261601526`)
+## Verifikasi ELF & Eksklusivitas ABI (`release`, run `#50269754130`)
 
 - **Direktori ABI di `rustbridge/src/main/jniLibs/`**: hanya `arm64-v8a`.
 - **Kelas & Arsitektur**:
@@ -72,10 +74,10 @@ Catatan tambahan:
   ```
 - **Segmen `LOAD` (semua sejajar `0x4000` / 16 KB)**:
   ```text
-  LOAD           0x000000 0x0000000000000000 0x0000000000000000 0x1c2084 0x1c2084 R   0x4000
-  LOAD           0x1c20c0 0x00000000001c60c0 0x00000000001c60c0 0x1f4170 0x1f4170 R E 0x4000
-  LOAD           0x3b6230 0x00000000003be230 0x00000000003be230 0x041550 0x041dd0 RW  0x4000
-  LOAD           0x3f7780 0x0000000000403780 0x0000000000403780 0x003080 0x003a18 RW  0x4000
+  LOAD           0x000000 0x0000000000000000 0x0000000000000000 0x1c20cc 0x1c20cc R   0x4000
+  LOAD           0x1c2100 0x00000000001c6100 0x00000000001c6100 0x1f42f0 0x1f42f0 R E 0x4000
+  LOAD           0x3b63f0 0x00000000003be3f0 0x00000000003be3f0 0x041550 0x041c10 RW  0x4000
+  LOAD           0x3f7940 0x0000000000403940 0x0000000000403940 0x003080 0x003a18 RW  0x4000
   ```
 - **Pustaka Dinamis `NEEDED` (hanya pustaka sistem Android NDK; tanpa `libssl`, `libcrypto`, atau `libc++_shared`)**:
   ```text
