@@ -710,5 +710,8 @@ Tidak ada sesi ter-scope lain yang disentuh; updateSession/
 saveDraft sesudahnya tetap satu upsert tunggal per panggilan.
 
 Tes: `createSession_cancelledMidFlight_leavesNoOrphan`
-(UNDISPATCHED + cancel: tanpa sesi/antrean yatim),
-`createSession_preCancelled_throwsAndCreatesNothing`.
+(async dibatalkan sebelum selesai: tanpa sesi/antrean yatim),
+`createSession_preCancelled_throwsAndCreatesNothing`. Jendela
+pasca-upsert dicakup konstruksi transaksi + ensureActive di
+dalamnya (Room in-memory tidak menangguhkan cukup lama untuk
+disela secara deterministik dari luar).

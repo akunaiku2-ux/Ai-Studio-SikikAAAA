@@ -614,6 +614,6 @@ terakhir di dalamnya, sehingga pembatalan pada titik mana pun
 secara utuh (rollback) dan meneruskan pembatalan apa adanya:
 tidak ada sesi maupun operasi sync yang tertinggal, dan tidak
 ada sesi milik akun lain yang tersentuh. Tes regresi mencakup
-pembatalan di tengah pembuatan (UNDISPATCHED + cancel) dan
+pembatalan di tengah pembuatan (async dibatalkan sebelum selesai) dan
 coroutine yang telah batal sebelum panggilan, keduanya
 memastikan nol sesi dan nol antrean tertinggal.

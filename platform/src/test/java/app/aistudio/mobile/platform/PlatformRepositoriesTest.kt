@@ -865,13 +865,16 @@ class PlatformRepositoriesTest {
 
     // Issue #90: pembuatan sesi atomik terhadap pembatalan — batal di tengah
     // createSession tidak meninggalkan sesi yatim maupun antrean sync
-    // (transaksi sesi+sync digugurkan utuh).
+    // (transaksi sesi+sync digugurkan utuh). async DEFAULT + cancel segera:
+    // anak dibatalkan sebelum sempat menyelesaikan panggilan; Room in-memory
+    // tidak benar-benar menangguhkan sehingga UNDISPATCHED tak bisa dipakai
+    // menyela di tengah (createSession selesai sinkron sebelum cancel tiba).
     @Test
     fun createSession_cancelledMidFlight_leavesNoOrphan() = runBlocking {
         seedActiveAccount()
         val deps = deps()
 
-        val createJob = async(start = CoroutineStart.UNDISPATCHED) {
+        val createJob = async {
             deps.chats.createSession("fake-fast")
         }
         createJob.cancel()
