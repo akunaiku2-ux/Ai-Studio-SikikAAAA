@@ -1,4 +1,3 @@
-// STUB-OWNER: ui
 import org.jetbrains.kotlin.gradle.dsl.JvmTarget
 
 plugins {
@@ -20,6 +19,8 @@ android {
         buildConfig = false
     }
 
+    testOptions { unitTests.isIncludeAndroidResources = true }
+
     compileOptions {
         sourceCompatibility = JavaVersion.VERSION_17
         targetCompatibility = JavaVersion.VERSION_17
@@ -36,5 +37,14 @@ dependencies {
     api(project(":contract"))
     implementation(project(":designsystem"))
     implementation(platform(libs.androidx.compose.bom))
-    implementation(libs.androidx.compose.ui)
+    implementation(ui.material)
+    implementation(libs.androidx.activity.compose)
+    implementation(ui.camera.view)
+    implementation(ui.coil)
+    implementation(ui.media.player)
+    implementation(ui.media.ui)
+    testImplementation(ui.junit)
+    testImplementation(libs.robolectric)
+    testImplementation(ui.compose.test.junit)
+    debugImplementation(ui.compose.test.manifest)
 }

@@ -10,6 +10,7 @@ import app.aistudio.mobile.contract.CoreGateway
 import app.aistudio.mobile.contract.DiagnosticsRepository
 import app.aistudio.mobile.platform.chat.ErrorMapping
 import app.aistudio.mobile.platform.data.AuthProvider
+import app.aistudio.mobile.platform.data.db.AccountEntity
 import app.aistudio.mobile.platform.data.db.AiStudioDatabase
 import app.aistudio.mobile.platform.secure.SecureStore
 import kotlinx.coroutines.CancellationException
@@ -46,11 +47,7 @@ class DiagnosticsRepositoryImpl(
             } else {
                 "Belum diatur"
             }
-            results += "Drive" to if (account.driveLinked) {
-                "Terhubung (scope ${account.driveScopeMode ?: "drive"})"
-            } else {
-                "Belum terhubung"
-            }
+            results += "Drive" to checkDriveAccess(account)
             results += "Daftar model" to checkModels(account.id)
         } else {
             results += "API Key" to "Dilewati (belum ada akun)"
@@ -66,12 +63,7 @@ class DiagnosticsRepositoryImpl(
         results += "Izin mikrofon" to permissionText(Manifest.permission.RECORD_AUDIO)
         results += "Izin kamera" to permissionText(Manifest.permission.CAMERA)
 
-        val nativeLib = File(appContext.applicationInfo.nativeLibraryDir, "libaistudio_core.so")
-        results += "Library native Rust" to if (nativeLib.exists()) {
-            "Ditemukan"
-        } else {
-            "Tidak ditemukan — .so belum terpasang di APK ini (stub Rust / build-rust.sh)"
-        }
+        results += "Library native Rust" to probeNativeLib()
 
         val dbFile = appContext.getDatabasePath("aistudio.db")
         results += "Basis data" to if (dbFile.exists()) {
@@ -80,6 +72,44 @@ class DiagnosticsRepositoryImpl(
             "Belum dibuat"
         }
         results
+    }
+
+    /** Probe akses Drive nyata (C.5.12): token per akun + pencarian folder AI Studio. */
+    private suspend fun checkDriveAccess(account: AccountEntity): String {
+        if (!account.driveLinked) return "Belum terhubung"
+        val scope = account.driveScopeMode ?: "drive"
+        if (!secureStore.has(account.id, SecureStore.FIELD_DRIVE_TOKEN)) {
+            return "Terhubung (scope $scope) tetapi token kosong — hubungkan ulang Drive"
+        }
+        return try {
+            val folderId = core.driveFindStudioFolder(authProvider.authFor(account.id))
+            if (folderId != null) {
+                "Terhubung (scope $scope) — folder AI Studio ditemukan"
+            } else {
+                "Terhubung (scope $scope) — folder AI Studio belum ditemukan; buka aistudio.google.com/prompts sekali"
+            }
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: CoreError) {
+            "Gagal: " + ErrorMapping.indonesian(e)
+        } catch (e: Exception) {
+            "Gagal: " + ErrorMapping.indonesian(e)
+        }
+    }
+
+    /**
+     * Probe lokal CoreGateway untuk keberadaan library native (Issue #16.3):
+     * pada useLegacyPackaging=false .so dimuat langsung dari APK sehingga cek
+     * File(nativeLibraryDir) bisa false-negative; panggilan lokal ini menyentuh
+     * .so tanpa jaringan dan UnsatisfiedLinkError menandakan .so tidak termuat.
+     */
+    private fun probeNativeLib(): String = try {
+        core.estimateTokensLocal("diagnostik")
+        "Aktif (probe CoreGateway berhasil)"
+    } catch (e: UnsatisfiedLinkError) {
+        "Tidak ditemukan — .so belum termuat di APK ini (jalankan scripts/build-rust.sh)"
+    } catch (e: Exception) {
+        "Probe gagal: ${e::class.simpleName}"
     }
 
     private suspend fun checkModels(accountId: String): String {

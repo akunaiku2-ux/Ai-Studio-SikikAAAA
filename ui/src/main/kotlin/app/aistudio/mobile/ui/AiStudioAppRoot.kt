@@ -1,10 +1,131 @@
-// STUB-OWNER: ui
 package app.aistudio.mobile.ui
 
-import androidx.compose.runtime.Composable
+import androidx.compose.foundation.layout.*
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.selection.toggleable
+import androidx.compose.foundation.verticalScroll
+import androidx.compose.material3.*
+import androidx.compose.runtime.*
+import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.compose.runtime.saveable.rememberSaveableStateHolder
+import androidx.activity.compose.BackHandler
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.unit.dp
+import app.aistudio.mobile.contract.ThemeMode
 import app.aistudio.mobile.contract.UiDependencies
+import app.aistudio.mobile.contract.UiPreferences
+import app.aistudio.mobile.designsystem.AiStudioTheme
+import app.aistudio.mobile.designsystem.SegmentedGroup
+import app.aistudio.mobile.designsystem.StudioPalette
+import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.launch
 
 @Composable
-fun AiStudioAppRoot(deps: UiDependencies) {
-    // Replaced by AGEN UI.
+public fun AiStudioAppRoot(deps: UiDependencies) {
+    val prefs by deps.preferences.ui.collectAsState(UiPreferences())
+    val account by deps.accounts.active.collectAsState(null)
+    val scope = rememberCoroutineScope()
+    var failed by remember(deps) { mutableStateOf(false) }
+    val update: ((UiPreferences) -> UiPreferences) -> Unit = { transform ->
+        scope.launch {
+            failed = false
+            try {
+                deps.preferences.update(transform)
+            } catch (cancelled: CancellationException) {
+                throw cancelled
+            } catch (_: Exception) {
+                failed = true
+            }
+        }
+    }
+    var destination by rememberSaveable(account?.id) { mutableStateOf(StudioDestination.CHAT) }
+    var appliedSession by rememberSaveable(account?.id) { mutableStateOf<String?>(null) }
+    var artifactSession by rememberSaveable(account?.id) { mutableStateOf<String?>(null) }
+    var settingsSession by rememberSaveable(account?.id) { mutableStateOf<String?>(null) }
+    val holder = rememberSaveableStateHolder()
+    BackHandler(enabled = destination != StudioDestination.CHAT) { destination = StudioDestination.CHAT }
+    AiStudioTheme(prefs.themeMode.palette(), prefs.dynamicColor, prefs.accentId, prefs.reduceAnimations) {
+        when (destination) {
+            StudioDestination.ARTIFACTS -> artifactSession?.let { session ->
+                ArtifactsScreen(deps, session) { destination = StudioDestination.CHAT }
+            }
+            StudioDestination.MEDIA -> GenerateMediaScreen(deps) { destination = StudioDestination.CHAT }
+            StudioDestination.LIVE -> LiveStreamScreen(deps) { destination = StudioDestination.CHAT }
+            StudioDestination.TEMPLATES -> PromptTemplatesScreen(deps, onBack = { destination = StudioDestination.CHAT }, openChat = {
+                appliedSession = it
+                destination = StudioDestination.CHAT
+            })
+            StudioDestination.CHAT -> holder.SaveableStateProvider("prompts:${account?.id}") {
+                PromptsScreen(deps, appliedSession, onAppliedSession = { appliedSession = null }, navigate = { destination = it },
+                    openArtifacts = { artifactSession = it; destination = StudioDestination.ARTIFACTS },
+                    openSettings = { settingsSession = it; destination = StudioDestination.APPEARANCE })
+            }
+            StudioDestination.APPEARANCE -> Surface(Modifier.fillMaxSize()) {
+                Column(
+                    Modifier.safeDrawingPadding().verticalScroll(rememberScrollState()).padding(24.dp),
+                    verticalArrangement = Arrangement.spacedBy(12.dp),
+                ) {
+                    TextButton(onClick = { destination = StudioDestination.CHAT }) { Text(stringResource(R.string.back_to_chat)) }
+                    Text("AI Studio Mobile", style = MaterialTheme.typography.headlineMedium)
+                    key(account?.id) {
+                        AccountSettings(deps, account)
+                        if (account != null) DriveJsonTransfers(deps.library, settingsSession) {
+                            appliedSession = it
+                            destination = StudioDestination.CHAT
+                        }
+                    }
+                    Text(stringResource(R.string.appearance), style = MaterialTheme.typography.titleLarge)
+                    SegmentedGroup(ThemeMode.entries, prefs.themeMode, { stringResource(it.label()) },
+                        { mode -> update { it.copy(themeMode = mode) } })
+                    PreferenceSwitch(stringResource(R.string.dynamic_color), prefs.dynamicColor) { enabled ->
+                        update { it.copy(dynamicColor = enabled) }
+                    }
+                    PreferenceSwitch(stringResource(R.string.reduce_motion), prefs.reduceAnimations) { enabled ->
+                        update { it.copy(reduceAnimations = enabled) }
+                    }
+                    PreferenceSwitch(stringResource(R.string.code_wrap), prefs.wrapCode) { enabled ->
+                        update { it.copy(wrapCode = enabled) }
+                    }
+                    Text(stringResource(R.string.settings_accent), style = MaterialTheme.typography.titleMedium)
+                    SegmentedGroup(listOf("default", "ochre"), prefs.accentId, {
+                        stringResource(if (it == "ochre") R.string.settings_accent_ochre else R.string.settings_accent_default)
+                    }, { accent -> update { it.copy(accentId = accent) } })
+                    if (failed) Text(stringResource(R.string.preference_error), color = MaterialTheme.colorScheme.error)
+                }
+            }
+        }
+    }
+}
+
+internal enum class StudioDestination { CHAT, APPEARANCE, TEMPLATES, LIVE, MEDIA, ARTIFACTS }
+
+@Composable
+private fun PreferenceSwitch(label: String, value: Boolean, onChange: (Boolean) -> Unit) {
+    Row(
+        Modifier.fillMaxWidth().heightIn(min = 48.dp).toggleable(value, role = Role.Switch, onValueChange = onChange),
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(12.dp),
+    ) {
+        Text(label, Modifier.weight(1f))
+        Switch(value, onCheckedChange = null)
+    }
+}
+
+private fun ThemeMode.palette(): StudioPalette = when (this) {
+    ThemeMode.LIGHT -> StudioPalette.LIGHT
+    ThemeMode.DARK -> StudioPalette.DARK
+    ThemeMode.DUSK -> StudioPalette.DUSK
+    ThemeMode.PURE_OLED -> StudioPalette.OLED
+    ThemeMode.SYSTEM -> StudioPalette.SYSTEM
+}
+
+private fun ThemeMode.label(): Int = when (this) {
+    ThemeMode.LIGHT -> R.string.theme_light
+    ThemeMode.DARK -> R.string.theme_dark
+    ThemeMode.DUSK -> R.string.theme_dusk
+    ThemeMode.PURE_OLED -> R.string.theme_oled
+    ThemeMode.SYSTEM -> R.string.theme_system
 }

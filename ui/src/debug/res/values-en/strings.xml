@@ -1,0 +1,10 @@
+<resources>
+    <string name="catalog_title">UI Catalog</string>
+    <string name="catalog_local">Local demo data. No network access.</string>
+    <string name="catalog_normal">Normal response</string>
+    <string name="catalog_slow">Slow response</string>
+    <string name="catalog_failure">Fail after partial response</string>
+    <string name="catalog_empty">No active account</string>
+    <string name="catalog_second_account">Use second demo account</string>
+    <string name="catalog_open">Open AI Studio Demo</string>
+</resources>

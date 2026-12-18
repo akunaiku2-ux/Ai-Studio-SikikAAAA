@@ -1,0 +1,131 @@
+package app.aistudio.mobile.ui
+
+import androidx.compose.foundation.layout.*
+import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
+import androidx.compose.material3.*
+import androidx.compose.runtime.*
+import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.unit.dp
+import app.aistudio.mobile.contract.ChatRepository
+import app.aistudio.mobile.contract.PromptTemplate
+import app.aistudio.mobile.contract.RunSettings
+import app.aistudio.mobile.contract.UiDependencies
+import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.flow.catch
+import kotlinx.coroutines.launch
+import java.util.UUID
+
+@Composable
+internal fun PromptTemplatesScreen(deps: UiDependencies, onBack: () -> Unit, openChat: (String) -> Unit) {
+    val scope = rememberCoroutineScope()
+    var search by rememberSaveable { mutableStateOf("") }
+    var editor by rememberSaveable { mutableStateOf<String?>(null) }
+    var deleteId by rememberSaveable { mutableStateOf<String?>(null) }
+    var failed by remember { mutableStateOf(false) }
+    var busy by remember { mutableStateOf(false) }
+    val templateFlow = remember(deps.templates) { deps.templates.templates.catch { failed = true } }
+    val templates by templateFlow.collectAsState(emptyList())
+    val models by deps.models.models.collectAsState(emptyList())
+    val model = models.firstOrNull { !it.isMedia }
+    val matches = templates.filter { it.title.contains(search, true) || it.category.contains(search, true) }
+
+    fun perform(action: suspend () -> Unit) {
+        if (busy) return
+        busy = true
+        failed = false
+        scope.launch {
+            try { action() } catch (e: CancellationException) { throw e }
+            catch (_: Exception) { failed = true } finally { busy = false }
+        }
+    }
+
+    Column(Modifier.fillMaxSize().safeDrawingPadding().padding(16.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
+        TextButton(onClick = onBack) { Text(stringResource(R.string.back_to_chat)) }
+        Text(stringResource(R.string.templates_title), style = MaterialTheme.typography.headlineMedium)
+        OutlinedTextField(search, { search = it }, Modifier.fillMaxWidth(), label = { Text(stringResource(R.string.templates_search)) }, singleLine = true)
+        Button(enabled = !busy, onClick = { editor = "" }) { Text(stringResource(R.string.templates_new)) }
+        if (failed) Text(stringResource(R.string.templates_failure), color = MaterialTheme.colorScheme.error)
+        if (model == null) Text(stringResource(R.string.chat_no_models))
+        LazyColumn(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+            if (matches.isEmpty()) item { Text(stringResource(R.string.templates_empty)) }
+            items(matches, key = { it.id }) { template ->
+                Surface(color = MaterialTheme.colorScheme.surfaceContainer, shape = MaterialTheme.shapes.medium) {
+                    Column(Modifier.fillMaxWidth().padding(12.dp)) {
+                        Text(template.title, style = MaterialTheme.typography.titleMedium)
+                        if (template.category.isNotBlank()) Text(template.category)
+                        Row(horizontalArrangement = Arrangement.spacedBy(4.dp)) {
+                            TextButton(enabled = model != null && !busy, onClick = {
+                                val selected = model ?: return@TextButton
+                                perform { openChat(applyPromptTemplate(deps.chats, selected.id, template)) }
+                            }) { Text(stringResource(R.string.templates_apply)) }
+                            TextButton(enabled = !busy, onClick = { editor = template.id }) { Text(stringResource(R.string.templates_edit)) }
+                            TextButton(enabled = !busy, onClick = { deleteId = template.id }) { Text(stringResource(R.string.attachment_remove)) }
+                        }
+                    }
+                }
+            }
+        }
+    }
+    val editId = editor
+    val existing = templates.firstOrNull { it.id == editId }
+    if (editId != null && (editId.isEmpty() || existing != null)) key(editId) {
+        TemplateEditor(existing, busy, failed, onClose = { editor = null }) { updated ->
+            perform { deps.templates.save(updated); editor = null }
+        }
+    }
+    deleteId?.let { id ->
+        AlertDialog(onDismissRequest = { if (!busy) deleteId = null },
+            title = { Text(stringResource(R.string.templates_confirm_delete)) },
+            confirmButton = { TextButton(enabled = !busy, onClick = { perform { deps.templates.delete(id); deleteId = null } }) {
+                Text(stringResource(R.string.attachment_remove))
+            } },
+            dismissButton = { TextButton(enabled = !busy, onClick = { deleteId = null }) { Text(stringResource(R.string.close_view)) } },
+        )
+    }
+}
+
+@Composable
+private fun TemplateEditor(template: PromptTemplate?, busy: Boolean, failed: Boolean, onClose: () -> Unit, onSave: (PromptTemplate) -> Unit) {
+    var title by rememberSaveable { mutableStateOf(template?.title.orEmpty()) }
+    var category by rememberSaveable { mutableStateOf(template?.category.orEmpty()) }
+    var system by rememberSaveable { mutableStateOf(template?.systemInstruction.orEmpty()) }
+    var prompt by rememberSaveable { mutableStateOf(template?.userPrompt.orEmpty()) }
+    AlertDialog(onDismissRequest = { if (!busy) onClose() },
+        title = { Text(stringResource(if (template == null) R.string.templates_new else R.string.templates_edit)) },
+        text = {
+            Column(Modifier.verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                OutlinedTextField(title, { title = it }, label = { Text(stringResource(R.string.templates_name)) }, singleLine = true)
+                OutlinedTextField(category, { category = it }, label = { Text(stringResource(R.string.templates_category)) }, singleLine = true)
+                OutlinedTextField(system, { system = it }, label = { Text(stringResource(R.string.run_system_instruction)) }, maxLines = 4)
+                OutlinedTextField(prompt, { prompt = it }, label = { Text(stringResource(R.string.composer_hint)) }, maxLines = 5)
+                if (failed) Text(stringResource(R.string.templates_failure), color = MaterialTheme.colorScheme.error)
+            }
+        },
+        confirmButton = { TextButton(enabled = !busy && title.isNotBlank() && prompt.isNotBlank(), onClick = {
+            onSave(PromptTemplate(template?.id ?: UUID.randomUUID().toString(), title.trim(), category.trim(),
+                system.takeUnless(String::isBlank), prompt, template?.settings ?: RunSettings()))
+        }) { Text(stringResource(R.string.run_save)) } },
+        dismissButton = { TextButton(enabled = !busy, onClick = onClose) { Text(stringResource(R.string.close_view)) } },
+    )
+}
+
+internal suspend fun applyPromptTemplate(chats: ChatRepository, model: String, template: PromptTemplate): String {
+    val created = chats.createSession(model)
+    try {
+        chats.updateSession(created.copy(title = template.title, systemInstruction = template.systemInstruction,
+            settings = template.settings))
+        chats.saveDraft(created.id, template.userPrompt)
+    } catch (e: CancellationException) {
+        throw e
+    } catch (e: Exception) {
+        try { chats.deleteSession(created.id) } catch (cancelled: CancellationException) { throw cancelled }
+        catch (cleanup: Exception) { e.addSuppressed(cleanup) }
+        throw e
+    }
+    return created.id
+}

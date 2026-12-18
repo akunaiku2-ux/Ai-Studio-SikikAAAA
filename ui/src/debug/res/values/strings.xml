@@ -1,0 +1,10 @@
+<resources>
+    <string name="catalog_title">Katalog UI</string>
+    <string name="catalog_local">Data demo lokal. Tidak ada akses jaringan.</string>
+    <string name="catalog_normal">Respons normal</string>
+    <string name="catalog_slow">Respons lambat</string>
+    <string name="catalog_failure">Gagal setelah respons parsial</string>
+    <string name="catalog_empty">Akun kosong</string>
+    <string name="catalog_second_account">Gunakan akun demo kedua</string>
+    <string name="catalog_open">Buka AI Studio Demo</string>
+</resources>
