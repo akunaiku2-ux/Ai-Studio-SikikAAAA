@@ -18,6 +18,7 @@ import org.junit.Before
 import org.junit.Test
 import org.junit.runner.RunWith
 import org.robolectric.RobolectricTestRunner
+import org.robolectric.annotation.Config
 import java.util.concurrent.atomic.AtomicInteger
 
 /**
@@ -26,6 +27,7 @@ import java.util.concurrent.atomic.AtomicInteger
  * state error berbahasa Indonesia, bukan loop.
  */
 @RunWith(RobolectricTestRunner::class)
+@Config(sdk = [34]) // selaras dengan tes Robolectric :platform lain; runtime dipin offline via Gradle (Issue #47)
 class DriveSync401RetryTest {
 
     private lateinit var context: Context
