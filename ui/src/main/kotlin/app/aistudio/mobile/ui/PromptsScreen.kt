@@ -3,6 +3,7 @@ package app.aistudio.mobile.ui
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.gestures.scrollBy
 import androidx.compose.foundation.interaction.collectIsDraggedAsState
+import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.rememberLazyListState
@@ -18,6 +19,7 @@ import app.aistudio.mobile.contract.*
 import app.aistudio.mobile.designsystem.AiModalSheet
 import app.aistudio.mobile.designsystem.LocalSheetClose
 import app.aistudio.mobile.designsystem.TabularText
+import app.aistudio.mobile.designsystem.studioPressFeedback
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.cancelAndJoin
@@ -256,6 +258,8 @@ private fun ColumnScope.ActiveChat(
     val chats = deps.chats
     val preferences by deps.preferences.ui.collectAsState(UiPreferences())
     val scope = rememberCoroutineScope()
+    val sendInteraction = remember { MutableInteractionSource() }
+    val stopInteraction = remember { MutableInteractionSource() }
     var draft by rememberSaveable { mutableStateOf<String?>(null) }
     var timeline by remember { mutableStateOf(ChatTimeline()) }
     var historyReady by remember { mutableStateOf(false) }
@@ -410,7 +414,7 @@ private fun ColumnScope.ActiveChat(
         OutlinedTextField(draft.orEmpty(), { draft = it }, Modifier.weight(1f), enabled = draft != null,
             maxLines = 5, label = { Text(stringResource(R.string.composer_hint)) })
         if (operation != null || stopping) {
-            Button(enabled = !stopping, onClick = {
+            Button(enabled = !stopping, interactionSource = stopInteraction, onClick = {
                 val running = operation ?: return@Button
                 stopping = true
                 scope.launch {
@@ -425,13 +429,14 @@ private fun ColumnScope.ActiveChat(
                         stopping = false
                     }
                 }
-            }) { Text(stringResource(R.string.stop_chat)) }
+            }) { Text(stringResource(R.string.stop_chat), Modifier.studioPressFeedback(stopInteraction)) }
         } else {
-            Button(enabled = historyReady && !uploading && !modelChanging && (!draft.isNullOrBlank() || attachments.isNotEmpty()), onClick = {
+            Button(enabled = historyReady && !uploading && !modelChanging && (!draft.isNullOrBlank() || attachments.isNotEmpty()),
+                interactionSource = sendInteraction, onClick = {
                 val text = draft.orEmpty()
                 val files = attachments
                 run(text, files) { chats.send(sessionId, text, files.map { it.part }) }
-            }) { Text(stringResource(R.string.send_chat)) }
+            }) { Text(stringResource(R.string.send_chat), Modifier.studioPressFeedback(sendInteraction)) }
         }
     }
 }

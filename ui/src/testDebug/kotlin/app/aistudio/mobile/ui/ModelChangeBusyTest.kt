@@ -1,5 +1,9 @@
 package app.aistudio.mobile.ui
 
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.semantics.SemanticsProperties
 import androidx.compose.ui.test.assertIsEnabled
 import androidx.compose.ui.test.assertIsNotEnabled
 import androidx.compose.ui.test.junit4.createComposeRule
@@ -87,4 +91,38 @@ class ModelChangeBusyTest {
         compose.onNodeWithText(text(R.string.run_settings_short)).assertIsEnabled()
         compose.onNodeWithText(text(R.string.run_search)).assertIsEnabled()
     }
+    @Test fun busyStateDoesNotLeakAcrossSessionChanges() {
+        val base = FakeUiDependencies(CatalogScenario.NORMAL)
+        val first = runBlocking { base.chats.createSession("demo-chat") }
+        val second = runBlocking {
+            base.chats.createSession("demo-chat").also { base.chats.saveDraft(it.id, "Second draft") }
+        }
+        val deps = object : UiDependencies by base {
+            override val chats = object : ChatRepository by base.chats {
+                override fun send(sessionId: String, text: String, attachments: List<Part>) = flow<ChatUiEvent> {
+                    awaitCancellation()
+                }
+            }
+        }
+        var applied by mutableStateOf<String?>(first.id)
+        compose.setContent {
+            PromptsScreen(deps, applied, onAppliedSession = { applied = null }, navigate = {}, openArtifacts = {}, openSettings = {})
+        }
+        compose.waitUntil(10_000) { compose.onAllNodesWithText(text(R.string.composer_hint)).fetchSemanticsNodes().isNotEmpty() }
+        compose.onNodeWithText(text(R.string.composer_hint)).performTextInput("First draft")
+        compose.onNodeWithText(text(R.string.send_chat)).performClick()
+        compose.onNodeWithText("Model Demo").assertIsNotEnabled()
+        compose.runOnIdle { applied = second.id }
+        compose.waitUntil(10_000) {
+            compose.onNodeWithText(text(R.string.composer_hint)).fetchSemanticsNode().config[SemanticsProperties.EditableText].text == "Second draft"
+        }
+        compose.onNodeWithText("Model Demo").assertIsEnabled()
+        compose.onNodeWithText(text(R.string.run_settings_short)).assertIsEnabled()
+        compose.runOnIdle { applied = first.id }
+        compose.waitUntil(10_000) {
+            compose.onNodeWithText(text(R.string.composer_hint)).fetchSemanticsNode().config[SemanticsProperties.EditableText].text == "First draft"
+        }
+        compose.onNodeWithText("Model Demo").assertIsEnabled()
+    }
+
 }
