@@ -145,3 +145,10 @@ ditulis di `FINAL_REPORT.md` setelah CI memberi bukti.
   di DTO & klasifikasi) menyusul via PR rust sesuai amandemen;
   sampai itu nilai `false` diteruskan seperti sebelumnya.
   Rincian: DECISIONS D29, FINAL_REPORT Addendum-8.
+
+## Lanjutan — Issue #97 (D30)
+
+- `exportJson` kini terisolasi per akun aktif seperti
+  `importJson`/`deleteSession`: tanpa akun aktif ditolak,
+  sesi akun lain ditolak sebagai "tidak ditemukan". Tes
+  regresi baru kedua-duanya.

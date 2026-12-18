@@ -507,3 +507,16 @@ Keputusan (satu PR platform, sisi kontrak tidak disentuh):
   sampai itu mendarat platform meneruskan `false` (perilaku
   eksisting tidak berubah), dan setelahnya nilai asli mengalir
   tanpa perubahan kode platform.
+
+## D30 — `exportJson` ter-scope akun aktif (Issue #97, C.5.6)
+
+`LibraryRepositoryImpl.exportJson` mengambil sesi berdasar ID
+tanpa memeriksa akun aktif: ID sesi akun lokal lain mana pun
+yang diketahui/dikirimkan dapat tereksport. Diperbaiki dengan
+pola yang sama seperti `importJson` dan `deleteSession` (D27):
+wajib ada akun aktif, dan sesi harus miliknya; sesi akun lain
+ditolak dengan pesan yang identik dengan "tidak ditemukan"
+(tanpa oracle keberadaan). Tes regresi
+`exportJson_scopedToActiveAccount` (termasuk ganti akun) dan
+`exportJson_withoutActiveAccount_throws`. Tanpa perubahan
+kontrak.

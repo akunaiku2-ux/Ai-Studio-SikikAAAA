@@ -44,6 +44,7 @@ import org.junit.After
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNotNull
 import org.junit.Assert.assertTrue
+import org.junit.Assert.fail
 import org.junit.Before
 import org.junit.Test
 import org.junit.runner.RunWith
@@ -363,6 +364,56 @@ class PlatformRepositoriesTest {
         assertTrue("judul sesi: $titles", titles.any { it.contains("salinan konflik") })
         assertTrue(titles.contains("Versi remote"))
         assertEquals("idle", deps.library.syncState.first())
+    }
+
+    // Issue #97: exportJson terisolasi per akun aktif — sesi akun lain (atau
+    // tanpa akun aktif) tidak boleh tereksport walau ID-nya diketahui.
+    @Test
+    fun exportJson_scopedToActiveAccount() = runBlocking {
+        seedActiveAccount()
+        insertAccount("acc-2", "dua@contoh.id", active = false)
+        db.sessionDao().upsert(
+            ChatSessionEntity(
+                id = "sesi-acc2", accountId = "acc-2", title = "Sesi Dua",
+                model = "fake-fast", systemInstruction = null,
+                settings = RunSettings(), tools = ToolsConfig(),
+                updatedAtMillis = 1L,
+            ),
+        )
+        val deps = deps()
+
+        // Sesi sendiri tetap tereksport.
+        val own = deps.chats.createSession("fake-fast")
+        assertTrue(deps.library.exportJson(own.id).isNotBlank())
+
+        // Sesi akun lain: pesan identik dengan tidak ditemukan (tanpa oracle).
+        try {
+            deps.library.exportJson("sesi-acc2")
+            fail("ekspor sesi akun lain harus ditolak")
+        } catch (e: IllegalStateException) {
+            assertEquals("Sesi tidak ditemukan.", e.message)
+        }
+
+        // Ganti akun aktif: kini sesi acc-1 yang tertolak dan sesi acc-2 lolos.
+        deps.accounts.switchTo("acc-2")
+        try {
+            deps.library.exportJson(own.id)
+            fail("ekspor sesi akun sebelumnya harus ditolak setelah ganti akun")
+        } catch (e: IllegalStateException) {
+            assertEquals("Sesi tidak ditemukan.", e.message)
+        }
+        assertTrue(deps.library.exportJson("sesi-acc2").isNotBlank())
+    }
+
+    @Test
+    fun exportJson_withoutActiveAccount_throws() = runBlocking {
+        val deps = deps()
+        try {
+            deps.library.exportJson("sesi-apa-pun")
+            fail("ekspor tanpa akun aktif harus ditolak")
+        } catch (e: IllegalStateException) {
+            assertEquals("Belum ada akun aktif.", e.message)
+        }
     }
 
     @Test
