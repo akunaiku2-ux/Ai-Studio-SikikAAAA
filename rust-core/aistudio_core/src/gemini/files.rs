@@ -334,6 +334,12 @@ where
     let start = Instant::now();
     let mut delay = client.cfg.poll_initial_delay;
     loop {
+        if let Some(err_val) = file_obj.get("error").filter(|v| !v.is_null()) {
+            return Err(CoreError::from_api_error_value(
+                err_val,
+                "file processing failed",
+            ));
+        }
         let state = file_obj
             .get("state")
             .and_then(Value::as_str)
@@ -341,9 +347,8 @@ where
         match state {
             "ACTIVE" => break,
             "FAILED" => {
-                let err_val = file_obj.get("error").unwrap_or(&Value::Null);
                 return Err(CoreError::from_api_error_value(
-                    err_val,
+                    &Value::Null,
                     "file processing failed",
                 ));
             }
@@ -1024,5 +1029,51 @@ mod tests {
             Some(FfiUploadEvent::Done { name, mime_type, .. })
                 if name == "files/trunc" && mime_type == "text/plain"
         ));
+    }
+
+    #[tokio::test]
+    async fn upload_poll_error_without_state_fails() {
+        let server = MockServer::start().await;
+        let client = mock_gemini(&server.uri());
+        let mut tmp = NamedTempFile::new().unwrap();
+        tmp.write_all(b"hi").unwrap();
+        tmp.flush().unwrap();
+        let upload_url = format!("{}/upload/err-poll", server.uri());
+
+        Mock::given(method("POST"))
+            .and(path("/upload/v1beta/files"))
+            .respond_with(
+                ResponseTemplate::new(200).insert_header("x-goog-upload-url", upload_url.as_str()),
+            )
+            .mount(&server)
+            .await;
+        Mock::given(method("POST"))
+            .and(path("/upload/err-poll"))
+            .respond_with(ResponseTemplate::new(200).set_body_json(json!({
+                "file": { "name": "files/f-err", "state": "PROCESSING" }
+            })))
+            .mount(&server)
+            .await;
+        Mock::given(method("GET"))
+            .and(path("/v1beta/files/f-err"))
+            .respond_with(ResponseTemplate::new(200).set_body_json(json!({
+                "error": { "code": 5, "message": "missing" }
+            })))
+            .expect(1)
+            .mount(&server)
+            .await;
+
+        let err = upload_file(
+            &client,
+            &auth(),
+            tmp.path().to_str().unwrap(),
+            "text/plain",
+            "f.txt",
+            &CancelToken::new(),
+            |_| {},
+        )
+        .await
+        .unwrap_err();
+        assert!(matches!(err, CoreError::BadRequest { .. }));
     }
 }
