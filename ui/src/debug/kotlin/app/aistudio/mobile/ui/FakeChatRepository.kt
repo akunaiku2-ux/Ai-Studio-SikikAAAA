@@ -58,6 +58,9 @@ internal class FakeChatRepository(
         return CatalogTextPrompt(session.title, session.model, session.systemInstruction, chunks)
     }
 
+    /** Forget local demo data on sign-out, not merely when switching the active account. */
+    internal fun clearAccount(account: String) { stores.update { it - account } }
+
     override fun sessions(query: String?) = combine(accountId, stores) { owner, data ->
         owner?.let(data::get)?.sessions.orEmpty().filter { query.isNullOrBlank() || it.title.contains(query, ignoreCase = true) }
     }
