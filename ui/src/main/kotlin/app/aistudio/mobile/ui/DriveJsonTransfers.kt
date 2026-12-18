@@ -53,16 +53,17 @@ internal fun DriveJsonTransfers(library: LibraryRepository, activeSession: Strin
                     readPromptJson(input) { readContext.ensureActive() }
                 }
             }
-            openChat(library.importJson(json).id)
+            importJsonAndOpen(library, json, openChat)
         }
     }
     val exportPicker = rememberLauncherForActivityResult(ActivityResultContracts.CreateDocument("application/json")) { uri ->
         val session = exportSession
         exportSession = null
         if (session != null && uri?.scheme == "content") transfer {
-            val json = library.exportJson(session)
-            withContext(Dispatchers.IO) {
-                requireNotNull(resolver.openOutputStream(uri, "wt")).bufferedWriter(Charsets.UTF_8).use { it.write(json) }
+            exportJsonAndWrite(library, session) { json ->
+                withContext(Dispatchers.IO) {
+                    requireNotNull(resolver.openOutputStream(uri, "wt")).bufferedWriter(Charsets.UTF_8).use { it.write(json) }
+                }
             }
             message = R.string.settings_json_saved
         }
@@ -135,4 +136,19 @@ internal fun readPromptJson(
     }
     checkCancellation()
     return Charsets.UTF_8.newDecoder().decode(java.nio.ByteBuffer.wrap(output.toByteArray())).toString().removePrefix("\uFEFF")
+}
+
+/** A repository may return after its caller has been cancelled (e.g. a blocking provider).
+ * Do not navigate or begin writing with that stale result. This cannot undo repository side effects. */
+internal suspend fun importJsonAndOpen(library: LibraryRepository, json: String, openChat: (String) -> Unit) {
+    val session = library.importJson(json)
+    coroutineContext.ensureActive()
+    openChat(session.id)
+}
+
+internal suspend fun exportJsonAndWrite(library: LibraryRepository, session: String, write: suspend (String) -> Unit) {
+    val json = library.exportJson(session)
+    coroutineContext.ensureActive()
+    write(json)
+    coroutineContext.ensureActive()
 }
