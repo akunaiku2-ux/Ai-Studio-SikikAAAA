@@ -45,8 +45,8 @@ class CatalogImageScreenTest {
         val deps = FakeUiDependencies(CatalogScenario.FAILURE, RuntimeEnvironment.getApplication())
         compose.setContent { GenerateMediaScreen(deps, onBack = {}) }
         generateImage()
-        compose.waitUntil(10_000) { compose.onAllNodesWithText(text(R.string.media_failure)).fetchSemanticsNodes().isNotEmpty() }
-        compose.onNodeWithText(text(R.string.media_failure)).performScrollTo().assertIsDisplayed()
+        compose.waitUntil(10_000) { compose.onAllNodesWithText(text(R.string.chat_network_error)).fetchSemanticsNodes().isNotEmpty() }
+        compose.onNodeWithText(text(R.string.chat_network_error)).performScrollTo().assertIsDisplayed()
         compose.onAllNodesWithText(text(R.string.media_save)).assertCountEquals(0)
     }
 }
