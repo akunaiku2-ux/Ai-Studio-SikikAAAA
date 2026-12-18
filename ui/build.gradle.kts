@@ -34,7 +34,7 @@ kotlin {
 }
 
 // Resolve the pinned Android runtime through Gradle; Robolectric tests themselves run offline.
-val robolectricSdk by configurations.creating
+val robolectricSdk by configurations.creating { isTransitive = false }
 val prepareRobolectricSdk by tasks.registering(Sync::class) {
     from(robolectricSdk)
     into(layout.buildDirectory.dir("robolectric-sdk"))
@@ -46,7 +46,7 @@ tasks.withType<Test>().configureEach {
 }
 
 dependencies {
-    add(robolectricSdk.name, ui.robolectric.sdk) { isTransitive = false }
+    add(robolectricSdk.name, ui.robolectric.sdk)
     api(project(":contract"))
     implementation(project(":designsystem"))
     implementation(platform(libs.androidx.compose.bom))
