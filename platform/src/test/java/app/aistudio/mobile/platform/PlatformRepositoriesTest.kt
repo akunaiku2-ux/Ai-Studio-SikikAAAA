@@ -22,6 +22,7 @@ import app.aistudio.mobile.platform.data.db.AiStudioDatabase
 import app.aistudio.mobile.platform.fake.FakeCoreGateway
 import android.os.Looper
 import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.LifecycleRegistry
 import androidx.lifecycle.ProcessLifecycleOwner
 import app.aistudio.mobile.contract.PromptTemplate
 import app.aistudio.mobile.contract.ToolsConfig
@@ -430,12 +431,13 @@ class PlatformRepositoriesTest {
         runBlocking {
             seedActiveAccount()
             shadowOf(app).grantPermissions(Manifest.permission.RECORD_AUDIO)
-            runCatching { ProcessLifecycleOwner.initialize(app) }
             val channel = deps().live.start(LiveConfig(model = "fake-smart"))
-            val owner = ProcessLifecycleOwner.get()
-            owner.handleLifecycleEvent(Lifecycle.Event.ON_CREATE)
-            owner.handleLifecycleEvent(Lifecycle.Event.ON_START)
-            owner.handleLifecycleEvent(Lifecycle.Event.ON_STOP)
+            // ProcessLifecycleOwner 2.10 tidak mengekspos handleLifecycleEvent publik;
+            // registry-nya yang dibuka (handleLifecycleEvent di LifecycleRegistry publik).
+            val registry = ProcessLifecycleOwner.get().lifecycle as LifecycleRegistry
+            registry.handleLifecycleEvent(Lifecycle.Event.ON_CREATE)
+            registry.handleLifecycleEvent(Lifecycle.Event.ON_START)
+            registry.handleLifecycleEvent(Lifecycle.Event.ON_STOP)
             shadowOf(Looper.getMainLooper()).idle()
             assertEquals(true, fake.lastLiveChannel?.closed)
             channel.close()
