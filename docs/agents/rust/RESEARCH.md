@@ -162,4 +162,9 @@ Autentikasi: header HTTP `x-goog-api-key` (dan header `x-goog-api-key` pada hand
 - **Status `incomplete` pada Interactions API streaming (`interactions-api-v1`, `google/adk-js#1555`, Des 2026)**: Ketika giliran streaming terpotong (mis. mencapai `max_output_tokens`), server dapat memancarkan `interaction.status_update` berstatus `incomplete` (atau `interaction.incomplete`) tanpa `interaction.completed`; klien tidak boleh menimpa alasan akhir menjadi `STOP`.
 - **Filter RAI Veo & status Imagen (`discuss.ai.google.dev/t/113605`, `gemini-api/docs/image-generation`, Okt 2026)**: Ketika seluruh video Veo disaring oleh kebijakan RAI, operasi selesai dengan `done: true` dan `response.generateVideoResponse` memuat `raiMediaFilteredCount` / `raiMediaFilteredReasons` tanpa `generatedSamples`. Catatan katalog: keluarga legacy Imagen telah dinonaktifkan pada Gemini API (pengguna diarahkan ke Nano Banana); jalur `imagen*` tetap dipertahankan demi kompatibilitas kontrak/uji sambil memeriksa `error` dan `raiFilteredReason`.
 
+### Tambahan Audit Siklus-12 (2026-12-17 — ADR-027)
+
+- **Live API header `x-goog-api-key` & batas diam (`discuss.ai.google.dev/t/215384`, `live-api/get-started-websocket`, Des 2026)**: Autentikasi WebSocket `wss://.../BidiGenerateContent` memakai header `x-goog-api-key` terkonfirmasi aktif pada 17 Des 2026 (lebih aman daripada `?key=` di query string); batas diam klien 120 detik menutup dengan kode `1008` tanpa `goAway`.
+- **`thinkingBudget` pada Gemini 4 & `thinking_level` pada Gemini 2.5 Interactions (`gemini-api/docs/thinking`, `interactions/thinking`, Okt–Des 2026)**: Pada Gemini 4 `generateContent`, `thinkingBudget` tunggal berstatus *deprecated* dan dipetakan ke `thinkingLevel` terdekat dengan peringatan (bukan HTTP 400; hanya penggabungan keduanya yang ditolak 400). Pada Interactions API, `gemini-2.5-{pro,flash,flash-lite}` mendukung `thinking_level` (`low`/`medium`/`high`) dan `thinking_summaries` (`auto`/`none`).
+
 

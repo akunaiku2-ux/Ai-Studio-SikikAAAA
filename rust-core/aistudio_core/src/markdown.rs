@@ -176,7 +176,7 @@ impl MarkdownLexer {
             }
             if !self.pending_has_container {
                 let (_, qd, li) = strip_opening_container(line);
-                if qd > 0 || li > 0 || starts_tab_list_marker(line) {
+                if qd > 0 || li > 0 || starts_tab_or_empty_list_marker(line) {
                     self.pending_has_container = true;
                 }
             }
@@ -357,15 +357,19 @@ fn count_double_dollar(line: &str) -> usize {
     count
 }
 
-fn starts_tab_list_marker(line: &str) -> bool {
+fn starts_tab_or_empty_list_marker(line: &str) -> bool {
     let trimmed = line.trim_start_matches(' ');
-    if trimmed.starts_with("-\t") || trimmed.starts_with("*\t") || trimmed.starts_with("+\t") {
+    if matches!(trimmed, "-" | "*" | "+")
+        || trimmed.starts_with("-\t")
+        || trimmed.starts_with("*\t")
+        || trimmed.starts_with("+\t")
+    {
         return true;
     }
     let digits = trimmed.bytes().take_while(u8::is_ascii_digit).count();
-    if digits > 0 {
+    if (1..=9).contains(&digits) {
         let rest = &trimmed[digits..];
-        return rest.starts_with(".\t") || rest.starts_with(")\t");
+        return matches!(rest, "." | ")") || rest.starts_with(".\t") || rest.starts_with(")\t");
     }
     false
 }
@@ -374,7 +378,7 @@ fn looks_like_link_ref_def(line: &str, in_container: bool) -> bool {
     if !line.contains("]:") {
         return false;
     }
-    if in_container || starts_tab_list_marker(line) {
+    if in_container || starts_tab_or_empty_list_marker(line) {
         return true;
     }
     let (inner, qd, li) = strip_opening_container(line);
@@ -998,6 +1002,9 @@ mod tests {
             "See [ref]\n\nMiddle.\n\n- a\n  - b\n\n      [ref]: https://example.com\n",
             "See [ref]\n\nMiddle.\n\n10. first\n\n\t[ref]: https://example.com\n",
             "See [ref]\n\nMiddle.\n\n-\t[ref]: https://example.com\n",
+            "See [ref]\n\nMiddle.\n\n10.\n    [ref]: https://example.com\n",
+            "See [ref]\n\nMiddle.\n\n  -\n    [ref]: https://example.com\n",
+            "See [ref]\n\nMiddle.\n\n10)\n\t[ref]: https://example.com\n",
         ];
         for doc in edge_cases {
             let mut l = MarkdownLexer::new();
@@ -1040,6 +1047,7 @@ mod tests {
             Just("<!-- html\n\ncomment -->\n\n".to_owned()),
             Just("<!--\n```\n-->\n\n".to_owned()),
             Just("10. first\n\n    [ref]: https://example.com\n\n".to_owned()),
+            Just("10.\n    [ref]: https://example.com\n\n".to_owned()),
         ]
     }
 

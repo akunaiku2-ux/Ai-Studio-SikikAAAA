@@ -439,10 +439,11 @@ where
                     match status {
                         Some("failed") => {
                             let err_val = extract_interaction_error(&val);
-                            return Err(CoreError::from_api_error_value(
+                            let err = CoreError::from_api_error_value(
                                 err_val,
                                 "interaction failed during streaming",
-                            ));
+                            );
+                            return Err(err.with_partial_text(partial_text));
                         }
                         Some("cancelled") => {
                             return Err(CoreError::Cancelled { partial_text });
@@ -459,10 +460,11 @@ where
                 "error" | "interaction.failed" => {
                     let extracted = extract_interaction_error(&val);
                     let err_val = if extracted.is_null() { &val } else { extracted };
-                    return Err(CoreError::from_api_error_value(
+                    let err = CoreError::from_api_error_value(
                         err_val,
                         "interaction error during streaming",
-                    ));
+                    );
+                    return Err(err.with_partial_text(partial_text));
                 }
                 "interaction.completed" | "interaction.complete" | "interaction.incomplete" => {
                     let interaction = val.get("interaction").unwrap_or(&val);
@@ -502,10 +504,11 @@ where
                     if ev_type.is_empty() {
                         let err_val = extract_interaction_error(&val);
                         if !err_val.is_null() {
-                            return Err(CoreError::from_api_error_value(
+                            let err = CoreError::from_api_error_value(
                                 err_val,
                                 "interaction error during streaming",
-                            ));
+                            );
+                            return Err(err.with_partial_text(partial_text));
                         }
                     }
                 }
@@ -847,7 +850,7 @@ fn flush_step(steps: &mut Vec<Value>, items: &mut Vec<Value>, is_model: bool) {
 }
 
 fn media_kind_for_mime(mime: &str) -> &'static str {
-    let lower = mime.to_ascii_lowercase();
+    let lower = mime.trim().to_ascii_lowercase();
     if lower.starts_with("image/") {
         "image"
     } else if lower.starts_with("audio/") {
@@ -1986,5 +1989,41 @@ mod tests {
         .unwrap();
         assert_eq!(reason2, "INCOMPLETE");
         assert_eq!(got_usage.unwrap().total_tokens, 7);
+    }
+
+    #[tokio::test]
+    async fn interactions_stream_cancelled_error_preserves_partial_text() {
+        let server = MockServer::start().await;
+        let client = mock_gemini(&server.uri());
+        let sse = concat!(
+            "event: content.delta\n",
+            "data: {\"event_type\":\"content.delta\",",
+            "\"delta\":{\"type\":\"text\",\"text\":\"draft \"}}\n\n",
+            "event: interaction.failed\n",
+            "data: {\"event_type\":\"interaction.failed\",",
+            "\"error\":{\"code\":\"cancelled\",\"message\":\"stopped\"}}\n\n",
+        );
+        Mock::given(method("POST"))
+            .and(path("/v1beta/interactions"))
+            .respond_with(
+                ResponseTemplate::new(200)
+                    .insert_header("content-type", "text/event-stream")
+                    .set_body_string(sse),
+            )
+            .mount(&server)
+            .await;
+
+        let req = FfiGenerateRequest {
+            model: "gemini-3.8-flash".to_owned(),
+            use_interactions_api: true,
+            ..FfiGenerateRequest::default()
+        };
+        let err = stream_generate(&client, &auth(), &req, &CancelToken::new(), |_| {})
+            .await
+            .unwrap_err();
+        assert!(matches!(
+            err,
+            CoreError::Cancelled { partial_text } if partial_text == "draft "
+        ));
     }
 }
