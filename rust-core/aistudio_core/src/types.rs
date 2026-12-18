@@ -204,6 +204,11 @@ pub struct FfiModelInfo {
     pub supports_multimodal: bool,
     pub is_media: bool,
     pub is_fast: bool,
+    pub supports_thinking_levels: bool,
+    pub supports_thinking_budget: bool,
+    pub supports_tools: bool,
+    pub supports_media_resolution: bool,
+    pub supports_safety_settings: bool,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, uniffi::Enum)]
