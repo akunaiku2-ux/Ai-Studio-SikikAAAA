@@ -1144,7 +1144,10 @@ mod tests {
         assert!(sent["parameters"].get("aspectRatio").is_none());
 
         assert_eq!(non_empty_mime(Some(&json!("  ")), "image/png"), "image/png");
-        assert_eq!(non_empty_mime(Some(&json!("image/jpeg")), "image/png"), "image/jpeg");
+        assert_eq!(
+            non_empty_mime(Some(&json!("image/jpeg")), "image/png"),
+            "image/jpeg"
+        );
         assert!(matches!(
             veo_filtered_error(&json!({"raiMediaFilteredCount": 2})),
             Some(CoreError::BadRequest { detail }) if detail.contains("(2)")

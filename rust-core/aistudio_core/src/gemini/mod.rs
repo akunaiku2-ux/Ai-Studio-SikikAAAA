@@ -586,7 +586,9 @@ mod tests {
             "data: {\"candidates\":[{\"finishReason\":\"STOP\"}]}\n\n",
         );
         Mock::given(method("POST"))
-            .and(path("/v1beta/models/gemini-3.8-flash:streamGenerateContent"))
+            .and(path(
+                "/v1beta/models/gemini-3.8-flash:streamGenerateContent",
+            ))
             .and(query_param("alt", "sse"))
             .respond_with(
                 ResponseTemplate::new(200)
