@@ -320,3 +320,11 @@ uji 7 hari), AGP 9.5 treaty (Issue #29), instrumentasi emulator (B-7).
       publikasi; hasil `update` divalidasi =1; jalur berkas
       eksternal menghapus parsial. Tes provider palsu:
       sukses, stream null, tulis gagal, update=0 (D32).
+
+## Lanjutan — Issue #182: atomisitas operasi templat (C.5.7)
+
+- [x] `save`/`delete` templat dalam satu transaksi Room +
+      `ensureActive()`; penghapusan data akun `signOut` dan
+      `activateAccount` sekelas ikut ditransaksikan. 8 tes baru:
+      batal pra-jalan & di tengah, observasi tanpa emisi bawaan
+      asli, interleaving lintas akun, signOut batal utuh (D38).

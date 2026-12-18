@@ -617,3 +617,23 @@ ada sesi milik akun lain yang tersentuh. Tes regresi mencakup
 pembatalan di tengah pembuatan (async dibatalkan sebelum selesai) dan
 coroutine yang telah batal sebelum panggilan, keduanya
 memastikan nol sesi dan nol antrean tertinggal.
+
+## Addendum-17 — Issue #182: atomisitas operasi templat (D38)
+
+Inspeksi UI atas #181 menemukan operasi multi-tulis templat belum
+atomik: `delete` menghapus override lalu menulis tombstone sebagai dua
+operasi DAO terpisah, dan `save` meng-upsert lalu menghapus tombstone
+secara terpisah — batal/gagal/proses mati di antaranya dapat membuat
+bawaan asli muncul kembali padahal UI menerima error, dan pengamat Flow
+dapat sempat melihat keadaan setengah. Kini `save` dan `delete` templat
+berjalan dalam satu transaksi Room dengan `ensureActive()` di dalamnya
+(pola D37), sehingga kegagalan pada titik mana pun menggugurkan seluruh
+operasi: tidak ada override hilang tanpa tombstone, tidak ada tombstone
+terhapus tanpa override pengganti, dan tidak ada emisi setengah yang
+terlihat. Kelas atomisitas yang sama ditutup untuk penghapusan data akun
+saat `signOut` (seluruh wipe data akun dalam satu transaksi; reset state
+dan SecureStore tetap di luar seperti disyaratkan D25) dan untuk
+`activateAccount`. Delapan tes regresi baru mencakup pembatalan sebelum
+dan di tengah `save`/`delete`, observasi emisi yang tidak pernah
+mengekspos bawaan asli setelah edit/hapus, interleaving operasi antar
+akun, dan `signOut` yang batal meninggalkan data akun utuh.

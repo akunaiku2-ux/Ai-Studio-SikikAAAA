@@ -202,3 +202,14 @@ ditulis di `FINAL_REPORT.md` setelah CI memberi bukti.
 - Simpan galeri bersih saat gagal: baris MediaStore pending
   dihapus pada kegagalan stream/tulis/publikasi, hasil
   `update` divalidasi, dan berkas parsial jalur lama dihapus.
+
+## Lanjutan — Issue #182 (D38)
+
+- Operasi multi-tulis templat kini atomik: `save` (upsert override +
+  hapus tombstone) dan `delete` (hapus baris + tulis tombstone) berjalan
+  dalam satu transaksi Room dengan `ensureActive()` — batal/gagal di
+  tengah tidak lagi dapat membuat bawaan asli muncul kembali atau
+  mengekspos keadaan setengah ke pengamat Flow. Penghapusan data akun
+  saat `signOut` dan `activateAccount` sekelas ikut ditransaksikan.
+  Delapan tes regresi baru (batal, observasi emisi, interleaving
+  lintas akun).
