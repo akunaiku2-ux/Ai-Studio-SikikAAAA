@@ -458,3 +458,26 @@ eksplisit dan grant URI baca (`FLAG_GRANT_READ_URI_PERMISSION`)
 tidak berubah; tanda tangan kontrak tetap `Unit`. Tes: jalur
 sukses mendaftarkan penangan tiruan Robolectric, tes baru
 `openInExternalBrowser_withoutHandler_throwsSafeError`.
+
+## Addendum-11 — Issue #130: cleanup MediaStore pada kegagalan simpan (D32)
+
+Inspeksi `saveViaMediaStore` menemukan tiga lubang: stream
+null atau tulis/tutup gagal setelah baris `IS_PENDING=1`
+disisipkan → baris yatim tertinggal di galeri; hasil
+`update()` penerbitan diabaikan → gagal terbit dilaporkan
+sukses. Jalur berkas eksternal API 26–28 serupa: berkas
+parsial tertinggal saat tulis gagal.
+
+Perbaikan (wilayah platform saja): penulisan+penerbitan
+dibungkus try/catch yang menghapus baris yang baru disisipkan
+pada kegagalan apa pun (termasuk pembatalan) lalu melempar
+ulang; `update` wajib mengembalikan tepat 1. Helper internal
+`writeBytesDeletingOnFailure` memberi semantik yang sama untuk
+jalur berkas eksternal. Tes deterministik dengan
+`ContentProvider` palsu terregister untuk authority `media`:
+sukses (pending → terbit, tanpa delete), stream null
+(FileNotFoundException → stream null), tulis gagal
+(`/dev/full` → ENOSPC), dan update=0 — masing-masing
+memverifikasi baris terhapus; kegagalan `close()` stream jatuh
+pada catch yang sama dengan kegagalan tulis. Tanpa perubahan
+kontrak.

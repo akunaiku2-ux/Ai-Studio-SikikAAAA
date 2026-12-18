@@ -277,3 +277,10 @@ uji 7 hari), AGP 9.5 treaty (Issue #29), instrumentasi emulator (B-7).
 - [x] `openInExternalBrowser` mempropagasi `CoreError` aman
       (persiapan/penangan/keamanan) tanpa path/konten di pesan;
       jalur sukses existing + tes tanpa penangan baru (D31).
+
+## Lanjutan — Issue #130: cleanup MediaStore (C.5.9)
+
+- [x] Baris pending dihapus pada kegagalan stream/tulis/
+      publikasi; hasil `update` divalidasi =1; jalur berkas
+      eksternal menghapus parsial. Tes provider palsu:
+      sukses, stream null, tulis gagal, update=0 (D32).
