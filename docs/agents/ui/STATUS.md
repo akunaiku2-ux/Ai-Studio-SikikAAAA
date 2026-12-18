@@ -43,3 +43,6 @@ PR #102 menangani galat pemutaran Media3 asinkron dan menambahkan live region un
 
 
 PR #117 membuat pembacaan impor JSON responsif terhadap pembatalan di antara panggilan provider; PR #118 memperbaiki keterjangkauan aksi kode layar penuh pada teks besar; PR #119 menguji isolasi status sibuk antarsesi; PR #120 menambah umpan balik spring pada label Kirim/Hentikan dengan jalur reduce motion. UI checks, build APK, guard dan secret scan seluruh PR tersebut lulus. Ini bukan bukti TalkBack atau perangkat; stream chat masih dibatalkan ketika layar sesi ditinggalkan.
+
+### Katalog templat setelah Platform #181
+Fake debug menyimulasikan daftar bawaan, override dan tombstone per akun serta penghapusan state lokal saat sign-out; daftar kosong tanpa bawaan hanya dipakai sebagai fixture uji eksplisit. Data bawaan demo dipelihara terpisah dari Platform dan dapat menyimpang; fake dalam memori bukan bukti migrasi Room, persistensi, transaksi, atau perilaku operasi yang masih berjalan saat sign-out. Risiko atomisitas repository Platform dilacak di #182. Pengujian Compose/Robolectric tidak menggantikan pengujian perangkat.

@@ -34,7 +34,7 @@ class TemplateAccountSwitchTest {
     private fun text(id: Int) = RuntimeEnvironment.getApplication().getString(id)
 
     @Test fun switchingAccountsDiscardsOpenEditorEvenWhenTemplateIdsMatch() {
-        val deps = FakeUiDependencies(CatalogScenario.NORMAL)
+        val deps = FakeUiDependencies(CatalogScenario.NORMAL, includeBuiltins = false)
         runBlocking {
             deps.templates.save(PromptTemplate("shared-id", "Private first", "", null, "First prompt", RunSettings()))
             deps.accounts.switchTo("secondary")
@@ -53,7 +53,7 @@ class TemplateAccountSwitchTest {
         compose.onNodeWithText("Second prompt").assertExists()
     }
     @Test fun switchingAccountPreventsLateTemplateApplyFromOpeningChat() {
-        val base = FakeUiDependencies(CatalogScenario.NORMAL)
+        val base = FakeUiDependencies(CatalogScenario.NORMAL, includeBuiltins = false)
         runBlocking { base.templates.save(PromptTemplate("id", "First template", "", null, "Draft", RunSettings())) }
         val entered = CompletableDeferred<Unit>()
         val release = CompletableDeferred<Unit>()
@@ -84,7 +84,7 @@ class TemplateAccountSwitchTest {
     }
 
     @Test fun switchingAccountsDiscardsPendingDeleteConfirmation() {
-        val deps = FakeUiDependencies(CatalogScenario.NORMAL)
+        val deps = FakeUiDependencies(CatalogScenario.NORMAL, includeBuiltins = false)
         runBlocking {
             deps.templates.save(PromptTemplate("same", "First template", "", null, "First", RunSettings()))
             deps.accounts.switchTo("secondary")

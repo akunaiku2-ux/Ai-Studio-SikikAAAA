@@ -14,7 +14,11 @@ import kotlinx.coroutines.withContext
 import kotlinx.coroutines.channels.Channel
 import kotlinx.coroutines.flow.*
 
-internal class FakeUiDependencies(scenario: CatalogScenario, private val context: Context? = null) : UiDependencies {
+internal class FakeUiDependencies(
+    scenario: CatalogScenario,
+    private val context: Context? = null,
+    includeBuiltins: Boolean = true,
+) : UiDependencies {
     private val activeId = MutableStateFlow<String?>(if (scenario == CatalogScenario.EMPTY) null else "primary")
     private val accountList = MutableStateFlow(demoAccounts())
     override val accounts = object : AccountRepository {
@@ -31,6 +35,8 @@ internal class FakeUiDependencies(scenario: CatalogScenario, private val context
             return Result.success(first.copy(isActive = true))
         }
         override suspend fun signOut(accountId: String) {
+            chats.clearAccount(accountId)
+            templates.clearAccount(accountId)
             accountList.update { list -> list.filterNot { it.id == accountId } }
             if (activeId.value == accountId) activeId.value = accountList.value.firstOrNull()?.id
         }
@@ -56,23 +62,7 @@ internal class FakeUiDependencies(scenario: CatalogScenario, private val context
         override val models = MutableStateFlow(if (scenario == CatalogScenario.EMPTY) emptyList() else demoModels)
         override suspend fun refresh() { models.value = demoModels }
     }
-    override val templates = object : TemplateRepository {
-        private val stores = MutableStateFlow<Map<String, List<PromptTemplate>>>(emptyMap())
-        override val templates: Flow<List<PromptTemplate>> = combine(activeId, stores) { owner, data ->
-            owner?.let(data::get).orEmpty()
-        }
-        override suspend fun save(t: PromptTemplate) {
-            val owner = activeId.value ?: throw CoreError.Unauthorized("No demo account")
-            stores.update { data ->
-                val list = data[owner].orEmpty()
-                data + (owner to (list + t).associateBy { it.id }.values.toList())
-            }
-        }
-        override suspend fun delete(id: String) {
-            val owner = activeId.value ?: return
-            stores.update { data -> data + (owner to data[owner].orEmpty().filterNot { it.id == id }) }
-        }
-    }
+    override val templates = FakeTemplateRepository(activeId, if (includeBuiltins) catalogBuiltinTemplates() else emptyList())
     override val library = object : LibraryRepository {
         override val syncState = MutableStateFlow("idle")
         private val mutex = Mutex()
