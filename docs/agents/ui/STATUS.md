@@ -46,3 +46,7 @@ PR #117 membuat pembacaan impor JSON responsif terhadap pembatalan di antara pan
 
 ### Katalog templat setelah Platform #181
 Fake debug menyimulasikan daftar bawaan, override dan tombstone per akun serta penghapusan state lokal saat sign-out; daftar kosong tanpa bawaan hanya dipakai sebagai fixture uji eksplisit. Data bawaan demo dipelihara terpisah dari Platform dan dapat menyimpang; fake dalam memori bukan bukti migrasi Room, persistensi, transaksi, atau perilaku operasi yang masih berjalan saat sign-out. Risiko atomisitas repository Platform dilacak di #182. Pengujian Compose/Robolectric tidak menggantikan pengujian perangkat.
+
+
+### Tindak lanjut stream fake dan Live
+Fake chat kini menolak event lanjutan dan penyimpanan respons dari stream yang melewati sign-out akun, termasuk setelah akun demo yang sama masuk kembali; pergantian akun saja tidak menghapus data. Ini pengujian fake, bukan jaminan sinkronisasi operasi provider nyata atau pembatalan seluruh operasi sign-out. Amandemen Treaty 0003 sudah ada, tetapi implementasi LiveSession Platform belum meneruskan kapabilitas manual; UI tidak mengiklankan interupsi manual sampai alur itu tersedia (#176).

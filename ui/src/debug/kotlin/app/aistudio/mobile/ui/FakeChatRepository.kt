@@ -1,6 +1,7 @@
 package app.aistudio.mobile.ui
 
 import app.aistudio.mobile.contract.*
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.*
 
@@ -18,6 +19,11 @@ internal class FakeChatRepository(
     )
 
     private val stores = MutableStateFlow<Map<String, AccountChats>>(emptyMap())
+    private val generations = MutableStateFlow<Map<String, Long>>(emptyMap())
+    private fun generation(owner: String) = generations.value[owner] ?: 0L
+    private fun ensureOwnerGeneration(owner: String, expected: Long) {
+        if (generation(owner) != expected) throw CancellationException("Demo account signed out")
+    }
     private val running = mutableSetOf<Pair<String, String>>()
     private val stopped = mutableSetOf<Pair<String, String>>()
     private var sequence = 0
@@ -59,7 +65,10 @@ internal class FakeChatRepository(
     }
 
     /** Forget local demo data on sign-out, not merely when switching the active account. */
-    internal fun clearAccount(account: String) { stores.update { it - account } }
+    internal fun clearAccount(account: String) {
+        generations.update { it + (account to ((it[account] ?: 0L) + 1L)) }
+        stores.update { it - account }
+    }
 
     override fun sessions(query: String?) = combine(accountId, stores) { owner, data ->
         owner?.let(data::get)?.sessions.orEmpty().filter { query.isNullOrBlank() || it.title.contains(query, ignoreCase = true) }
@@ -88,23 +97,27 @@ internal class FakeChatRepository(
     override fun send(sessionId: String, text: String, attachments: List<Part>) = flow {
         val owner = owner()
         checkedSession(owner, sessionId)
+        val generation = generation(owner)
         val user = message(sessionId, "user", listOf(Part.Text(text)) + attachments)
         persist(owner, user)
         emit(ChatUiEvent.Message(user))
-        emitAll(response(owner, message(sessionId, "model", emptyList())))
+        ensureOwnerGeneration(owner, generation)
+        emitAll(response(owner, generation, message(sessionId, "model", emptyList())))
     }
 
     override fun regenerate(sessionId: String, messageId: String) = flow {
         val owner = owner()
+        val generation = generation(owner)
         val history = state(owner).messages[sessionId].orEmpty()
         val index = history.indexOfFirst { it.id == messageId }
         if (index < 0) throw CoreError.BadRequest("Unknown demo message")
         replaceHistory(owner, sessionId, history.take(index))
-        emitAll(response(owner, message(sessionId, "model", emptyList())))
+        emitAll(response(owner, generation, message(sessionId, "model", emptyList())))
     }
 
     override suspend fun editAndRerun(sessionId: String, messageId: String, newText: String) = flow {
         val owner = owner()
+        val generation = generation(owner)
         val history = state(owner).messages[sessionId].orEmpty()
         val index = history.indexOfFirst { it.id == messageId }
         if (index < 0) throw CoreError.BadRequest("Unknown demo message")
@@ -119,7 +132,8 @@ internal class FakeChatRepository(
         val edited = previous.copy(parts = if (replaced) parts else parts + Part.Text(newText))
         replaceHistory(owner, sessionId, history.take(index) + edited)
         emit(ChatUiEvent.Message(edited))
-        emitAll(response(owner, message(sessionId, "model", emptyList())))
+        ensureOwnerGeneration(owner, generation)
+        emitAll(response(owner, generation, message(sessionId, "model", emptyList())))
     }
 
     private fun replaceHistory(owner: String, session: String, messages: List<ChatMessage>) = update(owner) {
@@ -139,7 +153,8 @@ internal class FakeChatRepository(
         store.copy(messages = store.messages + (message.sessionId to next))
     }
 
-    private fun response(owner: String, initial: ChatMessage) = flow {
+    private fun response(owner: String, generation: Long, initial: ChatMessage) = flow {
+        ensureOwnerGeneration(owner, generation)
         val key = owner to initial.sessionId
         running.add(key)
         stopped.remove(key)
@@ -147,6 +162,7 @@ internal class FakeChatRepository(
         try {
             for (chunk in listOf("Ini respons demo.", " Tidak ada permintaan jaringan.", " Silakan coba lagi.")) {
                 delay(if (scenario == CatalogScenario.SLOW) 1100 else 180)
+                ensureOwnerGeneration(owner, generation)
                 if (key in stopped) break
                 val text = latest.parts.filterIsInstance<Part.Text>().joinToString("") { it.text } + chunk
                 latest = latest.copy(parts = listOf(Part.Text(text)))
@@ -156,9 +172,10 @@ internal class FakeChatRepository(
                     return@flow
                 }
             }
+            ensureOwnerGeneration(owner, generation)
             emit(ChatUiEvent.Message(latest.copy(isStreaming = false)))
         } finally {
-            if (latest.parts.isNotEmpty() && state(owner).sessions.any { it.id == initial.sessionId }) {
+            if (generation(owner) == generation && latest.parts.isNotEmpty() && state(owner).sessions.any { it.id == initial.sessionId }) {
                 persist(owner, latest.copy(isStreaming = false))
             }
             running.remove(key)
