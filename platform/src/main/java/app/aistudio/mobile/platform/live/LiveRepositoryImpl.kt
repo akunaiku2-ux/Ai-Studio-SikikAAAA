@@ -28,6 +28,7 @@ import app.aistudio.mobile.contract.LiveRepository
 import app.aistudio.mobile.platform.data.AuthProvider
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.NonCancellable
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.cancel
 import kotlinx.coroutines.delay
@@ -38,6 +39,7 @@ import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.flow
 import kotlinx.coroutines.flow.flowOf
 import kotlinx.coroutines.isActive
+import kotlinx.coroutines.withContext
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.suspendCancellableCoroutine
 import java.nio.ByteBuffer
@@ -367,7 +369,6 @@ class LiveRepositoryImpl(
         override suspend fun close() {
             if (closed) return
             closed = true
-            scope.cancel()
             runCatching { recorder?.stop() }
             runCatching { recorder?.release() }
             runCatching { echoCanceler?.release() }
@@ -377,7 +378,11 @@ class LiveRepositoryImpl(
             recorder = null
             track = null
             levelFlow.value = 0f
-            runCatching { coreChannel.close() }
+            // Channel ditutup SEBELUM scope dibatalkan dan di dalam NonCancellable,
+            // agar penutupan tetap terjadi walau coroutine pemanggil sudah batal
+            // (Issue #16.4). send* pada wrapper dijaga flag closed di atas.
+            withContext(NonCancellable) { runCatching { coreChannel.close() } }
+            scope.cancel()
         }
     }
 

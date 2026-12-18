@@ -44,11 +44,12 @@ class MediaRepositoryImpl(
      */
     override suspend fun saveToGallery(mimeType: String, bytes: ByteArray, name: String): String =
         withContext(Dispatchers.IO) {
-            val safeName = sanitizeFileName(name, mimeType)
+            val cleanMimeType = normalizeMimeType(mimeType)
+            val safeName = sanitizeFileName(name, cleanMimeType)
             if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
-                saveViaMediaStore(mimeType, bytes, safeName)
+                saveViaMediaStore(cleanMimeType, bytes, safeName)
             } else {
-                saveViaExternalFiles(mimeType, bytes, safeName)
+                saveViaExternalFiles(cleanMimeType, bytes, safeName)
             }
         }
 
@@ -141,3 +142,7 @@ class MediaRepositoryImpl(
         return "$base.$extension"
     }
 }
+
+/** Normalisasi MIME dari inti (mis. `audio/L16;codec=pcm;rate=24000`) untuk MediaStore & nama berkas (Issue #16.4). */
+internal fun normalizeMimeType(mimeType: String): String =
+    mimeType.substringBefore(';').trim().lowercase()
