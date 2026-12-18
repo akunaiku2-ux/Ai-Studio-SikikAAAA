@@ -5,21 +5,31 @@ import androidx.datastore.core.DataStore
 import androidx.datastore.preferences.core.Preferences
 import androidx.datastore.preferences.core.booleanPreferencesKey
 import androidx.datastore.preferences.core.edit
+import androidx.datastore.preferences.core.emptyPreferences
 import androidx.datastore.preferences.core.stringPreferencesKey
 import androidx.datastore.preferences.preferencesDataStore
 import app.aistudio.mobile.contract.PreferencesRepository
 import app.aistudio.mobile.contract.ThemeMode
 import app.aistudio.mobile.contract.UiPreferences
 import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.flow.catch
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.map
+import java.io.IOException
 
 private val Context.uiDataStore: DataStore<Preferences> by preferencesDataStore(name = "aistudio_ui_prefs")
 
 class PreferencesRepositoryImpl(context: Context) : PreferencesRepository {
     private val dataStore = context.applicationContext.uiDataStore
 
-    override val ui: Flow<UiPreferences> = dataStore.data.map { prefs ->
+    override val ui: Flow<UiPreferences> = dataStore.data
+        .catch { e ->
+            // Berkas DataStore korup (mis. proses mati saat menulis) tidak
+            // boleh menghentikan UI yang mengoleksi preferensi: mulai dari
+            // kosong (default) — pola resmi DataStore untuk IOException.
+            if (e is IOException) emit(emptyPreferences()) else throw e
+        }
+        .map { prefs ->
         UiPreferences(
             themeMode = runCatching {
                 ThemeMode.valueOf(prefs[KEY_THEME] ?: ThemeMode.SYSTEM.name)

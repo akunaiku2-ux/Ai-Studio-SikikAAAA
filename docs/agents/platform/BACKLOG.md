@@ -213,3 +213,28 @@ uji 7 hari), AGP 9.5 treaty (Issue #29), instrumentasi emulator (B-7).
   C.8.1 (kedua event), `export()` artefak teruji, izin kamera
   Live degradasi anggun (bind preview dilewati), `room-ktx`
   terpakai (`withTransaction`), helper `enqueueUpsert` hidup.
+
+## Lanjutan sesi berikutnya — activateAccount bersama + delete ter-scope + DataStore korup (D27)
+
+- [x] `signIn` kini melewati `activateAccount` bersama: reset
+      state akun lama saat akun benar-benar berganti (jalur
+      masuk sebelumnya melewatkan hook D25); akun sama tidak
+      direset. Tes `switchToSameAccount_keepsActiveStreamRunning`
+      (D27).
+- [x] Hapus templat ter-scope `accountId` (`deleteForAccountAndId`;
+      `deleteById` lama dihapus) + `deleteSession` menolak sesi
+      bukan milik akun aktif (C.5.3). Tes
+      `templateDelete_scopedToActiveAccount`,
+      `deleteSession_otherAccountSessionUntouched` (D27).
+- [x] `Preferences.ui` menangani berkas DataStore korup → default
+      (pola resmi `IOException`→`emptyPreferences`). Tes
+      `preferencesCorruptFile_fallsBackToDefaults` (D27).
+- [x] `testImplementation(libs.androidx.junit)` tak terpakai
+      dihapus dari `:platform` (B.8.7) (D27).
+- Terverifikasi tetap bersih: semua Flow per-akun
+  (`sessions`/`models`/`templates`) memakai
+  `observeActive().flatMapLatest`; `clearAccount` SecureStore
+  menghapus seluruh berkas prefs akun secara sinkron; `signIn`
+  menangani semua bentuk kegagalan Credential Manager dengan
+  pesan Indonesia; `paths:` ui-checks lengkap (termasuk
+  `contract/**`), tak perlu issue for:ui.
