@@ -315,6 +315,7 @@ class LibraryRepositoryImpl(
         tools = tools,
         updatedAtMillis = updatedAtMillis,
         driveFileId = driveFileId,
+        useInteractionsApi = useInteractionsApi,
     )
 
     private companion object {

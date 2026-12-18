@@ -1,5 +1,6 @@
 package app.aistudio.mobile.platform.data.db
 
+import androidx.room.ColumnInfo
 import androidx.room.Entity
 import androidx.room.Index
 import androidx.room.PrimaryKey
@@ -49,6 +50,7 @@ data class ChatSessionEntity(
     val draft: String = "",
     val interactionId: String? = null,
     val syncPending: Boolean = false,
+    @ColumnInfo(defaultValue = "0") val useInteractionsApi: Boolean = false,
 )
 
 @Entity(
@@ -114,6 +116,11 @@ data class ModelEntity(
     val supportsMultimodal: Boolean,
     val isMedia: Boolean,
     val isFast: Boolean,
+    @ColumnInfo(defaultValue = "0") val supportsThinkingLevels: Boolean = false,
+    @ColumnInfo(defaultValue = "0") val supportsThinkingBudget: Boolean = false,
+    @ColumnInfo(defaultValue = "0") val supportsTools: Boolean = false,
+    @ColumnInfo(defaultValue = "0") val supportsMediaResolution: Boolean = false,
+    @ColumnInfo(defaultValue = "0") val supportsSafetySettings: Boolean = false,
 )
 
 @Entity(

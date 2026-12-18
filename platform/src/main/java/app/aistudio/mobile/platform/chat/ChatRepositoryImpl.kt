@@ -93,6 +93,7 @@ class ChatRepositoryImpl(
             systemInstruction = session.systemInstruction,
             settings = session.settings,
             tools = session.tools,
+            useInteractionsApi = session.useInteractionsApi,
             updatedAtMillis = System.currentTimeMillis(),
             syncPending = if (existing.driveFileId != null) true else existing.syncPending,
         )
@@ -268,8 +269,8 @@ class ChatRepositoryImpl(
             contents = history.map { Content(it.role, it.parts) },
             settings = session.settings,
             tools = session.tools,
-            useInteractionsApi = session.interactionId != null,
-            previousInteractionId = session.interactionId,
+            useInteractionsApi = session.useInteractionsApi,
+            previousInteractionId = if (session.useInteractionsApi) session.interactionId else null,
         )
 
         val modelId = UUID.randomUUID().toString()
@@ -433,6 +434,7 @@ class ChatRepositoryImpl(
         tools = tools,
         updatedAtMillis = updatedAtMillis,
         driveFileId = driveFileId,
+        useInteractionsApi = useInteractionsApi,
     )
 
     private fun ChatMessageEntity.toDomain(): ChatMessage = ChatMessage(

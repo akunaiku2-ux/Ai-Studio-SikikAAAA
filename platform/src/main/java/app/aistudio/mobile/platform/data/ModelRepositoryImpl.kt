@@ -45,6 +45,11 @@ class ModelRepositoryImpl(
                 supportsMultimodal = model.supportsMultimodal,
                 isMedia = model.isMedia,
                 isFast = model.isFast,
+                supportsThinkingLevels = model.supportsThinkingLevels,
+                supportsThinkingBudget = model.supportsThinkingBudget,
+                supportsTools = model.supportsTools,
+                supportsMediaResolution = model.supportsMediaResolution,
+                supportsSafetySettings = model.supportsSafetySettings,
             )
         }
         db.withTransaction {
@@ -63,5 +68,10 @@ class ModelRepositoryImpl(
         supportsMultimodal = supportsMultimodal,
         isMedia = isMedia,
         isFast = isFast,
+        supportsThinkingLevels = supportsThinkingLevels,
+        supportsThinkingBudget = supportsThinkingBudget,
+        supportsTools = supportsTools,
+        supportsMediaResolution = supportsMediaResolution,
+        supportsSafetySettings = supportsSafetySettings,
     )
 }

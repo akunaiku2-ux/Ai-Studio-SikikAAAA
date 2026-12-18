@@ -377,6 +377,48 @@ class PlatformRepositoriesTest {
         assertEquals(true, fake.lastLiveChannel?.closed)
     }
 
+    // Amandemen 0001 / Issue #32: opt-in Interactions memulai sesi stateful baru
+    // (previous=null pada giliran pertama) lalu memakai interactionId berikutnya.
+    @Test
+    fun interactionsOptIn_startsStatefulThenReusesInteractionId() = runBlocking {
+        seedActiveAccount()
+        val deps = deps()
+        val session = deps.chats.createSession("fake-fast")
+        assertEquals(false, session.useInteractionsApi)
+        deps.chats.updateSession(session.copy(useInteractionsApi = true))
+
+        deps.chats.send(session.id, "Halo interaksi", emptyList()).toList()
+        val first = fake.generateRequests.last()
+        assertEquals(true, first.useInteractionsApi)
+        assertEquals(null, first.previousInteractionId)
+        assertEquals("fake-interaction-1", db.sessionDao().getById(session.id)?.interactionId)
+
+        deps.chats.send(session.id, "Lanjut", emptyList()).toList()
+        val second = fake.generateRequests.last()
+        assertEquals(true, second.useInteractionsApi)
+        assertEquals("fake-interaction-1", second.previousInteractionId)
+    }
+
+    // Amandemen 0001 / Issue #32: kapabilitas model ter-cache per akun dan terekspos presisi.
+    @Test
+    fun modelCapabilities_cachedPerAccountAndExposed() = runBlocking {
+        seedActiveAccount()
+        val deps = deps()
+        deps.models.refresh()
+        val models = deps.models.models.first()
+        val smart = models.single { it.id == "fake-smart" }
+        assertTrue(smart.supportsThinkingLevels)
+        assertTrue(smart.supportsThinkingBudget)
+        assertTrue(smart.supportsTools)
+        assertTrue(smart.supportsSafetySettings)
+        assertEquals(false, smart.supportsMediaResolution)
+        val fast = models.single { it.id == "fake-fast" }
+        assertEquals(false, fast.supportsTools)
+        assertEquals(false, fast.supportsThinkingLevels)
+        val media = models.single { it.id == "fake-media" }
+        assertTrue(media.supportsMediaResolution)
+    }
+
     private fun app.aistudio.mobile.platform.data.db.ChatSessionEntity.toDomain() =
         app.aistudio.mobile.contract.ChatSession(
             id = id,
