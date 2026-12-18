@@ -171,5 +171,10 @@ Autentikasi: header HTTP `x-goog-api-key` (dan header `x-goog-api-key` pada hand
 
 - **Peninjauan siklus hidup Live API terkait Issue `#107` (`[UI → Platform] Bound Live close and clean up on cancelled startup`)**: Di sisi Rust, `LiveSessionHandle::close` tidak memiliki titik `.await` (hanya memanggil `cancel.cancel()` dan `try_send(LiveCommand::Close)`), dan `FfiCoreBridge::live_connect` dijalankan lewat `run_on_runtime` (`AbortOnDrop`) serta `Drop for LiveSessionHandle`. Mengubah `FfiLiveChannel::close_session` menjadi sinkron (`close_now()`) menghilangkan alokasi `RustFuture` UniFFI sehingga penutupan FFI tidak mungkin tersuspensi atau diblokir jaringan; pembersihan `coreChannel` pasca-`core.liveConnect` pada startup yang dibatalkan, pembatasan `LiveSession.close`, serta penolakan eksplisit `LiveSession.sendText` saat `closed == true` sepenuhnya berada di `platform/.../LiveRepositoryImpl.kt`.
 
+### Tambahan Audit Siklus-14 (2026-12-18 — ADR-029)
+
+- **`thoughtSignature` pada part *tool* & eksekusi kode (`gemini-api/docs/generate-content/tool-combination`, `cloud.google.com/.../rest/v1/Content`, Des 2026)**: Gemini API menyematkan `thoughtSignature` (bersama `id` / `tool_type`) pada part non-teks seperti `executableCode`, `codeExecutionResult`, `toolCall`, dan `toolResponse`. Karena itu `parse_part` tidak boleh menganggap setiap objek bertanda `thoughtSignature` sebagai part teks kosong; hanya objek yang kuncinya terbatas pada `thought`/`isThought`/`thoughtSignature` (tanpa kunci payload lain) yang boleh dipetakan ke `FfiPart::Text`.
+- **Verifikasi `tokio-tungstenite 0.30.0` vs `webpki-roots 0.26` (`docs.rs/crate/tokio-tungstenite/latest/source/Cargo.toml`, Des 2026)**: Fitur `rustls-tls-webpki-roots` pada `tokio-tungstenite 0.30.0` bergantung pada `webpki-roots = "0.26.0"`, sehingga dependensi langsung `webpki-roots = "0.26"` di `aistudio_core/Cargo.toml` tidak menggandakan bundel sertifikat akar TLS (tetap ditahan hingga `tokio-tungstenite` menaikkan versi mayornya).
+
 
 

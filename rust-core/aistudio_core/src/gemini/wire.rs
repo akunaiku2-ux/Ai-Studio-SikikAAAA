@@ -42,7 +42,7 @@ pub fn require_model_id(model: &str) -> CoreResult<&str> {
         || id.contains('#')
         || id.contains(':')
         || id.contains("..")
-        || id.chars().any(char::is_whitespace)
+        || id.chars().any(|c| c.is_whitespace() || c.is_control())
     {
         return Err(CoreError::BadRequest {
             detail: "invalid or empty model id".to_owned(),
@@ -65,7 +65,7 @@ pub fn validate_resource_name(name: &str) -> CoreResult<&str> {
         || trimmed.contains('\\')
         || trimmed.contains('?')
         || trimmed.contains('#')
-        || trimmed.chars().any(char::is_whitespace)
+        || trimmed.chars().any(|c| c.is_whitespace() || c.is_control())
         || trimmed.split('/').any(|seg| seg.is_empty() || seg == ".")
     {
         return Err(CoreError::Parse {
@@ -452,7 +452,10 @@ pub fn parse_generate_response(val: &Value) -> CoreResult<FfiGenerateResult> {
                                     format_code_execution_part(raw).map(|text| FfiPart::Text {
                                         text,
                                         is_thought: false,
-                                        thought_signature: None,
+                                        thought_signature: raw
+                                            .get("thoughtSignature")
+                                            .and_then(Value::as_str)
+                                            .map(ToOwned::to_owned),
                                     })
                                 })
                             })
@@ -1543,5 +1546,41 @@ mod tests {
         assert!(!g4_unknown.supports_thinking_levels);
         assert!(require_model_id("gemini-3.8\\flash").is_err());
         assert!(validate_resource_name("files\\abc").is_err());
+        assert!(require_model_id("gemini-3.8\0flash").is_err());
+        assert!(require_model_id("gemini-3.8\x7f").is_err());
+        assert!(validate_resource_name("files/abc\0").is_err());
+
+        let signed_exec = json!({
+            "candidates": [{
+                "content": {
+                    "role": "model",
+                    "parts": [
+                        {
+                            "executableCode": {"language": "PYTHON", "code": "print(7)"},
+                            "thoughtSignature": "sig-1"
+                        },
+                        {
+                            "codeExecutionResult": {"outcome": "OUTCOME_OK", "output": "7\n"},
+                            "thoughtSignature": "sig-2"
+                        }
+                    ]
+                }
+            }]
+        });
+        let res = parse_generate_response(&signed_exec).unwrap();
+        assert_eq!(res.contents[0].parts.len(), 2);
+        assert!(matches!(
+            &res.contents[0].parts[0],
+            FfiPart::Text { text, thought_signature, .. }
+                if text.contains("print(7)") && thought_signature.as_deref() == Some("sig-1")
+        ));
+        assert!(matches!(
+            &res.contents[0].parts[1],
+            FfiPart::Text { text, thought_signature, .. }
+                if text.contains("7\n") && thought_signature.as_deref() == Some("sig-2")
+        ));
+        let mut seen = HashSet::new();
+        let evs = parse_stream_chunk(&signed_exec, &mut seen);
+        assert_eq!(evs.len(), 2);
     }
 }

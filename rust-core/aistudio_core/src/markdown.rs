@@ -26,6 +26,7 @@ pub struct MarkdownLexer {
     in_math: bool,
     saw_multiline_html: bool,
     pending_has_container: bool,
+    pending_para_has_bracket: bool,
     pending_has_link_def: bool,
     pending_has_content: bool,
     last_blank_end: Option<usize>,
@@ -87,6 +88,7 @@ impl MarkdownLexer {
         self.in_math = false;
         self.saw_multiline_html = false;
         self.pending_has_container = false;
+        self.pending_para_has_bracket = false;
         self.pending_has_link_def = false;
         self.pending_has_content = false;
         self.last_blank_end = None;
@@ -128,7 +130,11 @@ impl MarkdownLexer {
                 if starts_multiline_html(line) {
                     self.saw_multiline_html = true;
                 }
-                if looks_like_link_ref_def(line, self.pending_has_container) {
+                let trimmed = line.trim();
+                let allow_indented = self.pending_has_container || self.pending_para_has_bracket;
+                if trimmed.is_empty() {
+                    self.pending_para_has_bracket = false;
+                } else if looks_like_link_ref_def(line, allow_indented) {
                     self.pending_has_link_def = true;
                     candidate_splits.clear();
                     if self.committed_has_bracket && !self.committed_text.is_empty() {
@@ -139,6 +145,9 @@ impl MarkdownLexer {
                 if count_double_dollar(line) % 2 == 1 {
                     self.in_math = false;
                 }
+                if !trimmed.is_empty() && line.contains('[') {
+                    self.pending_para_has_bracket = true;
+                }
                 self.pending_has_content = true;
                 continue;
             }
@@ -148,11 +157,13 @@ impl MarkdownLexer {
                 if self.pending_has_content {
                     self.last_blank_end = Some(line_end);
                 }
+                self.pending_para_has_bracket = false;
                 continue;
             }
 
             // A retroactive link reference definition can alter earlier `[label]` blocks.
-            if looks_like_link_ref_def(line, self.pending_has_container) {
+            let allow_indented = self.pending_has_container || self.pending_para_has_bracket;
+            if looks_like_link_ref_def(line, allow_indented) {
                 self.pending_has_link_def = true;
                 candidate_splits.clear();
                 if self.committed_has_bracket && !self.committed_text.is_empty() {
@@ -188,6 +199,9 @@ impl MarkdownLexer {
                     self.in_math = true;
                 }
             }
+            if self.in_fence.is_none() && line.contains('[') {
+                self.pending_para_has_bracket = true;
+            }
 
             self.pending_has_content = true;
         }
@@ -199,7 +213,8 @@ impl MarkdownLexer {
             let tail_line = self.pending[pos..]
                 .strip_suffix('\r')
                 .unwrap_or(&self.pending[pos..]);
-            if looks_like_link_ref_def(tail_line, self.pending_has_container) {
+            let allow_indented = self.pending_has_container || self.pending_para_has_bracket;
+            if looks_like_link_ref_def(tail_line, allow_indented) {
                 self.pending_has_link_def = true;
                 candidate_splits.clear();
                 if self.committed_has_bracket && !self.committed_text.is_empty() {
@@ -1048,7 +1063,25 @@ mod tests {
             Just("<!--\n```\n-->\n\n".to_owned()),
             Just("10. first\n\n    [ref]: https://example.com\n\n".to_owned()),
             Just("10.\n    [ref]: https://example.com\n\n".to_owned()),
+            Just("See [foo bar].\n\n".to_owned()),
+            Just("[foo\n    bar]: https://example.com\n\n".to_owned()),
+            Just("[foo\n\tbar]: https://example.com\n\n".to_owned()),
         ]
+    }
+
+    #[test]
+    fn incremental_handles_indented_multiline_link_ref_continuation() {
+        for doc in [
+            "See [foo bar].\n\nHello\n\n[foo\n    bar]: https://example.com\n\nWorld\n",
+            "See [foo bar].\n\nHello\n\n[foo\n    bar]: https://example.com",
+            "See [foo bar].\n\nHello\n\n[foo\n\tbar]: https://example.com\n",
+        ] {
+            let mut lexer = MarkdownLexer::new();
+            for line in doc.split_inclusive('\n') {
+                lexer.append(line);
+            }
+            assert_eq!(lexer.finish(), parse_markdown(doc), "doc={doc:?}");
+        }
     }
 
     proptest! {
