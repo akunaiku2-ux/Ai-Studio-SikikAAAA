@@ -1,14 +1,15 @@
 package app.aistudio.mobile.ui
 
 import androidx.compose.foundation.horizontalScroll
+import androidx.compose.foundation.background
+import androidx.compose.foundation.selection.selectableGroup
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
-import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.material3.FilterChip
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
-import androidx.compose.material3.TextButton
 import androidx.compose.runtime.*
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.ui.Modifier
@@ -17,6 +18,7 @@ import androidx.compose.ui.unit.dp
 import app.aistudio.mobile.contract.ModelInfo
 import app.aistudio.mobile.designsystem.AiModalSheet
 import app.aistudio.mobile.designsystem.LocalSheetClose
+import app.aistudio.mobile.designsystem.SegmentedItem
 
 internal enum class ModelFilter(val label: Int) {
     ALL(R.string.model_filter_all), THINKING(R.string.model_filter_thinking), FAST(R.string.model_filter_fast),
@@ -32,7 +34,7 @@ internal enum class ModelFilter(val label: Int) {
 }
 
 @Composable
-internal fun ModelPicker(models: List<ModelInfo>, onDismiss: () -> Unit, onSelectChatModel: (String) -> Unit, title: Int = R.string.pick_model_new, liveMode: Boolean = false) {
+internal fun ModelPicker(models: List<ModelInfo>, onDismiss: () -> Unit, onSelectChatModel: (String) -> Unit, title: Int = R.string.pick_model_new, liveMode: Boolean = false, selectedId: String? = null) {
     var filter by rememberSaveable { mutableStateOf(ModelFilter.ALL) }
     AiModalSheet(onDismiss) {
         val close = LocalSheetClose.current
@@ -44,14 +46,22 @@ internal fun ModelPicker(models: List<ModelInfo>, onDismiss: () -> Unit, onSelec
             }
         }
         val candidates = models.filter(filter::matches)
-        LazyColumn(Modifier.fillMaxWidth().padding(horizontal = 16.dp)) {
-            if (candidates.isEmpty()) item { Text(stringResource(R.string.no_matching_models), Modifier.padding(bottom = 16.dp)) }
-            items(candidates, key = { it.id }) { candidate ->
-                Column {
-                    TextButton(enabled = if (liveMode) candidate.supportsLive else !candidate.isMedia, onClick = { onSelectChatModel(candidate.id); close() }) {
-                        Text(candidate.displayName)
-                    }
-                    if (!liveMode && candidate.isMedia) Text(stringResource(R.string.media_model_note), Modifier.padding(horizontal = 12.dp),
+        LazyColumn(
+            Modifier.fillMaxWidth().padding(horizontal = 16.dp).selectableGroup()
+                .background(MaterialTheme.colorScheme.surfaceContainer),
+            verticalArrangement = Arrangement.spacedBy(2.dp),
+        ) {
+            if (candidates.isEmpty()) item { Text(stringResource(R.string.no_matching_models), Modifier.padding(16.dp)) }
+            itemsIndexed(candidates, key = { _, model -> model.id }) { index, candidate ->
+                SegmentedItem(
+                    selected = candidate.id == selectedId,
+                    first = index == 0,
+                    last = index == candidates.lastIndex,
+                    enabled = if (liveMode) candidate.supportsLive else !candidate.isMedia,
+                    onClick = { onSelectChatModel(candidate.id); close() },
+                ) {
+                    Text(candidate.displayName, style = MaterialTheme.typography.labelLarge)
+                    if (!liveMode && candidate.isMedia) Text(stringResource(R.string.media_model_note),
                         style = MaterialTheme.typography.bodySmall)
                 }
             }
