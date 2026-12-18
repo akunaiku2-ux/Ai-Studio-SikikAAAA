@@ -9,3 +9,4 @@ media-player = { module = "androidx.media3:media3-exoplayer", version = "1.8.0" 
 media-ui = { module = "androidx.media3:media3-ui", version = "1.8.0" }
 compose-test-junit = { module = "androidx.compose.ui:ui-test-junit4" }
 compose-test-manifest = { module = "androidx.compose.ui:ui-test-manifest" }
+robolectric-sdk = { module = "org.robolectric:android-all-instrumented", version = "14-robolectric-10818077-i7" }
