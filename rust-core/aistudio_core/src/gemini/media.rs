@@ -1478,8 +1478,8 @@ mod tests {
                 "content": {"parts": [{"inlineData": {"mimeType": "image/png", "data": " "}}]}
             }]
         });
-        let inline_err = emit_inline_media_from_generate(&empty_inline, "image/png", |_| {})
-            .unwrap_err();
-        assert!(matches!(inline_err, CoreError::BadRequest { .. }));
+        let mut noop = |_| {};
+        let inline_res = emit_inline_media_from_generate(&empty_inline, "image/png", &mut noop);
+        assert!(matches!(inline_res, Err(CoreError::BadRequest { .. })));
     }
 }

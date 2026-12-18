@@ -1437,6 +1437,15 @@ mod tests {
         use std::time::Instant;
         use tokio::io::{AsyncReadExt, AsyncWriteExt};
 
+        let make_live_cfg = || FfiLiveConfig {
+            model: "gemini-3.8-live".to_owned(),
+            voice_name: "Puck".to_owned(),
+            response_audio: false,
+            system_instruction: None,
+            affective_dialog: false,
+            proactive_audio: false,
+            with_video: false,
+        };
         let auth = FfiAuthContext {
             api_key: Some("test-key".to_owned()),
             drive_access_token: None,
