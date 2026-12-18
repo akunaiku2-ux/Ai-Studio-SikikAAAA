@@ -6,6 +6,8 @@ import androidx.camera.core.Preview
 import androidx.lifecycle.LifecycleOwner
 import app.aistudio.mobile.contract.*
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.withContext
 import kotlinx.coroutines.channels.Channel
 import kotlinx.coroutines.flow.*
 
@@ -114,14 +116,21 @@ internal class FakeUiDependencies(scenario: CatalogScenario, private val context
     }
     override val media = object : MediaRepository {
         override fun generate(req: MediaRequest): Flow<MediaEvent> = flow {
-            if (req is MediaRequest.Video) unsupported()
+            if (req is MediaRequest.Video && req.aspectRatio !in VIDEO_ASPECT_RATIOS) {
+                throw CoreError.BadRequest("Rasio video demo tidak didukung")
+            }
             emit(MediaEvent.Progress(null))
             delay(if (scenario == CatalogScenario.SLOW) 1100 else 180)
             if (scenario == CatalogScenario.FAILURE) throw CoreError.Network("Demo offline")
             val result = when (req) {
                 is MediaRequest.Image -> MediaEvent.Result("image/png", java.util.Base64.getDecoder().decode(demoPng))
                 is MediaRequest.Speech, is MediaRequest.Music -> MediaEvent.Result("audio/wav", demoAudio())
-                is MediaRequest.Video -> unsupported()
+                is MediaRequest.Video -> {
+                    val app = context ?: unsupported()
+                    val resource = if (req.aspectRatio == "9:16") R.raw.catalog_video_portrait else R.raw.catalog_video_landscape
+                    val bytes = withContext(Dispatchers.IO) { app.resources.openRawResource(resource).use { it.readBytes() } }
+                    MediaEvent.Result("video/mp4", bytes)
+                }
             }
             emit(result)
         }
@@ -138,7 +147,8 @@ internal class FakeUiDependencies(scenario: CatalogScenario, private val context
             demoModel.copy(id = "demo-chat-alt", displayName = "Model Alternatif", supportsThinking = true, isFast = false,
                 supportsThinkingLevels = false, supportsThinkingBudget = true),
             demoModel.copy(id = "demo-image", displayName = "Gambar Demo", isMedia = true),
-            demoModel.copy(id = "demo-audio", displayName = "Audio Demo (nada)", isMedia = true))
+            demoModel.copy(id = "demo-audio", displayName = "Audio Demo (nada)", isMedia = true),
+            demoModel.copy(id = "demo-video", displayName = "Video Demo (pola)", isMedia = true))
         // Short synthetic tone, never a claim of synthesized speech or music.
         fun demoAudio(): ByteArray {
             val sampleRate = 8_000
