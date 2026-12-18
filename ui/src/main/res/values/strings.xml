@@ -27,6 +27,7 @@
     <string name="chat_cancelled">Respons dihentikan.</string>
     <string name="chat_error">Chat tidak dapat diproses. Coba lagi.</string>
     <string name="show_thoughts">Tampilkan pemikiran</string>
+    <string name="thinking_observed_duration">Pemikiran teramati: %1$d dtk</string>
     <string name="hide_thoughts">Sembunyikan pemikiran</string>
     <string name="pick_model_new">Model untuk chat baru</string>
     <string name="model_filter_all">Semua</string>

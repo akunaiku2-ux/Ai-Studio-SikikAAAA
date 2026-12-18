@@ -27,6 +27,7 @@
     <string name="chat_cancelled">Response stopped.</string>
     <string name="chat_error">Chat could not be processed. Try again.</string>
     <string name="show_thoughts">Show thinking</string>
+    <string name="thinking_observed_duration">Observed thinking: %1$d s</string>
     <string name="hide_thoughts">Hide thinking</string>
     <string name="pick_model_new">Model for new chats</string>
     <string name="model_filter_all">All</string>

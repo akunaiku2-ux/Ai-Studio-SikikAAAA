@@ -265,6 +265,19 @@ private fun ColumnScope.ActiveChat(
     val stopInteraction = remember { MutableInteractionSource() }
     var draft by rememberSaveable { mutableStateOf<String?>(null) }
     var timeline by remember { mutableStateOf(ChatTimeline()) }
+    var thinking by remember { mutableStateOf<Map<String, ThinkingObservation>>(emptyMap()) }
+    var observedNow by remember { mutableLongStateOf(0L) }
+    fun observe(message: ChatMessage) {
+        val now = android.os.SystemClock.elapsedRealtime()
+        thinking = observeThinking(thinking, message, now)
+        observedNow = now
+    }
+    LaunchedEffect(thinking.values.any { it.endedAt == null }) {
+        while (thinking.values.any { it.endedAt == null }) {
+            delay(250)
+            observedNow = android.os.SystemClock.elapsedRealtime()
+        }
+    }
     var historyReady by remember { mutableStateOf(false) }
     var operation by remember { mutableStateOf<Job?>(null) }
     var stopping by remember { mutableStateOf(false) }
@@ -291,8 +304,10 @@ private fun ColumnScope.ActiveChat(
 
     LaunchedEffect(chats, sessionId) {
         chats.messages(sessionId).catch { fault = it.chatError() }.collect { messages ->
-            messages.forEach(::acknowledge)
+            messages.forEach { message -> acknowledge(message); observe(message) }
             timeline = timeline.reconcile(messages)
+            val visibleIds = timeline.visible.mapTo(mutableSetOf()) { it.id }
+            thinking = thinking.filterKeys { it in visibleIds }
             historyReady = true
         }
     }
@@ -355,13 +370,19 @@ private fun ColumnScope.ActiveChat(
             try {
                 events().collect { event ->
                     timeline = timeline.apply(event)
-                    if (event is ChatUiEvent.Message) acknowledge(event.message)
+                    when (event) {
+                        is ChatUiEvent.Message -> { acknowledge(event.message); observe(event.message) }
+                        is ChatUiEvent.Failure -> event.partial?.let { observe(it.copy(isStreaming = false)) }
+                    }
                 }
             } catch (e: CancellationException) {
                 throw e
             } catch (e: Exception) {
                 fault = e.chatError()
             } finally {
+                val now = android.os.SystemClock.elapsedRealtime()
+                thinking = thinking.mapValues { (_, value) -> if (value.endedAt == null) value.copy(endedAt = now) else value }
+                observedNow = now
                 timeline = timeline.finish()
                 operation = null
             }
@@ -372,7 +393,8 @@ private fun ColumnScope.ActiveChat(
     LazyColumn(Modifier.fillMaxWidth().weight(1f).testTag("chat_timeline"), state = listState,
         contentPadding = PaddingValues(16.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
         items(visible, key = { it.id }) { message ->
-            ChatMessageContent(message, deps.markdown, preferences.wrapCode)
+            ChatMessageContent(message, deps.markdown, preferences.wrapCode,
+                thinking[message.id]?.elapsed(observedNow))
             if (!message.isStreaming) MessageActions(message, operation == null && !stopping && !modelChanging,
                 onRegenerate = { run { chats.regenerate(sessionId, message.id) } },
                 onEdit = { newText -> run { kotlinx.coroutines.flow.flow {

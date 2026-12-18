@@ -26,10 +26,11 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.withStyle
 import androidx.compose.ui.unit.dp
 import app.aistudio.mobile.designsystem.StudioProgress
+import app.aistudio.mobile.designsystem.TabularText
 import app.aistudio.mobile.contract.*
 
 @Composable
-internal fun ChatMessageContent(message: ChatMessage, markdown: MarkdownService, wrapCode: Boolean) {
+internal fun ChatMessageContent(message: ChatMessage, markdown: MarkdownService, wrapCode: Boolean, observedThinkingMillis: Long? = null) {
     val textParts = message.parts.filterIsInstance<Part.Text>()
     val body = textParts.filterNot { it.isThought }.joinToString("\n") { it.text }
     val attachmentTypes = remember(message.parts) { attachmentMimeTypes(message.parts) }
@@ -54,6 +55,7 @@ internal fun ChatMessageContent(message: ChatMessage, markdown: MarkdownService,
             TextButton(onClick = { expanded = !expanded }) {
                 Text(stringResource(if (expanded) R.string.hide_thoughts else R.string.show_thoughts))
             }
+            observedThinkingMillis?.let { TabularText(stringResource(R.string.thinking_observed_duration, it / 1000)) }
             if (expanded) Text(thoughts, style = MaterialTheme.typography.bodyMedium)
         }
         if (message.isStreaming) StudioProgress(Modifier.fillMaxWidth())
