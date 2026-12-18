@@ -264,3 +264,10 @@ uji 7 hari), AGP 9.5 treaty (Issue #29), instrumentasi emulator (B-7).
   `FfiModelInfo`/`classify_model`/`Mappers.kt` — dijadwalkan
   amandemen 0002 sebagai PR rust berikutnya; sampai itu
   mendarat nilai yang diteruskan `false`.
+
+## Lanjutan — Issue #97: exportJson ter-scope akun (C.5.6)
+
+- [x] `exportJson` wajib akun aktif + sesi harus miliknya;
+      sesi akun lain ditolak sebagai "tidak ditemukan". Tes
+      `exportJson_scopedToActiveAccount` +
+      `exportJson_withoutActiveAccount_throws` (D30).

@@ -182,8 +182,15 @@ class LibraryRepositoryImpl(
     }
 
     override suspend fun exportJson(sessionId: String): String {
+        // Isolasi akun (Issue #97): ekspor hanya untuk sesi milik akun aktif —
+        // pola yang sama dengan importJson dan deleteSession (D27). Pesan
+        // untuk sesi akun lain sengaja identik dengan "tidak ditemukan".
+        val accountId = authProvider.activeAccountId()
+            ?: throw IllegalStateException("Belum ada akun aktif.")
         val session = db.sessionDao().getById(sessionId)
-            ?: throw IllegalStateException("Sesi tidak ditemukan.")
+        if (session == null || session.accountId != accountId) {
+            throw IllegalStateException("Sesi tidak ditemukan.")
+        }
         return core.serializePromptJson(promptFromSession(session))
     }
 

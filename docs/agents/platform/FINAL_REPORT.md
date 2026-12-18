@@ -421,3 +421,20 @@ Sisi RUST (`FfiModelInfo.supports_live`, `classify_model`,
 berikutnya menurut amandemen; sampai itu mendarat platform
 meneruskan `false` — perilaku eksisting tidak berubah — dan
 setelahnya nilai asli mengalir tanpa perubahan kode platform.
+
+## Addendum-9 — Issue #97: exportJson ter-scope akun aktif (D30)
+
+Audit atas issue dari pemilik sendiri menemukan
+`LibraryRepositoryImpl.exportJson` mengekspor sesi berdasar ID
+tanpa memeriksa akun aktif (berbeda dengan `importJson` yang
+selalu berjangkar ke akun aktif) — ID sesi akun lokal lain
+dapat tereksport.
+
+Perbaikan (wilayah platform saja, tanpa perubahan kontrak):
+`exportJson` kini wajib memiliki akun aktif dan sesi harus
+miliknya — pola yang sama dengan `deleteSession` (D27). Sesi
+akun lain ditolak dengan pesan identik "Sesi tidak ditemukan."
+sehingga tidak ada oracle keberadaan. Tes regresi:
+`exportJson_scopedToActiveAccount` (termasuk setelah ganti
+akun) dan `exportJson_withoutActiveAccount_throws`; jalur
+bahagia tetap ter-cover tes round-trip Drive yang ada.
