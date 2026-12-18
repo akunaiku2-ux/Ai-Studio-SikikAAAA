@@ -641,11 +641,14 @@ Keputusan (platform saja): bagian pasca-akuisisi `start()`
 dibungkus try/catch — pada kegagalan apa pun (CancellationException
 termasuk) sesi-bidang dibersihkan dan sesi ditutup dalam
 `NonCancellable` sebelum kegagalan diteruskan apa adanya.
-Penutupan transport di `close()` kini berbatas 3 detik dijalankan
-di `Dispatchers.IO + NonCancellable` dengan `withTimeoutOrNull`:
-batas melepaskan pemanggil bahkan untuk transport yang memblokir
-thread dan mengabaikan cancellation (thread IO yang macet
-ditinggalkan), dan `scope.cancel()` berada di `finally` sehingga
+Penutupan transport di `close()` kini berbatas 3 detik: close inti
+berjalan sebagai job IO terpisah di scope sesi dan pemanggil
+menunggunya dengan `join()` berbatas (`withTimeoutOrNull` pada
+join, bukan pada panggilan itu sendiri — timeout di sekitar
+panggilan pemblokir terbukti tetap menunggu blok selesai pada tes
+blokir-thread). Setelah batas, job dibatalkan (transport
+kooperatif berhenti; yang memblokir ditinggalkan di thread
+IO-nya), dan `scope.cancel()` berada di `finally` sehingga
 worker selalu berhenti. Urutan warisan #16.4 (transport ditutup
 sebelum scope batal, dalam NonCancellable) dipertahankan.
 

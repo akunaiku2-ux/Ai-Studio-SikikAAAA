@@ -421,19 +421,22 @@ class LiveRepositoryImpl(
             // Channel ditutup SEBELUM scope dibatalkan dan di dalam NonCancellable,
             // agar penutupan tetap terjadi walau coroutine pemanggil sudah batal
             // (Issue #16.4). Send* pada wrapper dijaga flag closed di atas.
-            // Penutupan transport DIBATASI waktu (Issue #107): dijalankan di
-            // Dispatchers.IO + NonCancellable dengan withTimeoutOrNull, agar
-            // batas melepaskan pemanggil setelah 3 detik bahkan untuk
-            // transport yang memblokir thread dan mengabaikan cancellation —
-            // thread IO yang macet ditinggalkan, bukan ditunggu. scope.cancel()
-            // di finally menjamin worker berhenti pada semua jalur kegagalan.
+            // Penutupan transport DIBATASI waktu (Issue #107): close() inti
+            // berjalan sebagai job IO terpisah dan pemanggil menunggunya dengan
+            // join() berbatas — join adalah titik suspend yang bisa ditinggalkan
+            // timeout, berbeda dengan withTimeoutOrNull langsung di sekitar
+            // panggilan pemblokir yang tetap menunggu blok selesai (terbukti
+            // pada tes blokir-thread). Setelah batas, job dibatalkan: transport
+            // kooperatif berhenti, yang memblokir ditinggalkan di thread IO-nya.
+            // scope.cancel() di finally menjamin worker sesi berhenti di semua
+            // jalur; urutan #16.4 (transport sebelum scope) utuh untuk jalur normal.
+            val transportClose = scope.launch { runCatching { coreChannel.close() } }
             try {
-                withContext(NonCancellable + Dispatchers.IO) {
-                    withTimeoutOrNull(TRANSPORT_CLOSE_TIMEOUT_MS) {
-                        runCatching { coreChannel.close() }
-                    }
+                withContext(NonCancellable) {
+                    withTimeoutOrNull(TRANSPORT_CLOSE_TIMEOUT_MS) { transportClose.join() }
                 }
             } finally {
+                transportClose.cancel()
                 scope.cancel()
             }
         }

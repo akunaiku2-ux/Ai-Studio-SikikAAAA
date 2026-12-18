@@ -555,11 +555,13 @@ Perbaikan: bagian pasca-akuisisi `start()` dibungkus
 try/catch yang membersihkan sesi (bidang `session` + `close()`
 dalam `NonCancellable`) pada kegagalan apa pun termasuk
 pembatalan, lalu meneruskan kegagalan apa adanya. Penutupan
-transport kini berbatas 3 detik dan dijalankan di
-`Dispatchers.IO + NonCancellable` dengan `withTimeoutOrNull` —
-timeout melepaskan pemanggil bahkan ketika transport memblokir
-thread-nya sendiri dan mengabaikan cancellation (thread yang
-macet ditinggalkan, bukan ditunggu) — dan `scope.cancel()`
+transport kini berbatas 3 detik: close inti berjalan sebagai
+job IO terpisah dan pemanggil menunggunya dengan `join()`
+berbatas — join dapat ditinggalkan timeout meski transport
+memblokir thread-nya sendiri dan mengabaikan cancellation
+(thread yang macet ditinggalkan, bukan ditunggu; timeout yang
+dibungkus langsung pada panggilan pemblokir terbukti tetap
+menunggu blok selesai) — dan `scope.cancel()`
 berada di `finally` agar worker berhenti pada semua jalur.
 Urutan warisan Issue #16.4 dipertahankan. Tes regresi mencakup
 close yang tertunda kooperatif 60 detik, close yang memblokir
