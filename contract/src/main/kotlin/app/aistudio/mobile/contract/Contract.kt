@@ -61,6 +61,8 @@ data class ModelInfo(
     val supportsTools: Boolean = false,
     val supportsMediaResolution: Boolean = false,
     val supportsSafetySettings: Boolean = false,
+    // Dukungan Live API BidiGenerateContent (amandemen aditif 0002, Issue #17): false = belum terkonfirmasi.
+    val supportsLive: Boolean = false,
 )
 
 /* ---------- Error (dipetakan ke pesan Indonesia di UI) ---------- */
