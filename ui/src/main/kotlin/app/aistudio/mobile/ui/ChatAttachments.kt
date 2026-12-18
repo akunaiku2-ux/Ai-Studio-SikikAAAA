@@ -26,6 +26,7 @@ import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import java.io.File
 import java.io.InputStream
+import java.io.OutputStream
 import java.util.UUID
 
 internal data class PendingAttachment(val id: String, val name: String, val part: Part.FileData)
@@ -87,6 +88,11 @@ internal fun AttachmentPicker(
     val camera = rememberLauncherForActivityResult(ActivityResultContracts.TakePicturePreview()) { bitmap ->
         if (bitmap != null) upload(AttachmentSource.Photo(bitmap))
     }
+    fun openDocument(mimeTypes: Array<String>) {
+        try { document.launch(mimeTypes) }
+        catch (_: android.content.ActivityNotFoundException) { error = R.string.attachment_error }
+        catch (_: SecurityException) { error = R.string.attachment_error }
+    }
     Column(Modifier.padding(horizontal = 16.dp)) {
         Row {
             TextButton(enabled = enabled && job == null, onClick = { show = true }) {
@@ -104,14 +110,16 @@ internal fun AttachmentPicker(
     if (show) AiModalSheet({ show = false }) {
         val close = LocalSheetClose.current
         Column(Modifier.padding(horizontal = 16.dp, vertical = 8.dp)) {
-            TextButton(onClick = { close(); document.launch(arrayOf("image/*")) }) { Text(stringResource(R.string.attachment_gallery)) }
-            TextButton(onClick = { close(); document.launch(arrayOf("application/pdf", "text/*", "application/json")) }) {
+            TextButton(onClick = { close(); openDocument(arrayOf("image/*")) }) { Text(stringResource(R.string.attachment_gallery)) }
+            TextButton(onClick = { close(); openDocument(arrayOf("application/pdf", "text/*", "application/json")) }) {
                 Text(stringResource(R.string.attachment_document))
             }
-            TextButton(onClick = { close(); document.launch(arrayOf("audio/*")) }) { Text(stringResource(R.string.attachment_audio)) }
+            TextButton(onClick = { close(); openDocument(arrayOf("audio/*")) }) { Text(stringResource(R.string.attachment_audio)) }
             TextButton(onClick = {
                 close()
-                try { camera.launch(null) } catch (_: android.content.ActivityNotFoundException) { error = R.string.attachment_camera_unavailable }
+                try { camera.launch(null) }
+                catch (_: android.content.ActivityNotFoundException) { error = R.string.attachment_camera_unavailable }
+                catch (_: SecurityException) { error = R.string.attachment_camera_unavailable }
             }) { Text(stringResource(R.string.attachment_camera)) }
         }
     }
@@ -121,7 +129,7 @@ internal fun uploadFraction(sent: Long, total: Long): Float? =
     if (total <= 0L) null else (sent.toDouble() / total).coerceIn(0.0, 1.0).toFloat()
 
 private const val MAX_ATTACHMENT_BYTES = 20L * 1024 * 1024
-private class AttachmentLimitExceeded : Exception()
+internal class AttachmentLimitExceeded : Exception()
 private data class AttachmentMetadata(val name: String, val mime: String)
 
 private sealed interface AttachmentSource {
@@ -136,7 +144,9 @@ private sealed interface AttachmentSource {
             }
             val mime = resolver.getType(uri) ?: "application/octet-stream"
             val safeName = name?.substringAfterLast('/')?.substringAfterLast('\\')?.take(160)
-            requireNotNull(resolver.openInputStream(uri)).use { input -> copyBounded(input, target) }
+            requireNotNull(resolver.openInputStream(uri)).use { input ->
+                target.outputStream().use { output -> copyAttachmentBounded(input, output) }
+            }
             return AttachmentMetadata(safeName?.takeUnless(String::isBlank) ?: "attachment", mime)
         }
     }
@@ -150,16 +160,24 @@ private sealed interface AttachmentSource {
     }
 }
 
-private fun copyBounded(input: InputStream, target: File) {
-    target.outputStream().use { output ->
-        val buffer = ByteArray(DEFAULT_BUFFER_SIZE)
-        var total = 0L
-        while (true) {
-            val count = input.read(buffer)
-            if (count < 0) break
-            total += count
-            if (total > MAX_ATTACHMENT_BYTES) throw AttachmentLimitExceeded()
+internal fun copyAttachmentBounded(input: InputStream, output: OutputStream, limit: Long = MAX_ATTACHMENT_BYTES) {
+    require(limit > 0)
+    val buffer = ByteArray(DEFAULT_BUFFER_SIZE)
+    var remaining = limit
+    while (true) {
+        val count = input.read(buffer)
+        if (count < 0) break
+        if (count == 0) {
+            // Some document providers return no bytes for a non-empty read. Force progress.
+            val byte = input.read()
+            if (byte < 0) break
+            if (remaining == 0L) throw AttachmentLimitExceeded()
+            output.write(byte)
+            remaining--
+        } else {
+            if (count.toLong() > remaining) throw AttachmentLimitExceeded()
             output.write(buffer, 0, count)
+            remaining -= count
         }
     }
 }
