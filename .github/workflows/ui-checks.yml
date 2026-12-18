@@ -54,7 +54,18 @@ jobs:
             cat "$RUNNER_TEMP/ui-gradle.log"
             python3 - <<'PYLOG'
           import os
+          import xml.etree.ElementTree as ET
           from pathlib import Path
+          for report in Path(".").glob("*/build/test-results/testDebugUnitTest/TEST-*.xml"):
+              try:
+                  suite = ET.parse(report).getroot()
+                  for test in suite.iter("testcase"):
+                      for failure in test.findall("failure") + test.findall("error"):
+                          message = (failure.get("message", "") + "\n" + (failure.text or ""))[:3000]
+                          message = message.replace("%", "%25").replace("\r", "%0D").replace("\n", "%0A")
+                          print(f"::error title=Test {test.get('classname')}.{test.get('name')}::{message}")
+              except (ET.ParseError, OSError) as exc:
+                  print(f"::warning::Cannot read test report {report}: {exc}")
           path = Path(os.environ["RUNNER_TEMP"]) / "ui-gradle.log"
           excerpt = "\n".join(path.read_text(errors="replace").splitlines()[-100:])
           excerpt = excerpt.replace("%", "%25").replace("\r", "%0D").replace("\n", "%0A")

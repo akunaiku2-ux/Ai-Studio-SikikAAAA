@@ -6,3 +6,6 @@ Lanjutan Run Settings menambah thinking level/budget, media resolution, JSON sch
 
 
 Pada commit `f4237d4`, [UI checks](https://github.com/akunaiku2-ux/Ai-Studio-SikikAAAA/actions/runs/50136000949) lulus termasuk tes unit, Robolectric, pemulihan state, penyimpanan Run Settings, isolasi akun, pergantian model dan lint. Markdown sekarang mengirim hanya delta ke `MarkdownService`, dengan fallback dan tes penggantian snapshot. [Issue #32](https://github.com/akunaiku2-ux/Ai-Studio-SikikAAAA/issues/32) melacak Interactions dan metadata kemampuan model. Ownership Guard masih gagal; golden screenshot, audit perangkat dan DoD belum terpenuhi.
+
+
+PR #20 telah tergabung sebagai `f8371d3`; [UI checks main](https://github.com/akunaiku2-ux/Ai-Studio-SikikAAAA/actions/runs/50199654323) lulus. Lanjutan di PR #36 menambahkan panduan parameter bilingual, chip alat aktif, label lampiran tanpa URI/data, dan menyelaraskan fake edit/regenerate dengan perilaku repository Platform. CI revisi terakhir masih perlu diverifikasi. Ownership Guard tetap salah mengidentifikasi branch sesi; golden screenshot dan audit aksesibilitas/perangkat masih terbuka.
