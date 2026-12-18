@@ -36,14 +36,15 @@ class BuiltinTemplateFlowTest {
         val builtin = catalogBuiltinTemplates().first()
         compose.setContent { PromptTemplatesScreen(deps, onBack = {}, openChat = {}) }
         val search = compose.onNodeWithText(text(R.string.templates_search))
-        search.performTextInput(builtin.title)
+        search.performTextInput("Ringkaskan")
+        compose.waitUntil(10_000) { compose.onAllNodesWithText(builtin.title).fetchSemanticsNodes().isNotEmpty() }
         compose.onNodeWithText(builtin.title).assertExists()
         action(R.string.templates_edit).performScrollTo().performClick()
         compose.onNodeWithText(text(R.string.templates_name)).performTextClearance()
         compose.onNodeWithText(text(R.string.templates_name)).performTextInput("Ringkasan pribadi")
         dialogAction(R.string.run_save).performClick()
         search.performTextClearance()
-        search.performTextInput("Ringkasan pribadi")
+        search.performTextInput("pribadi")
         compose.waitUntil(10_000) { compose.onAllNodesWithText("Ringkasan pribadi").fetchSemanticsNodes().isNotEmpty() }
         assertEquals("Ringkasan pribadi", runBlocking { deps.templates.templates.first().single { it.id == builtin.id }.title })
         action(R.string.attachment_remove).performScrollTo().performClick()
