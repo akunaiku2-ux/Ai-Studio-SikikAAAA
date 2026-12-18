@@ -109,6 +109,9 @@ class ChatRepositoryImpl(
 
     override suspend fun deleteSession(sessionId: String) {
         val existing = db.sessionDao().getById(sessionId) ?: return
+        // Isolasi per akun (C.5.3): hanya sesi milik akun aktif yang boleh
+        // dihapus — id sesi akun lain (mis. dari daftar basi) tidak disentuh.
+        if (existing.accountId != authProvider.activeAccountId()) return
         if (existing.driveFileId != null) {
             db.syncDao().enqueue(
                 SyncOpEntity(

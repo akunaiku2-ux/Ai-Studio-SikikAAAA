@@ -49,6 +49,7 @@ import org.junit.runner.RunWith
 import org.robolectric.RobolectricTestRunner
 import org.robolectric.Shadows.shadowOf
 import org.robolectric.annotation.Config
+import java.io.File
 
 @RunWith(RobolectricTestRunner::class)
 @Config(sdk = [34], application = Application::class)
@@ -196,6 +197,81 @@ class PlatformRepositoriesTest {
         assertTrue(sendJob.isCancelled)
         assertTrue(db.messageDao().listForSession(session.id).isEmpty())
         assertTrue(deps.chats.sessions().first().isEmpty())
+    }
+
+    // activateAccount bersama (switchTo/signIn): beralih ke akun yang sudah
+    // aktif bukan peralihan — stream berjalan atas nama akun itu utuh.
+    @Test
+    fun switchToSameAccount_keepsActiveStreamRunning() = runBlocking {
+        seedActiveAccount()
+        val deps = deps()
+        val session = deps.chats.createSession("fake-slow")
+        val sendJob = async { deps.chats.send(session.id, "halo", emptyList()).toList() }
+        withTimeout(5_000) {
+            while (db.messageDao().listForSession(session.id).none { it.isStreaming }) delay(10)
+        }
+
+        deps.accounts.switchTo("acc-1")
+
+        assertTrue(!sendJob.isCancelled)
+        deps.chats.stop(session.id)
+        runCatching { withTimeout(5_000) { sendJob.await() } }
+        assertTrue(sendJob.isCancelled)
+    }
+
+    // C.5.3: hapus templat hanya boleh mengenai milik akun aktif.
+    @Test
+    fun templateDelete_scopedToActiveAccount() = runBlocking {
+        insertAccount("acc-1", "satu@contoh.id", active = true)
+        insertAccount("acc-2", "dua@contoh.id", active = false)
+        val deps = deps()
+        val mine = PromptTemplate("tpl-milik-1", "Milik satu", "Utama", null, "isi satu", RunSettings())
+        val other = PromptTemplate("tpl-milik-2", "Milik dua", "Utama", null, "isi dua", RunSettings())
+        deps.templates.save(mine)
+        deps.accounts.switchTo("acc-2")
+        deps.templates.save(other)
+
+        deps.templates.delete(mine.id) // milik acc-1, akun aktif acc-2: tak boleh terhapus
+        deps.accounts.switchTo("acc-1")
+        assertTrue(deps.templates.templates.first().any { it.id == mine.id })
+
+        deps.templates.delete(mine.id) // pemiliknya: terhapus
+        assertTrue(deps.templates.templates.first().none { it.id == mine.id })
+    }
+
+    // C.5.3: hapus sesi hanya boleh mengenai milik akun aktif.
+    @Test
+    fun deleteSession_otherAccountSessionUntouched() = runBlocking {
+        seedActiveAccount()
+        insertAccount("acc-2", "dua@contoh.id", active = false)
+        val deps = deps()
+        val session = deps.chats.createSession("fake-fast")
+
+        deps.accounts.switchTo("acc-2")
+        deps.chats.deleteSession(session.id)
+
+        deps.accounts.switchTo("acc-1")
+        assertEquals(listOf(session.id), deps.chats.sessions().first().map { it.id })
+
+        deps.chats.deleteSession(session.id)
+        assertTrue(deps.chats.sessions().first().isEmpty())
+    }
+
+    // Berkas DataStore korup tidak boleh menghentikan pengoleksi
+    // preferensi: flow jatuh ke default (pola resmi DataStore).
+    @Test
+    fun preferencesCorruptFile_fallsBackToDefaults() = runBlocking {
+        val dir = File(context.filesDir, "datastore").apply { mkdirs() }
+        File(dir, "aistudio_ui_prefs.preferences_pb")
+            .writeBytes(byteArrayOf(0xFF.toByte(), 0xFF.toByte(), 0x0A, 0x7F))
+        val deps = deps()
+
+        val prefs = deps.preferences.ui.first()
+
+        assertEquals(ThemeMode.SYSTEM, prefs.themeMode)
+        assertEquals("default", prefs.accentId)
+        assertTrue(prefs.dynamicColor)
+        assertTrue(!prefs.wrapCode)
     }
 
     @Test

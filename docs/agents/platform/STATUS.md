@@ -108,3 +108,18 @@ ditulis di `FINAL_REPORT.md` setelah CI memberi bukti.
 - Terverifikasi bersih: `paths:` CI lengkap per C.8.1, tes
   `export()` artefak ada, degradasi izin kamera Live anggun.
   Rincian: DECISIONS D26, FINAL_REPORT Addendum-5.
+
+## Lanjutan (sesi berikutnya) — activateAccount + isolasi delete + DataStore (D27)
+
+- Celah isolasi lanjutan D25 ditutup: `signIn` kini memakai
+  helper bersama `activateAccount` (reset hanya bila akun
+  benar-benar berganti), hapus templat dan hapus sesi kini
+  ter-scope ke akun aktif (C.5.3), dan `Preferences.ui` jatuh ke
+  default bila berkas DataStore korup alih-alih menghentikan UI.
+- Dependensi tes `androidx.test.ext:junit` tak terpakai dihapus
+  dari `:platform`. Empat tes regresi baru.
+- Terverifikasi bersih: Flow per-akun semua reaktif via
+  `observeActive().flatMapLatest`; `clearAccount` sinkron tuntas;
+  kegagalan `signIn` semua berbahasa Indonesia; workflow
+  ui-checks lengkap tak perlu eskalasi. Rincian: DECISIONS D27,
+  FINAL_REPORT Addendum-6.
