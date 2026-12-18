@@ -62,3 +62,19 @@ ditulis di `FINAL_REPORT.md` setelah CI memberi bukti.
 - BACKLOG platform tetap kosong; dua putaran audit diri sesi ini
   (kode + treaty/dokumen) bersih dengan temuan-temuan di atas sudah
   dikerjakan, bukan hanya dicatat.
+
+## Lanjutan (sesi baru, audit B.8.4 atas `main` terkini) — D24
+
+- Audit ulang menemukan satu bug runtime nyata yang lolos dari
+  audit sesi sebelumnya: manifest `:app` tidak mendeklarasikan
+  FileProvider (C.6) sehingga ekspor ZIP artefak dan pratinjau HTML
+  `ArtifactRepositoryImpl` akan crash di perangkat. Diperbaiki
+  beserta `fileprovider_paths.xml` terbatas, tes regresi
+  `FileProviderManifestTest`, keep proguard `AiStudioDatabase_Impl`,
+  smoke-check dex R8 di CI (C.4), dan pembatasan langkah diagnostik
+  CI ke `failure()` (hemat kuota, C.8.3). Rincian: DECISIONS D24,
+  FINAL_REPORT Addendum-3.
+- Selebihnya terverifikasi tetap bersih: tidak ada TODO/stub,
+  UI memakai pencarian sesi berbasis judul sesuai D22, backlog
+  kosong, tidak ada issue terbuka milik platform (#29 treaty
+  terjadwal, #17 RUST→UI, #12 for:ui).

@@ -21,6 +21,10 @@
     @androidx.room.ColumnInfo <fields>;
     @androidx.room.PrimaryKey <fields>;
 }
+# Room.getGeneratedImplementation memuat "<Database>_Impl" lewat refleksi
+# nama kelas persis — nama AiStudioDatabase_Impl wajib dipertahankan,
+# jika tidak DB gagal terbuka hanya pada build release ter-R8.
+-keep class app.aistudio.mobile.platform.data.db.AiStudioDatabase_Impl { *; }
 -dontwarn androidx.room.paging.**
 
 # --- Hilt / Dagger (consumer rules juga sudah menjaga sebagian besar) ---

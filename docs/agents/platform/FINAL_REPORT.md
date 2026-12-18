@@ -214,3 +214,36 @@ katalog vs RESEARCH, dan keadaan akhir `main` sebelum penutupan ini.
 Sisa di luar wewenang platform tidak berubah: B-1 (Client ID + SHA-1
 pemilik proyek), B-2 (keystore release opsional), B-6 (token uji 7 hari),
 AGP 9.5 treaty (Issue #29), instrumentasi emulator (blocker ABI B-7).
+
+## Addendum-3 — audit lanjutan di atas `main` terkini (D24)
+
+Sesi lanjutan menjalankan audit B.8.4 baru terhadap prompt Bagian C
+kalimat-per-kalimat di atas `main` terkini. Satu bug runtime nyata
+ditemukan dan diperbaiki:
+
+- **FileProvider tidak terdaftar di manifest `:app`** — `export()`
+  (ZIP artefak) dan `openInExternalBrowser()` pada
+  `ArtifactRepositoryImpl` memanggil `FileProvider.getUriForFile`,
+  tetapi manifest tidak memiliki elemen `<provider>` dan
+  `fileprovider_paths.xml` tidak ada, sehingga kedua fitur crash
+  `IllegalArgumentException` di perangkat. Diperbaiki dengan
+  deklarasi provider (authority `${applicationId}.fileprovider`)
+  dan paths terbatas pada `cacheDir/artifacts/` + `cacheDir/web/`,
+  disertai tes regresi `FileProviderManifestTest` yang
+  memverifikasi rantai penuh di Robolectric.
+- **Keep `AiStudioDatabase_Impl`** ditambahkan ke proguard (Room
+  memuat impl database lewat refleksi nama kelas; rule lama hanya
+  menjaga kelas abstraknya).
+- **Smoke-check R8 (C.4)** ditambahkan ke langkah verifikasi APK
+  CI: dex wajib memuat marker `uniffi/aistudio_core/` dan
+  `AiStudioDatabase_Impl`, tercatat di ringkasan job.
+- Langkah CI "Diagnose assemble output" dibatasi `failure()`
+  (hemat kuota per audit C.8.3); log diagnostiknya tetap dikonsumsi
+  langkah komentar diagnostik saat build gagal.
+
+Seluruh perbaikan berada di wilayah platform (`app/**`, `proguard/**`,
+workflow `android-build.yml`, dokumen platform) dan diverifikasi
+oleh CI pada PR yang memuat addendum ini. Tidak ada perubahan
+kontrak; tidak ada temuan lain pada putaran audit ini (pencarian
+sesi UI terkonfirmasi berbasis judul sesuai D22, `SyncWorker`
+terjadwal dari `MainActivity`, backlog kosong, CI `main` hijau).

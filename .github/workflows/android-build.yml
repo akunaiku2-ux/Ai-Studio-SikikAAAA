@@ -217,6 +217,19 @@ jobs:
               for line in bad:
                   print(f"::error::Library .so non-arm64-v8a di APK: {line}")
               sys.exit(1)
+          # Smoke-check R8 (C.4): kelas kunci yang di-keep/di-refleksi wajib
+          # hadir dengan nama aslinya di dex. Tanpa ini, release yang
+          # ter-obfuskasi berlebih bisa lolos CI lalu crash di runtime
+          # (mis. Room memuat AiStudioDatabase_Impl lewat refleksi nama).
+          dex_bytes = b"".join(zf.read(n) for n in names if n.startswith("classes") and n.endswith(".dex"))
+          markers = [b"uniffi/aistudio_core/", b"AiStudioDatabase_Impl"]
+          missing = [m for m in markers if m not in dex_bytes]
+          for m in markers:
+              print(f"dex-marker {m.decode()}: {'OK' if m in dex_bytes else 'HILANG'}")
+          if missing:
+              for m in missing:
+                  print(f"::error::Marker kelas kunci hilang dari dex: {m.decode()}")
+              sys.exit(1)
           summary_path = os.environ.get("GITHUB_STEP_SUMMARY", "")
           if summary_path:
               with open(summary_path, "a", encoding="utf-8") as fh:
@@ -224,6 +237,7 @@ jobs:
                   fh.write(f"- Berkas: {apk.name}\n")
                   size_bytes = apk.stat().st_size
                   fh.write(f"- Ukuran: {size_bytes} bytes ({size_bytes / 1048576:.2f} MB)\n")
+                  fh.write("- Smoke-check dex: uniffi/aistudio_core + AiStudioDatabase_Impl hadir\n")
                   if sos:
                       fh.write("- Native libraries: hanya lib/arm64-v8a/\n")
                       for line in sos:

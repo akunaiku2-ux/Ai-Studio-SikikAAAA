@@ -262,3 +262,36 @@ terpasang (ditemukan pada audit ulang 18 Des 2026):
   Repository tidak menerima `LifecycleOwner` aktivitas (kontrak B.5 hanya
   memakainya untuk preview kamera), sehingga owner selevel proses adalah
   titik yang benar. Observer dicabut pada `closeSession()`.
+
+## D24 — Deklarasi FileProvider di manifest; smoke-check R8 di CI
+
+Ditemukan pada audit ulang B.8.4 sesi lanjutan (Des 2026): manifest
+`:app` **tidak** mendeklarasikan `<provider>` FileProvider dan tidak
+ada `fileprovider_paths.xml`, padahal C.6 mewajibkannya dan
+`ArtifactRepositoryImpl` memanggil `FileProvider.getUriForFile`
+(authority `<applicationId>.fileprovider`) pada **kedua** jalur —
+ekspor ZIP artefak dan pratinjau HTML — yang berarti keduanya crash
+runtime (`IllegalArgumentException`) di perangkat nyata, sementara
+CI hijau karena tidak ada tes yang menyentuh jalur itu.
+
+Keputusan perbaikan (satu PR platform):
+
+- Manifest `:app` mendeklarasikan provider `androidx.core.content.FileProvider`
+  (`exported=false`, `grantUriPermissions=true`) + `fileprovider_paths.xml`
+  yang hanya mengekspos `cacheDir/artifacts/` dan `cacheDir/web/`
+  (persis dua direktori yang ditulis `ArtifactRepositoryImpl`).
+- Tes regresi Robolectric `FileProviderManifestTest` (`:app`, SDK 34
+  offline) memverifikasi rantai penuh: provider terdaftar + meta-data
+  `FILE_PROVIDER_PATHS` + `getUriForFile` berhasil untuk berkas di
+  `cacheDir/artifacts`.
+- Proguard: keep eksplisit `AiStudioDatabase_Impl` — Room memuatnya
+  lewat refleksi nama kelas, sehingga nama wajib dipertahankan pada
+  release ter-R8 (rule lama hanya menjaga kelas database abstrak).
+- CI `android-build.yml`: langkah verifikasi APK kini juga melakukan
+  smoke-check dex (marker `uniffi/aistudio_core/` +
+  `AiStudioDatabase_Impl`) sesuai mandat C.4 "pemeriksaan keberadaan
+  kelas kunci", dan mencatatnya di ringkasan job; langkah diagnostik
+  "Diagnose assemble output" dibatasi `failure()` saja (sebelumnya
+  `always()`: dua invokasi Gradle + anotasi `::error::` pada run
+  hijau) demi hemat kuota sesuai audit C.8.3 — log `/tmp/diag-*.log`
+  tetap tersedia bagi langkah komentar diagnostik saat gagal.
