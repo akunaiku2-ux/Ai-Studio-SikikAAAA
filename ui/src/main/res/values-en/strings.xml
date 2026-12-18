@@ -38,6 +38,9 @@
     <string name="model_filter_media">Media</string>
     <string name="no_matching_models">No matching models.</string>
     <string name="media_model_note">Media models cannot be used for chat.</string>
+    <string name="account_picker_item">%1$s · %2$s</string>
+    <string name="account_picker_active">%1$s · %2$s · Active</string>
+    <string name="account_switch_failed">Could not switch accounts. Try again.</string>
     <string name="switch_account">Switch account</string>
     <string name="account_isolation">API keys and caches are isolated by account.</string>
     <string name="run_settings">Run settings</string>
