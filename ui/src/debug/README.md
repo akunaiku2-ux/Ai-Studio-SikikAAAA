@@ -19,3 +19,8 @@ ffmpeg -f lavfi -i 'testsrc=size=144x256:rate=12:duration=1' \
 Kedua file telah didekode dengan FFmpeg pada lingkungan kerja. Tes JVM memeriksa
 MIME, atom MP4, dimensi, determinisme dan pilihan rasio; pengujian pemutaran
 Media3 serta berbagi/penyimpanan pada perangkat tetap diperlukan.
+
+Lima `catalog_image_*.png` adalah ilustrasi lanskap geometris sintetis, bukan
+hasil model. Aset berasio 1:1, 3:4, 4:3, 9:16 dan 16:9 dibuat ulang dengan
+`python3 ui/tools/generate_catalog_images.py`. Fake membatasi jumlah contoh
+gambar ke 1–4 dan memerlukan context untuk membaca resource debug.

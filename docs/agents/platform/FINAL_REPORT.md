@@ -362,3 +362,35 @@ secara sinkron (`commit()`); semua cabang kegagalan `signIn`
 berpesan Indonesia yang ramah; `paths:` workflow `ui-checks`
 lengkap termasuk `contract/**` sehingga tidak ada temuan yang
 perlu dieskalasikan ke Agen UI.
+
+## Addendum-7 — Aliran Live selesai dari server menutup sesi lokal (D28)
+
+Audit sesi berikutnya (master prompt yang dilampirkan pemilik
+terverifikasi identik dengan salinan repo — tidak ada amandemen
+baru) membaca internal `LiveSession` dan menemukan lubang siklus
+hidup: bila aliran `coreChannel.events` selesai tanpa
+`LiveEvent.Failed` (server mengakhiri sesi, mis. kedaluwarsa),
+sesi lokal tidak menutup diri — mikrofon dan kamera terus
+berjalan mengirim audio/frame ke kanal yang sudah mati dan UI
+tidak pernah diberi tahu. Aliran `FakeLiveChannel` yang selalu
+selesai-segera selama ini menyembunyikan perilaku itu dari
+seluruh tes Live.
+
+Perbaikan (wilayah platform saja, tanpa perubahan kontrak):
+pengumpul events di `begin()` kini dalam `try/finally` — pada
+penyelesaian alami yang bukan dari penutupan lokal, sesi
+memancarkan `LiveEvent.Failed("Sesi Live berakhir.")` ke UI lalu
+memanggil `close()` yang sudah teruji (mikrofon/AEC/NS/playback/
+kamera/observer/kanal inti dilepas; penjaga `closed` mencegah
+Failed ganda). `FakeLiveChannel` diselaraskan: aliran terbuka
+secara default seperti kanal inti sungguhan, dengan mode opt-in
+`liveEventsCompleteImmediately` di `FakeCoreGateway` untuk
+meniru akhir sesi dari server. Tes regresi baru:
+`liveSession_closesWhenCoreStreamCompletes`.
+
+Area lain yang terverifikasi bersih putaran ini: `CODEOWNERS`
+cocok persis tabel kepemilikan B.2 (ditambah `.gitignore` dan
+`gradle.properties` milik platform); `MarkdownServiceImpl`
+delegasi murni sesuai C.5.13; `MediaRepository.generate` memakai
+auth akun aktif; loop perekaman/pemutaran `LiveSession` terikat
+flag `closed` dan scope yang dibatalkan oleh `close()`.
