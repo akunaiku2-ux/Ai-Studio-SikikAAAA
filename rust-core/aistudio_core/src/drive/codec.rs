@@ -1260,8 +1260,8 @@ mod tests {
         let out = serialize_prompt_json(&parsed).unwrap();
         let v: Value = serde_json::from_str(&out).unwrap();
         let parts = v["chunkedPrompt"]["chunks"][0]["parts"].as_array().unwrap();
-        assert_eq!(parts[0]["executableCode"]["code"], "print(1)");
-        assert_eq!(parts[0]["thoughtSignature"], "sig-exec");
-        assert_eq!(parts[1]["thoughtSignature"], "sig-only");
+        assert_eq!(parts[0]["thoughtSignature"], "sig-only");
+        assert_eq!(parts[1]["executableCode"]["code"], "print(1)");
+        assert_eq!(parts[1]["thoughtSignature"], "sig-exec");
     }
 }

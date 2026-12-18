@@ -1407,6 +1407,7 @@ mod tests {
         Mock::given(method("POST"))
             .and(path("/v1beta/models/veo-3:predictLongRunning"))
             .respond_with(ResponseTemplate::new(200).set_body_json(json!({
+                "name": "operations/v2",
                 "done": true,
                 "response": {
                     "generateVideoResponse": {

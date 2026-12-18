@@ -722,7 +722,7 @@ mod tests {
         let redir_err = c3.read_prompt(&auth(), "p3").await.unwrap_err();
         assert!(matches!(
             redir_err,
-            CoreError::Network { detail } if detail.contains("302")
+            CoreError::Internal { detail } if detail.contains("302")
         ));
     }
 }
