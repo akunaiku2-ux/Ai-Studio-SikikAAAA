@@ -271,3 +271,9 @@ uji 7 hari), AGP 9.5 treaty (Issue #29), instrumentasi emulator (B-7).
       sesi akun lain ditolak sebagai "tidak ditemukan". Tes
       `exportJson_scopedToActiveAccount` +
       `exportJson_withoutActiveAccount_throws` (D30).
+
+## Lanjutan — Issue #93: kegagalan browser artefak (C.5.10)
+
+- [x] `openInExternalBrowser` mempropagasi `CoreError` aman
+      (persiapan/penangan/keamanan) tanpa path/konten di pesan;
+      jalur sukses existing + tes tanpa penangan baru (D31).

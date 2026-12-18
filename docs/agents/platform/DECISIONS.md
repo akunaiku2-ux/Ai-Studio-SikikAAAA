@@ -520,3 +520,23 @@ ditolak dengan pesan yang identik dengan "tidak ditemukan"
 `exportJson_scopedToActiveAccount` (termasuk ganti akun) dan
 `exportJson_withoutActiveAccount_throws`. Tanpa perubahan
 kontrak.
+
+## D31 — Kegagalan buka browser artefak dipropagasi aman (Issue #93, C.5.10)
+
+`ArtifactRepositoryImpl.openInExternalBrowser` menelan semua
+`Exception` dan kembali normal, sehingga browser tidak ada,
+penolakan keamanan, FileProvider, dan galat I/O semuanya tampak
+sukses di UI. Kini kegagalan dipropagasi sebagai
+`CoreError.Internal` generik berbahasa Indonesia (tanpa path
+berkas/konten HTML): persiapan pratinjau gagal → "tidak dapat
+disiapkan"; tidak ada penangan (diperiksa eksplisit via
+`resolveActivity` sebelum `startActivity`, dan
+`ActivityNotFoundException` tetap ditangkap untuk race-nya) →
+"tidak ada aplikasi…"; `SecurityException` → pesan generik
+setara. Alur konfirmasi eksplisit pengguna dan grant URI baca
+tidak berubah. Tes: jalur sukses existing mendaftarkan
+penangan tiruan Robolectric; tes baru
+`openInExternalBrowser_withoutHandler_throwsSafeError`
+memastikan tanpa penangan terlempar `CoreError` aman. Tanpa
+perubahan kontrak (tanda tangan tetap `Unit`, error lewat
+exception yang sudah ditangkap UI).

@@ -438,3 +438,23 @@ sehingga tidak ada oracle keberadaan. Tes regresi:
 `exportJson_scopedToActiveAccount` (termasuk setelah ganti
 akun) dan `exportJson_withoutActiveAccount_throws`; jalur
 bahagia tetap ter-cover tes round-trip Drive yang ada.
+
+## Addendum-10 — Issue #93: kegagalan browser artefak dipropagasi (D31)
+
+`ArtifactRepositoryImpl.openInExternalBrowser` menangkap semua
+`Exception` dan kembali normal: browser hilang, penolakan
+keamanan, galat FileProvider/I/O semuanya dilaporkan sebagai
+sukses dan UI tidak dapat memberi umpan balik (padahal UI
+sudah menangkap exception untuk menampilkan kegagalan).
+
+Perbaikan (wilayah platform saja): kegagalan persiapan berkas
+pratinjau → `CoreError.Internal` generik; ketiadaan penangan
+diperiksa eksplisit lewat `resolveActivity` sebelum
+`startActivity` (dan `ActivityNotFoundException` tetap
+ditangkap bila penangan hilang di tengah jalan);
+`SecurityException` dibungkus pesan generik setara. Pesan
+tidak memuat path berkas maupun konten HTML. Alur konfirmasi
+eksplisit dan grant URI baca (`FLAG_GRANT_READ_URI_PERMISSION`)
+tidak berubah; tanda tangan kontrak tetap `Unit`. Tes: jalur
+sukses mendaftarkan penangan tiruan Robolectric, tes baru
+`openInExternalBrowser_withoutHandler_throwsSafeError`.

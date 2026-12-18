@@ -3,6 +3,9 @@ package app.aistudio.mobile.platform
 import android.Manifest
 import android.app.Application
 import android.content.Context
+import android.content.Intent
+import android.content.pm.ActivityInfo
+import android.content.pm.ResolveInfo
 import androidx.room.Room
 import androidx.test.core.app.ApplicationProvider
 import app.aistudio.mobile.contract.AuthContext
@@ -456,7 +459,31 @@ class PlatformRepositoriesTest {
         assertEquals("Contoh.kt", artifacts[0].path)
         val zipUri = deps.artifacts.export(session.id)
         assertTrue(zipUri.startsWith("content://"))
+        // Daftarkan penangan VIEW tiruan agar resolusi intent berhasil
+        // (perilaku pemeriksaan platform untuk Issue #93 deterministik).
+        val resolveInfo = ResolveInfo().apply {
+            activityInfo = ActivityInfo().apply {
+                packageName = context.packageName
+                name = "BrowserStubActivity"
+            }
+        }
+        shadowOf(context.packageManager).addResolveInfoForIntent(Intent(Intent.ACTION_VIEW), resolveInfo)
         deps.artifacts.openInExternalBrowser("<html><body>halo</body></html>")
+    }
+
+    // Issue #93: tanpa aplikasi penangan, kegagalan dibuka ke UI sebagai
+    // CoreError aman — pesan generik tanpa konten HTML/path berkas.
+    @Test
+    fun openInExternalBrowser_withoutHandler_throwsSafeError() {
+        val deps = deps()
+        try {
+            deps.artifacts.openInExternalBrowser("<html>rahasia-lokal</html>")
+            fail("membuka pranala tanpa penangan harus melempar CoreError")
+        } catch (e: CoreError.Internal) {
+            assertTrue(e.detail.isNotBlank())
+            assertEquals(false, e.detail.contains("rahasia-lokal"))
+            assertEquals(false, e.detail.contains("pratinjau"))
+        }
     }
 
     @Test
