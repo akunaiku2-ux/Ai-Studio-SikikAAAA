@@ -25,6 +25,7 @@ import app.aistudio.mobile.contract.StudioPrompt
 import app.aistudio.mobile.contract.TokenCount
 import app.aistudio.mobile.contract.UploadEvent
 import app.aistudio.mobile.contract.UsageInfo
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.awaitCancellation
 import kotlinx.coroutines.delay
@@ -60,6 +61,9 @@ class FakeCoreGateway : CoreGateway {
 
     /** Bila true, aliran events kanal Live selesai segera (server mengakhiri sesi). */
     var liveEventsCompleteImmediately: Boolean = false
+
+    /** Kait tes (#107): jeda di liveConnect setelah kanal dibuat, sebelum diserahkan. */
+    var liveConnectDelayMs: Long = 0
 
     val models: List<ModelInfo> = listOf(
         ModelInfo(
@@ -212,8 +216,21 @@ class FakeCoreGateway : CoreGateway {
 
     override suspend fun liveConnect(auth: AuthContext, config: LiveConfig): LiveChannel {
         if (auth.apiKey == INVALID_KEY) throw CoreError.Unauthorized("kunci fake ditolak")
-        return FakeLiveChannel(completeEventsImmediately = liveEventsCompleteImmediately)
+        val channel = FakeLiveChannel(completeEventsImmediately = liveEventsCompleteImmediately)
             .also { lastLiveChannel = it }
+        // Kait tes startup (#107): jeda sebelum kanal diserahkan ke pemanggil;
+        // pembatalan selama jeda menutup kanal yang sudah dibuat (inti yang
+        // berperilaku baik tidak meninggalkan kanal yatim).
+        val connectDelay = liveConnectDelayMs
+        if (connectDelay > 0) {
+            try {
+                delay(connectDelay)
+            } catch (e: CancellationException) {
+                channel.close()
+                throw e
+            }
+        }
+        return channel
     }
 
     override fun generateMedia(auth: AuthContext, req: MediaRequest): Flow<MediaEvent> = flow {
@@ -387,7 +404,15 @@ class FakeLiveChannel(
         receivedTexts.add(text)
     }
 
+    /** Kait tes (#107): jeda kooperatif di awal close() sebelum `closed`. */
+    var closeDelayMs: Long = 0
+
+    /** Kait tes (#107): blokir thread di close() (transport non-kooperatif). */
+    var closeBlockMs: Long = 0
+
     override suspend fun close() {
+        if (closeDelayMs > 0) delay(closeDelayMs)
+        if (closeBlockMs > 0) Thread.sleep(closeBlockMs)
         closed = true
     }
 

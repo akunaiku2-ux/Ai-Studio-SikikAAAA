@@ -293,6 +293,14 @@ uji 7 hari), AGP 9.5 treaty (Issue #29), instrumentasi emulator (B-7).
       kepemilikan sesi (pola D30), ZIP atomik tmp→rename, aman
       terhadap pergantian akun di tengah jalan. 7 tes baru (D34).
 
+## Lanjutan — Issue #107: close Live berbatas + startup batal (C.5.8)
+
+- [x] Pasca-akuisisi `start()` dibersihkan pada kegagalan/batal;
+      `close()` transport berbatas 3 dtk di IO+NonCancellable
+      (termasuk transport pemblokir thread), `scope.cancel()` di
+      `finally`. 3 tes baru: delay kooperatif, blokir thread,
+      batal saat connect (D35).
+
 ## Lanjutan — Issue #130: cleanup MediaStore (C.5.9)
 
 - [x] Baris pending dihapus pada kegagalan stream/tulis/
