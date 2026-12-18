@@ -1,0 +1,55 @@
+package app.aistudio.mobile.ui
+
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.size
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.test.assertCountEquals
+import androidx.compose.ui.test.assertIsDisplayed
+import androidx.compose.ui.test.junit4.createComposeRule
+import androidx.compose.ui.test.onAllNodesWithText
+import androidx.compose.ui.test.onNodeWithTag
+import androidx.compose.ui.test.onNodeWithText
+import androidx.compose.ui.test.performClick
+import androidx.compose.ui.test.performTouchInput
+import androidx.compose.ui.test.swipeDown
+import androidx.compose.ui.unit.dp
+import app.aistudio.mobile.contract.LiveEvent
+import org.junit.Rule
+import org.junit.Test
+import org.junit.runner.RunWith
+import org.robolectric.RobolectricTestRunner
+import org.robolectric.RuntimeEnvironment
+import org.robolectric.annotation.Config
+
+@RunWith(RobolectricTestRunner::class)
+@Config(sdk = [34])
+class LiveTranscriptFeedTest {
+    @get:Rule val compose = createComposeRule()
+
+    @Test fun followsNewLinesButLetsUserReadOlderContentUntilJumpingBack() {
+        val app = RuntimeEnvironment.getApplication()
+        val jump = app.getString(R.string.chat_jump_latest)
+        fun text(i: Int) = app.getString(R.string.live_model_line, "Line $i")
+        fun line(i: Int) = LiveEvent.Transcript("Line $i", fromUser = false)
+        var lines by mutableStateOf((0..25).map(::line))
+        compose.setContent {
+            Box(Modifier.size(width = 320.dp, height = 240.dp)) {
+                LiveTranscriptFeed(lines)
+            }
+        }
+        compose.onNodeWithText(text(25)).assertIsDisplayed()
+        compose.onNodeWithText(jump).assertDoesNotExist()
+        compose.onNodeWithTag("live_transcript").performTouchInput { swipeDown() }
+        compose.onNodeWithText(jump).assertIsDisplayed()
+        compose.runOnIdle { lines = lines + line(26) }
+        compose.onAllNodesWithText(text(26)).assertCountEquals(0)
+        compose.onNodeWithText(jump).assertIsDisplayed().performClick()
+        compose.onNodeWithText(text(26)).assertIsDisplayed()
+        compose.onNodeWithText(jump).assertDoesNotExist()
+        compose.runOnIdle { lines = lines + line(27) }
+        compose.onNodeWithText(text(27)).assertIsDisplayed()
+    }
+}
