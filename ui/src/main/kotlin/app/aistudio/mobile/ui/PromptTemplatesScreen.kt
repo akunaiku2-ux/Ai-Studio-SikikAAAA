@@ -17,6 +17,8 @@ import app.aistudio.mobile.contract.PromptTemplate
 import app.aistudio.mobile.contract.RunSettings
 import app.aistudio.mobile.contract.UiDependencies
 import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.ensureActive
+import kotlin.coroutines.coroutineContext
 import kotlinx.coroutines.flow.catch
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.NonCancellable
@@ -129,9 +131,12 @@ private fun TemplateEditor(template: PromptTemplate?, busy: Boolean, failed: Boo
 internal suspend fun applyPromptTemplate(chats: ChatRepository, model: String, template: PromptTemplate): String {
     val created = chats.createSession(model)
     try {
+        coroutineContext.ensureActive()
         chats.updateSession(created.copy(title = template.title, systemInstruction = template.systemInstruction,
             settings = template.settings))
+        coroutineContext.ensureActive()
         chats.saveDraft(created.id, template.userPrompt)
+        coroutineContext.ensureActive()
     } catch (e: Exception) {
         // The newly created session is not exposed to the user until setup succeeds.
         // Clean it up even when navigation or account changes cancel this coroutine.
