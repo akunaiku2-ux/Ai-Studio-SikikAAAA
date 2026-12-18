@@ -14,6 +14,7 @@
     <string name="history">Riwayat</string>
     <string name="pick_model">Pilih model</string>
     <string name="new_chat">Chat baru</string>
+    <string name="live_no_models">Belum ada model Live yang terkonfirmasi. Perbarui daftar model atau periksa konfigurasi akun.</string>
     <string name="chat_no_models">Belum ada model chat. Periksa konfigurasi akun.</string>
     <string name="chat_start">Buat chat baru atau buka riwayat.</string>
     <string name="regenerate">Buat ulang</string>
