@@ -54,6 +54,8 @@ private fun Catalog() {
             ) {
                 Text(stringResource(R.string.catalog_title), style = MaterialTheme.typography.headlineMedium)
                 Text(stringResource(R.string.catalog_local))
+                Text(stringResource(R.string.catalog_json_subset))
+                Text(stringResource(R.string.catalog_live_simulation))
                 SegmentedGroup(StudioPalette.entries.filterNot { it == StudioPalette.SYSTEM }, palette, { value ->
                     stringResource(when (value) {
                         StudioPalette.LIGHT -> R.string.theme_light

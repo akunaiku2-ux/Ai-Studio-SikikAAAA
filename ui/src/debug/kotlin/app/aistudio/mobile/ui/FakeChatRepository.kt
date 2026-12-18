@@ -28,6 +28,36 @@ internal class FakeChatRepository(
         stores.update { old -> old + (owner to transform(old[owner] ?: AccountChats())) }
     }
 
+    /** Atomic, account-scoped storage for the catalog's deliberately text-only JSON subset. */
+    internal fun importDemoPrompt(prompt: CatalogTextPrompt): ChatSession {
+        val owner = owner()
+        val id = nextId()
+        val session = ChatSession(id, prompt.title.ifBlank { "Tanpa judul" }, prompt.model ?: "demo-chat",
+            prompt.systemInstruction, RunSettings(), ToolsConfig(), sequence.toLong(), null)
+        val messages = prompt.chunks.map { (role, text) -> message(id, role, listOf(Part.Text(text))) }
+        update(owner) { store -> store.copy(sessions = listOf(session) + store.sessions,
+            messages = store.messages + (id to messages)) }
+        return session
+    }
+
+    internal fun exportDemoPrompt(sessionId: String): CatalogTextPrompt {
+        val owner = owner()
+        val store = state(owner)
+        val session = store.sessions.firstOrNull { it.id == sessionId }
+            ?: throw CoreError.BadRequest("Unknown demo session")
+        if (session.settings != RunSettings() || session.tools != ToolsConfig() || session.useInteractionsApi) {
+            throw CoreError.BadRequest("Catalog JSON supports default settings only")
+        }
+        val chunks = store.messages[sessionId].orEmpty().map { message ->
+            if (message.role !in setOf("user", "model") || message.usage != null ||
+                message.citations.isNotEmpty() || message.isStreaming || message.parts.size != 1 || message.parts.any {
+                    it !is Part.Text || it.isThought || it.thoughtSignature != null
+                }) throw CoreError.BadRequest("Catalog JSON supports plain text only")
+            message.role to message.parts.filterIsInstance<Part.Text>().joinToString("") { it.text }
+        }
+        return CatalogTextPrompt(session.title, session.model, session.systemInstruction, chunks)
+    }
+
     override fun sessions(query: String?) = combine(accountId, stores) { owner, data ->
         owner?.let(data::get)?.sessions.orEmpty().filter { query.isNullOrBlank() || it.title.contains(query, ignoreCase = true) }
     }

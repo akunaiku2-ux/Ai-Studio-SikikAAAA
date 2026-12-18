@@ -51,7 +51,7 @@ internal class FakeUiDependencies(scenario: CatalogScenario, private val context
         override val ui = MutableStateFlow(UiPreferences(dynamicColor = false))
         override suspend fun update(transform: (UiPreferences) -> UiPreferences) { ui.update(transform) }
     }
-    override val chats: ChatRepository = FakeChatRepository(activeId, scenario)
+    override val chats = FakeChatRepository(activeId, scenario)
     override val models = object : ModelRepository {
         override val models = MutableStateFlow(if (scenario == CatalogScenario.EMPTY) emptyList() else demoModels)
         override suspend fun refresh() { models.value = demoModels }
@@ -91,8 +91,14 @@ internal class FakeUiDependencies(scenario: CatalogScenario, private val context
                 throw error
             }
         }
-        override suspend fun importJson(json: String): ChatSession = unsupported()
-        override suspend fun exportJson(sessionId: String): String = unsupported()
+        override suspend fun importJson(json: String): ChatSession {
+            if (scenario == CatalogScenario.FAILURE) throw CoreError.Network("Demo offline")
+            return chats.importDemoPrompt(parseCatalogTextPrompt(json))
+        }
+        override suspend fun exportJson(sessionId: String): String {
+            if (scenario == CatalogScenario.FAILURE) throw CoreError.Network("Demo offline")
+            return serializeCatalogTextPrompt(chats.exportDemoPrompt(sessionId))
+        }
     }
     private val demoArtifacts = if (scenario == CatalogScenario.EMPTY) emptyList() else listOf(
         ArtifactFile("src/Demo.kt", "kotlin", "fun main() = println(\"Halo dari katalog\")"),
@@ -121,20 +127,44 @@ internal class FakeUiDependencies(scenario: CatalogScenario, private val context
     override val live = object : LiveRepository {
         override suspend fun start(config: LiveConfig): LiveChannel = object : LiveChannel {
             private val updates = Channel<LiveEvent>(Channel.BUFFERED)
+            private val closed = java.util.concurrent.atomic.AtomicBoolean(false)
+            private fun ensureOpen() {
+                if (closed.get()) throw CoreError.BadRequest("Demo Live channel closed")
+            }
+            private fun closeUpdates() { closed.set(true); updates.close() }
             override val events = updates.receiveAsFlow()
             override suspend fun sendText(text: String) {
+                ensureOpen()
                 updates.send(LiveEvent.Transcript(text, fromUser = true))
                 if (scenario == CatalogScenario.FAILURE) {
                     updates.send(LiveEvent.Failed(CoreError.Network("Demo offline")))
-                    updates.close()
+                    closeUpdates()
                 } else {
                     updates.send(LiveEvent.Transcript("Demo ${config.voiceName}: $text", fromUser = false))
                     updates.send(LiveEvent.TurnComplete)
                 }
             }
-            override suspend fun sendAudio(pcm16k: ByteArray) = unsupported()
-            override suspend fun sendVideoFrame(jpeg: ByteArray) = unsupported()
-            override suspend fun close() { updates.close() }
+            override suspend fun sendAudio(pcm16k: ByteArray) {
+                ensureOpen()
+                if (pcm16k.isEmpty() || pcm16k.size % 2 != 0) throw CoreError.BadRequest("Invalid demo PCM16")
+                if (scenario == CatalogScenario.FAILURE) {
+                    updates.send(LiveEvent.Failed(CoreError.Network("Demo offline")))
+                    closeUpdates()
+                } else if (config.responseAudio) {
+                    // Synthetic PCM16 mono at 24 kHz, not speech or input transcription.
+                    updates.send(LiveEvent.AudioChunk(demoLivePcm()))
+                }
+            }
+            override suspend fun sendVideoFrame(jpeg: ByteArray) {
+                ensureOpen()
+                if (!config.withVideo || jpeg.isEmpty()) throw CoreError.BadRequest("Invalid demo video frame")
+                if (scenario == CatalogScenario.FAILURE) {
+                    updates.send(LiveEvent.Failed(CoreError.Network("Demo offline")))
+                    closeUpdates()
+                }
+                // Accept and discard bytes; the catalog neither decodes nor opens a camera.
+            }
+            override suspend fun close() { closeUpdates() }
         }
         override fun micLevel() = flowOf(0f)
         override fun bindCameraPreview(lifecycleOwner: LifecycleOwner, surfaceProvider: Preview.SurfaceProvider) {
@@ -193,6 +223,14 @@ internal class FakeUiDependencies(scenario: CatalogScenario, private val context
             demoModel.copy(id = "demo-image", displayName = "Gambar Demo", isMedia = true),
             demoModel.copy(id = "demo-audio", displayName = "Audio Demo (nada)", isMedia = true),
             demoModel.copy(id = "demo-video", displayName = "Video Demo (pola)", isMedia = true))
+        // 20 ms of low-volume synthetic tone, raw PCM16 mono little endian at 24 kHz.
+        fun demoLivePcm(): ByteArray {
+            val bytes = java.nio.ByteBuffer.allocate(480 * 2).order(java.nio.ByteOrder.LITTLE_ENDIAN)
+            repeat(480) { i ->
+                bytes.putShort((kotlin.math.sin(2.0 * Math.PI * 440.0 * i / 24_000.0) * 2000).toInt().toShort())
+            }
+            return bytes.array()
+        }
         // Short synthetic tone, never a claim of synthesized speech or music.
         fun demoAudio(): ByteArray {
             val sampleRate = 8_000
