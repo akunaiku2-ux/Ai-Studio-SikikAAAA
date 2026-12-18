@@ -116,6 +116,9 @@ internal class FakeUiDependencies(scenario: CatalogScenario, private val context
     }
     override val media = object : MediaRepository {
         override fun generate(req: MediaRequest): Flow<MediaEvent> = flow {
+            if (req is MediaRequest.Image && (req.aspectRatio !in IMAGE_ASPECT_RATIOS || req.count !in 1..4)) {
+                throw CoreError.BadRequest("Rasio atau jumlah gambar demo tidak didukung")
+            }
             if (req is MediaRequest.Video && req.aspectRatio !in VIDEO_ASPECT_RATIOS) {
                 throw CoreError.BadRequest("Rasio video demo tidak didukung")
             }
@@ -123,7 +126,18 @@ internal class FakeUiDependencies(scenario: CatalogScenario, private val context
             delay(if (scenario == CatalogScenario.SLOW) 1100 else 180)
             if (scenario == CatalogScenario.FAILURE) throw CoreError.Network("Demo offline")
             val result = when (req) {
-                is MediaRequest.Image -> MediaEvent.Result("image/png", java.util.Base64.getDecoder().decode(demoPng))
+                is MediaRequest.Image -> {
+                    val app = context ?: unsupported()
+                    val resource = when (req.aspectRatio) {
+                        "1:1" -> R.raw.catalog_image_square
+                        "3:4" -> R.raw.catalog_image_portrait
+                        "4:3" -> R.raw.catalog_image_landscape
+                        "9:16" -> R.raw.catalog_image_tall
+                        else -> R.raw.catalog_image_wide
+                    }
+                    val bytes = withContext(Dispatchers.IO) { app.resources.openRawResource(resource).use { it.readBytes() } }
+                    MediaEvent.Result("image/png", bytes)
+                }
                 is MediaRequest.Speech, is MediaRequest.Music -> MediaEvent.Result("audio/wav", demoAudio())
                 is MediaRequest.Video -> {
                     val app = context ?: unsupported()
@@ -132,7 +146,9 @@ internal class FakeUiDependencies(scenario: CatalogScenario, private val context
                     MediaEvent.Result("video/mp4", bytes)
                 }
             }
-            emit(result)
+            repeat(if (req is MediaRequest.Image) req.count else 1) {
+                emit(MediaEvent.Result(result.mimeType, result.bytes.copyOf()))
+            }
         }
         override suspend fun saveToGallery(mimeType: String, bytes: ByteArray, name: String): String = unsupported()
     }
@@ -165,7 +181,6 @@ internal class FakeUiDependencies(scenario: CatalogScenario, private val context
             }
             return buffer.array()
         }
-        const val demoPng = "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+ip1sAAAAASUVORK5CYII="
         fun demoAccounts() = listOf(
             Account("primary", "Akun Demo", "demo@example.invalid", null, true, false, false),
             Account("secondary", "Akun Kedua", "kedua@example.invalid", null, false, false, false),

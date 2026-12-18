@@ -50,6 +50,38 @@ class CatalogMediaTest {
         }
     }
 
+    @Test fun imageFixturesHonorEverySupportedAspectRatioAndCount() = runBlocking {
+        val media = FakeUiDependencies(CatalogScenario.NORMAL, RuntimeEnvironment.getApplication()).media
+        val sizes = mapOf("1:1" to (320 to 320), "3:4" to (240 to 320), "4:3" to (320 to 240),
+            "9:16" to (180 to 320), "16:9" to (320 to 180))
+        for ((ratio, expected) in sizes) {
+            val events = media.generate(MediaRequest.Image("demo-image", "test", ratio, count = 2)).toList()
+            assertEquals(MediaEvent.Progress(null), events.first())
+            val results = events.drop(1).map { it as MediaEvent.Result }
+            assertEquals(2, results.size)
+            assertEquals("image/png", results.first().mimeType)
+            val bytes = results.first().bytes
+            assertArrayEquals(byteArrayOf(0x89.toByte(), 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a), bytes.copyOfRange(0, 8))
+            val header = ByteBuffer.wrap(bytes).order(ByteOrder.BIG_ENDIAN)
+            assertEquals(expected, header.getInt(16) to header.getInt(20))
+            assertArrayEquals(bytes, results.last().bytes)
+            assertNotSame(bytes, results.last().bytes)
+        }
+    }
+
+    @Test fun invalidImageRatioOrCountFailsExplicitly() = runBlocking {
+        val media = FakeUiDependencies(CatalogScenario.NORMAL, RuntimeEnvironment.getApplication()).media
+        for (request in listOf(MediaRequest.Image("demo", "test", "2:1"), MediaRequest.Image("demo", "test", count = 0),
+            MediaRequest.Image("demo", "test", count = 5))) {
+            try {
+                media.generate(request).toList()
+                fail("Expected invalid demo image request")
+            } catch (error: CoreError.BadRequest) {
+                assertTrue(error.message.orEmpty().contains("gambar"))
+            }
+        }
+    }
+
     @Test fun videoFixturesMatchTheRequestedRatioAndRemainOffline() = runBlocking {
         val media = FakeUiDependencies(CatalogScenario.NORMAL, RuntimeEnvironment.getApplication()).media
         val landscape = media.generate(MediaRequest.Video("demo-video", "test", "16:9")).toList()
