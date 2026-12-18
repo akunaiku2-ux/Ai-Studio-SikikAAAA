@@ -11,7 +11,10 @@ use base64::Engine;
 use serde_json::{json, Map, Value};
 
 use crate::error::{CoreError, CoreResult};
-use crate::gemini::wire::{require_model_path, strip_model_prefix, validate_resource_name};
+use crate::gemini::wire::{
+    require_model_path, strip_model_prefix, supports_per_part_media_resolution,
+    validate_resource_name,
+};
 use crate::gemini::{sleep_or_cancel, GeminiClient, API_KEY_HEADER};
 use crate::runtime::with_retry;
 use crate::types::{CancelToken, FfiAuthContext, FfiMediaEvent, FfiMediaRequest, FfiVoiceSpec};
@@ -157,7 +160,7 @@ async fn generate_image<F: FnMut(FfiMediaEvent)>(
         "imageConfig".to_owned(),
         json!({ "aspectRatio": aspect_ratio }),
     );
-    if count > 1 {
+    if count > 1 && !short.contains("nano-banana") && !supports_per_part_media_resolution(model) {
         gen_cfg.insert("candidateCount".to_owned(), json!(count));
     }
     let body = json!({
@@ -739,13 +742,17 @@ mod tests {
                 model: "gemini-nano-banana-3".to_owned(),
                 prompt: "sunset".to_owned(),
                 aspect_ratio: "16:9".to_owned(),
-                count: 1,
+                count: 2,
             },
             &CancelToken::new(),
             |e| nat_evs.push(e),
         )
         .await
         .unwrap();
+        let reqs = server.received_requests().await.unwrap();
+        let nat_body: Value = reqs.last().unwrap().body_json().unwrap();
+        let gen_cfg = &nat_body["generationConfig"];
+        assert!(gen_cfg.get("candidateCount").is_none());
         let nat_results: Vec<_> = nat_evs
             .into_iter()
             .filter_map(|e| match e {

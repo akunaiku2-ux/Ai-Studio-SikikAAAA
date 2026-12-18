@@ -256,7 +256,12 @@ fn build_setup_message(cfg: &FfiLiveConfig, resume_handle: Option<&str>) -> Valu
         setup.insert("outputAudioTranscription".to_owned(), json!({}));
     }
 
-    if let Some(sys) = cfg.system_instruction.as_deref().filter(|s| !s.is_empty()) {
+    if let Some(sys) = cfg
+        .system_instruction
+        .as_deref()
+        .map(str::trim)
+        .filter(|s| !s.is_empty())
+    {
         setup.insert(
             "systemInstruction".to_owned(),
             json!({ "parts": [{ "text": sys }] }),

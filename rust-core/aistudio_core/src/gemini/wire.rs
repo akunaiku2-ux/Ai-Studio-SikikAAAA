@@ -14,8 +14,8 @@ use crate::drive::codec::{
 use crate::error::{CoreError, CoreResult};
 use crate::types::{
     FfiCitation, FfiContent, FfiGenerateRequest, FfiGenerateResult, FfiMediaResolution,
-    FfiModelInfo, FfiPart, FfiRunSettings, FfiStreamEvent, FfiThinkingConfig, FfiToolsConfig,
-    FfiUsageInfo,
+    FfiModelInfo, FfiPart, FfiRunSettings, FfiStreamEvent, FfiThinkingConfig, FfiThinkingLevel,
+    FfiToolsConfig, FfiUsageInfo,
 };
 
 pub fn normalize_model_path(model: &str) -> String {
@@ -83,6 +83,25 @@ pub fn is_budget_generation_model(model: &str) -> bool {
 pub(crate) fn supports_per_part_media_resolution(model: &str) -> bool {
     let id = strip_model_prefix(model).to_ascii_lowercase();
     parse_gemini_version(&id).is_some_and(|v| v >= (3, 0))
+}
+
+/// Clamps `Minimal` to `Low` on models whose lowest supported thinking level is `low`
+/// (Gemini 4 non-Live, Gemini 3.8, Gemini 3/3.1 Pro, and Gemini 2.5 on Interactions API).
+pub(crate) fn normalize_thinking_level(model: &str, lvl: FfiThinkingLevel) -> FfiThinkingLevel {
+    if lvl != FfiThinkingLevel::Minimal {
+        return lvl;
+    }
+    let id = strip_model_prefix(model).to_ascii_lowercase();
+    let no_minimal = (id.starts_with("gemini-4-") && !id.starts_with("gemini-4-live"))
+        || id.starts_with("gemini-3.8-")
+        || id.starts_with("gemini-3.1-pro")
+        || id.starts_with("gemini-3-pro")
+        || id.starts_with("gemini-2.5-");
+    if no_minimal {
+        FfiThinkingLevel::Low
+    } else {
+        lvl
+    }
 }
 
 fn is_image_part(part: &FfiPart) -> bool {
@@ -287,17 +306,19 @@ pub fn build_thinking_config(model: &str, tc: &FfiThinkingConfig) -> Map<String,
             if budget_only {
                 obj.insert("thinkingBudget".to_owned(), Value::from(budget));
             } else {
+                let norm = normalize_thinking_level(model, lvl);
                 obj.insert(
                     "thinkingLevel".to_owned(),
-                    Value::String(thinking_level_to_upper(lvl).to_owned()),
+                    Value::String(thinking_level_to_upper(norm).to_owned()),
                 );
             }
         }
         (Some(lvl), None) => {
             if !budget_only {
+                let norm = normalize_thinking_level(model, lvl);
                 obj.insert(
                     "thinkingLevel".to_owned(),
-                    Value::String(thinking_level_to_upper(lvl).to_owned()),
+                    Value::String(thinking_level_to_upper(norm).to_owned()),
                 );
             }
         }
@@ -775,6 +796,7 @@ pub fn classify_model(wire: ModelWire) -> FfiModelInfo {
             || lower.starts_with("learnlm")
             || lower.starts_with("veo")
             || lower.starts_with("lyria-3")
+            || lower.starts_with("lyria-4")
             || lower.contains("nano-banana"));
     let is_fast = !is_embedding
         && (lower.contains("flash")
@@ -791,12 +813,14 @@ pub fn classify_model(wire: ModelWire) -> FfiModelInfo {
         || base_ref.is_some_and(|b| b.starts_with("gemini-3.8-live")))
         && !lower.contains("extended-thinking")
         && !base_ref.is_some_and(|b| b.contains("extended-thinking"));
-    let is_gemini_live_v1 = lower.starts_with("gemini-live-1")
-        || base_ref.is_some_and(|b| b.starts_with("gemini-live-1"));
+    let matches_live_v1 = |s: &str| s == "gemini-live-1" || s.starts_with("gemini-live-1-");
+    let is_gemini_live_v1 = matches_live_v1(&lower) || base_ref.is_some_and(matches_live_v1);
     let supports_thinking_levels = supports_thinking
         && !is_38_live_no_levels
         && !is_transcribe
         && !is_translate
+        && !is_tts
+        && !is_embedding
         && (version.is_some_and(|v| v >= (3, 0))
             || is_gemini_live_v1
             || is_nano_banana_levels
@@ -805,6 +829,8 @@ pub fn classify_model(wire: ModelWire) -> FfiModelInfo {
         && !supports_thinking_levels
         && !is_transcribe
         && !is_translate
+        && !is_tts
+        && !is_embedding
         && !is_image_gen
         && (version == Some((2, 5)) || is_robotics_budget);
 
@@ -1288,6 +1314,38 @@ mod tests {
         );
         let p0 = &body25["contents"][0]["parts"][0];
         assert!(p0.get("mediaResolution").is_none());
+
+        // Minimal thinkingLevel clamps to LOW on Gemini 4 non-Live and 3.8, kept on 3.6 Flash.
+        let min_cfg = FfiThinkingConfig {
+            level: Some(FfiThinkingLevel::Minimal),
+            budget_tokens: None,
+            include_thoughts: false,
+        };
+        let tc4 = build_thinking_config("gemini-4-hydrogen", &min_cfg).unwrap();
+        assert_eq!(tc4["thinkingLevel"], "LOW");
+        let tc38 = build_thinking_config("gemini-3.8-flash", &min_cfg).unwrap();
+        assert_eq!(tc38["thinkingLevel"], "LOW");
+        let tc36 = build_thinking_config("gemini-3.6-flash", &min_cfg).unwrap();
+        assert_eq!(tc36["thinkingLevel"], "MINIMAL");
+        let tc4l = build_thinking_config("gemini-4-live", &min_cfg).unwrap();
+        assert_eq!(tc4l["thinkingLevel"], "MINIMAL");
+
+        // `gemini-live-10` must not falsely match `gemini-live-1`; `lyria-4` is multimodal.
+        let live10_json = json!({
+            "name": "models/gemini-live-10",
+            "thinking": true,
+            "supportedGenerationMethods": ["bidiGenerateContent"]
+        });
+        let live10: ModelWire = serde_json::from_value(live10_json).unwrap();
+        let m_live10 = classify_model(live10);
+        assert!(!m_live10.supports_thinking_levels);
+        let lyria4_json = json!({
+            "name": "models/lyria-4",
+            "supportedGenerationMethods": ["generateContent"]
+        });
+        let lyria4: ModelWire = serde_json::from_value(lyria4_json).unwrap();
+        let m_lyria4 = classify_model(lyria4);
+        assert!(m_lyria4.supports_multimodal);
     }
 
     #[test]
