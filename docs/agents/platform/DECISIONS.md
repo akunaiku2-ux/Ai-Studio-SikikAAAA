@@ -540,3 +540,23 @@ penangan tiruan Robolectric; tes baru
 memastikan tanpa penangan terlempar `CoreError` aman. Tanpa
 perubahan kontrak (tanda tangan tetap `Unit`, error lewat
 exception yang sudah ditangkap UI).
+
+## D32 — MediaStore: baris pending yatim dibersihkan, publikasi divalidasi (Issue #130, C.5.9)
+
+`saveViaMediaStore` menyisipkan baris `IS_PENDING=1` lalu
+melempar apa adanya bila stream null atau tulis/tutup gagal —
+baris pending tertinggal sebagai entri yatim di galeri; dan
+hasil `update()` penerbitan diabaikan sehingga kegagalan
+publish dilaporkan sukses. Kini seluruh penulisan+penerbitan
+dibungkus try/catch: kegagalan apa pun (termasuk pembatalan)
+menghapus baris yang baru disisipkan sebelum melempar ulang,
+dan `update` wajib mengembalikan tepat 1. Jalur berkas
+eksternal API 26–28 memperoleh helper yang sama
+(`writeBytesDeletingOnFailure`): kegagalan tulis menghapus
+berkas parsial. Tes memakai `ContentProvider` palsu
+terregister (`FakeMediaProviderForTest`): sukses (pending→
+terbit, tanpa delete), stream null, tulis gagal (`/dev/full`),
+update=0 — masing-masing memverifikasi delete tercatat; plus
+tes helper berkas untuk jalur eksternal. Kegagalan `close()`
+stream jatuh pada catch yang sama dengan kegagalan tulis
+(tested via jalur tulis). Tanpa perubahan kontrak.
