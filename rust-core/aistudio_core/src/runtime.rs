@@ -178,6 +178,18 @@ pub fn build_http_client(cfg: &RuntimeConfig) -> CoreResult<reqwest::Client> {
         })
 }
 
+/// Reads the response body as UTF-8 text after checking the HTTP status first so truncated
+/// non-2xx error bodies preserve their status code and `Retry-After` header.
+pub(crate) async fn read_response_text(resp: reqwest::Response) -> CoreResult<String> {
+    let status = resp.status();
+    if !status.is_success() {
+        let headers = resp.headers().clone();
+        let text = resp.text().await.unwrap_or_default();
+        return Err(CoreError::from_http(status, &headers, &text));
+    }
+    resp.text().await.map_err(CoreError::from_reqwest)
+}
+
 /// Retries transient failures with exponential backoff and deterministic-entropy jitter.
 pub async fn with_retry<F, Fut, T>(cfg: &RuntimeConfig, mut op: F) -> CoreResult<T>
 where
@@ -304,5 +316,60 @@ mod tests {
         tokio::time::timeout(Duration::from_secs(2), dropped.notified())
             .await
             .expect("spawned runtime task must be aborted when caller future is dropped");
+    }
+
+    #[tokio::test]
+    async fn read_response_text_preserves_http_error_status_on_truncated_body() {
+        use tokio::io::{AsyncReadExt, AsyncWriteExt};
+        use tokio::net::TcpListener;
+
+        let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
+        let addr = listener.local_addr().unwrap();
+        let server = tokio::spawn(async move {
+            let responses = [
+                "HTTP/1.1 401 Unauthorized\r\nContent-Length: 500\r\nConnection: close\r\n\r\n{\"e",
+                "HTTP/1.1 429 Too Many Requests\r\nRetry-After: 42\r\nContent-Length: 500\r\n\
+                 Connection: close\r\n\r\n{",
+                "HTTP/1.1 200 OK\r\nContent-Length: 500\r\nConnection: close\r\n\r\n{\"ok",
+            ];
+            for raw in responses {
+                let (mut sock, _) = listener.accept().await.unwrap();
+                let mut buf = [0u8; 1024];
+                let mut seen = Vec::new();
+                loop {
+                    let n = sock.read(&mut buf).await.unwrap();
+                    if n == 0 {
+                        break;
+                    }
+                    seen.extend_from_slice(&buf[..n]);
+                    if seen.windows(4).any(|w| w == b"\r\n\r\n") {
+                        break;
+                    }
+                }
+                sock.write_all(raw.as_bytes()).await.unwrap();
+            }
+        });
+
+        let http = build_http_client(&RuntimeConfig::default()).unwrap();
+        let url = format!("http://{addr}/test");
+
+        let r1 = http.get(&url).send().await.unwrap();
+        let e1 = read_response_text(r1).await.unwrap_err();
+        assert!(matches!(e1, CoreError::Unauthorized { .. }));
+
+        let r2 = http.get(&url).send().await.unwrap();
+        let e2 = read_response_text(r2).await.unwrap_err();
+        assert!(matches!(
+            e2,
+            CoreError::RateLimited {
+                retry_after_seconds: Some(42),
+            }
+        ));
+
+        let r3 = http.get(&url).send().await.unwrap();
+        let e3 = read_response_text(r3).await.unwrap_err();
+        assert!(matches!(e3, CoreError::Network { .. }));
+
+        server.await.unwrap();
     }
 }

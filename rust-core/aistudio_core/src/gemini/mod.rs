@@ -15,7 +15,7 @@ use std::sync::Arc;
 use serde_json::Value;
 
 use crate::error::{CoreError, CoreResult};
-use crate::runtime::{with_retry, RuntimeConfig};
+use crate::runtime::{read_response_text, with_retry, RuntimeConfig};
 use crate::sse::SseParser;
 use crate::types::{
     CancelToken, FfiAuthContext, FfiGenerateRequest, FfiGenerateResult, FfiModelInfo,
@@ -223,12 +223,7 @@ impl GeminiClient {
                     rb = rb.query(&[("pageToken", pt.as_str())]);
                 }
                 let resp = rb.send().await.map_err(CoreError::from_reqwest)?;
-                let status = resp.status();
-                let headers = resp.headers().clone();
-                let text = resp.text().await.map_err(CoreError::from_reqwest)?;
-                if !status.is_success() {
-                    return Err(CoreError::from_http(status, &headers, &text));
-                }
+                let text = read_response_text(resp).await?;
                 serde_json::from_str(&text).map_err(|e| CoreError::Parse {
                     detail: format!("failed to parse models.list response: {e}"),
                 })
@@ -265,12 +260,7 @@ impl GeminiClient {
                 .send()
                 .await
                 .map_err(CoreError::from_reqwest)?;
-            let status = resp.status();
-            let headers = resp.headers().clone();
-            let text = resp.text().await.map_err(CoreError::from_reqwest)?;
-            if !status.is_success() {
-                return Err(CoreError::from_http(status, &headers, &text));
-            }
+            let text = read_response_text(resp).await?;
             serde_json::from_str(&text).map_err(|e| CoreError::Parse {
                 detail: format!("failed to parse Gemini JSON response: {e}"),
             })
@@ -288,12 +278,7 @@ impl GeminiClient {
                 .send()
                 .await
                 .map_err(CoreError::from_reqwest)?;
-            let status = resp.status();
-            let headers = resp.headers().clone();
-            let text = resp.text().await.map_err(CoreError::from_reqwest)?;
-            if !status.is_success() {
-                return Err(CoreError::from_http(status, &headers, &text));
-            }
+            let text = read_response_text(resp).await?;
             serde_json::from_str(&text).map_err(|e| CoreError::Parse {
                 detail: format!("failed to parse Gemini JSON response: {e}"),
             })

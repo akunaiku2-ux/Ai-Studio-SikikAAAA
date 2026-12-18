@@ -46,8 +46,7 @@ pub struct LiveSessionHandle {
 
 impl Drop for LiveSessionHandle {
     fn drop(&mut self) {
-        self.cancel.cancel();
-        let _ = self.tx.try_send(LiveCommand::Close);
+        self.close_now();
     }
 }
 
@@ -81,9 +80,14 @@ impl LiveSessionHandle {
         self.send_json(msg).await
     }
 
-    pub async fn close(&self) -> CoreResult<()> {
+    /// Signals the session loop to close synchronously without waiting on the network.
+    pub fn close_now(&self) {
         self.cancel.cancel();
         let _ = self.tx.try_send(LiveCommand::Close);
+    }
+
+    pub async fn close(&self) -> CoreResult<()> {
+        self.close_now();
         Ok(())
     }
 
@@ -538,19 +542,21 @@ async fn run_session_loop<F>(
                     break Some(new_ws);
                 }
                 Err(err) => {
-                    let expired_handle = attempt_with_handle
-                        && matches!(
-                            &err,
-                            CoreError::BadRequest { detail } | CoreError::Network { detail }
-                                if detail.contains("ws close 1007")
-                                    || detail.contains("ws close 1008")
-                        );
-                    if expired_handle {
+                    let is_close_1008 = matches!(
+                        &err,
+                        CoreError::Network { detail } if detail.contains("ws close 1008")
+                    );
+                    let is_close_1007 = matches!(
+                        &err,
+                        CoreError::BadRequest { detail } | CoreError::Network { detail }
+                            if detail.contains("ws close 1007")
+                    );
+                    if attempt_with_handle && (is_close_1007 || is_close_1008) {
                         resume_handle = None;
                         last_error = Some(err);
                         continue;
                     }
-                    let retryable = err.is_retryable();
+                    let retryable = err.is_retryable() && !is_close_1008;
                     last_error = Some(err);
                     if !retryable {
                         break None;
@@ -1302,5 +1308,112 @@ mod tests {
         let url_err = map_ws_error(WsError::Url(UrlError::UnsupportedUrlScheme));
         assert!(matches!(url_err, CoreError::BadRequest { .. }));
         assert!(!url_err.is_retryable());
+    }
+
+    #[tokio::test]
+    async fn live_close_now_and_reconnect_1008_without_handle_stops() {
+        use std::sync::atomic::{AtomicUsize, Ordering};
+
+        let make_live_cfg = || FfiLiveConfig {
+            model: "gemini-3.8-live".to_owned(),
+            voice_name: "Puck".to_owned(),
+            response_audio: false,
+            system_instruction: None,
+            affective_dialog: false,
+            proactive_audio: false,
+            with_video: false,
+        };
+        let auth = FfiAuthContext {
+            api_key: Some("k".to_owned()),
+            drive_access_token: None,
+        };
+
+        // Case 1: synchronous close_now() rejects subsequent sends and triggers on_closed.
+        let l1 = TcpListener::bind("127.0.0.1:0").await.unwrap();
+        let a1 = l1.local_addr().unwrap();
+        tokio::spawn(async move {
+            let (s, _) = l1.accept().await.unwrap();
+            let mut ws = accept_async(s).await.unwrap();
+            let _ = ws.next().await;
+            let _ = ws.send(Message::Text(r#"{"setupComplete":{}}"#.into())).await;
+            while ws.next().await.is_some() {}
+        });
+        let cfg1 = Arc::new(RuntimeConfig {
+            gemini_ws_base_url: format!("ws://{a1}"),
+            ws_ping_interval: Duration::from_secs(60),
+            ..Default::default()
+        });
+        let closed1 = Arc::new(tokio::sync::Notify::new());
+        let closed1_c = Arc::clone(&closed1);
+        let sess = connect_with_close(cfg1, &auth, make_live_cfg(), |_| {}, move || {
+            closed1_c.notify_one();
+        })
+        .await
+        .unwrap();
+        sess.close_now();
+        let send_err = sess.send_text("hi".to_owned()).await.unwrap_err();
+        assert!(matches!(send_err, CoreError::Network { .. }));
+        tokio::time::timeout(Duration::from_secs(2), closed1.notified())
+            .await
+            .expect("on_closed must fire after close_now()");
+
+        // Case 2: reconnect hitting 1008 with no resumption handle stops without retrying further.
+        let l2 = TcpListener::bind("127.0.0.1:0").await.unwrap();
+        let a2 = l2.local_addr().unwrap();
+        let hits = Arc::new(AtomicUsize::new(0));
+        let hits_c = Arc::clone(&hits);
+        tokio::spawn(async move {
+            while let Ok((s, _)) = l2.accept().await {
+                let n = hits_c.fetch_add(1, Ordering::SeqCst) + 1;
+                let mut ws = accept_async(s).await.unwrap();
+                let _ = ws.next().await;
+                if n == 1 {
+                    let _ = ws.send(Message::Text(r#"{"setupComplete":{}}"#.into())).await;
+                    let _ = ws
+                        .send(Message::Close(Some(CloseFrame {
+                            code: CloseCode::Error,
+                            reason: "transient".into(),
+                        })))
+                        .await;
+                } else {
+                    let _ = ws
+                        .send(Message::Close(Some(CloseFrame {
+                            code: CloseCode::Policy,
+                            reason: "revoked".into(),
+                        })))
+                        .await;
+                }
+            }
+        });
+        let cfg2 = Arc::new(RuntimeConfig {
+            gemini_ws_base_url: format!("ws://{a2}"),
+            retry_base_delay: Duration::from_millis(1),
+            ws_ping_interval: Duration::from_secs(60),
+            ws_max_reconnects: 3,
+            ..Default::default()
+        });
+        let closed2 = Arc::new(tokio::sync::Notify::new());
+        let closed2_c = Arc::clone(&closed2);
+        let events2 = Arc::new(Mutex::new(Vec::<FfiLiveEvent>::new()));
+        let ev2_c = Arc::clone(&events2);
+        let _sess2 = connect_with_close(
+            cfg2,
+            &auth,
+            make_live_cfg(),
+            move |ev| ev2_c.lock().unwrap().push(ev),
+            move || closed2_c.notify_one(),
+        )
+        .await
+        .unwrap();
+        tokio::time::timeout(Duration::from_secs(2), closed2.notified())
+            .await
+            .expect("on_closed must fire after 1008 policy close on reconnect");
+        assert_eq!(hits.load(Ordering::SeqCst), 2);
+        assert!(events2.lock().unwrap().iter().any(|ev| matches!(
+            ev,
+            FfiLiveEvent::Failed {
+                error: CoreError::Network { detail },
+            } if detail.contains("1008")
+        )));
     }
 }
