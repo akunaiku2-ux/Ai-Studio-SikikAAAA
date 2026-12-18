@@ -178,7 +178,9 @@ pub fn serialize_prompt_json(prompt: &FfiStudioPrompt) -> CoreResult<String> {
             .unwrap_or_default();
         out_chunks.push(Value::Object(serialize_chunk(chunk, extra)));
     }
-    cp_obj.insert("chunks".to_owned(), Value::Array(out_chunks));
+    if !out_chunks.is_empty() || !cp_obj.contains_key("chunks") {
+        cp_obj.insert("chunks".to_owned(), Value::Array(out_chunks));
+    }
     root.insert("chunkedPrompt".to_owned(), Value::Object(cp_obj));
 
     // Merge any leftover keys if caller supplied non-envelope JSON directly.

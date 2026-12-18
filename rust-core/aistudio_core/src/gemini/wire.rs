@@ -208,7 +208,10 @@ fn build_generation_config(model: &str, s: &FfiRunSettings) -> CoreResult<Map<St
         .map(str::trim)
         .filter(|m| !m.is_empty())
     {
-        cfg.insert("responseMimeType".to_owned(), Value::String(mime.to_owned()));
+        cfg.insert(
+            "responseMimeType".to_owned(),
+            Value::String(mime.to_owned()),
+        );
     }
     if let Some(ref schema_raw) = s.response_schema_json {
         let trimmed = schema_raw.trim();
