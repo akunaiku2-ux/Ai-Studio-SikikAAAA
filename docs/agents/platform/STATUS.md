@@ -159,3 +159,9 @@ ditulis di `FINAL_REPORT.md` setelah CI memberi bukti.
   kegagalan persiapan/penangan/keamanan terpropagasi sebagai
   `CoreError` generik tanpa path/konten, sehingga UI dapat
   memberi umpan balik.
+
+## Lanjutan — Issue #130 (D32)
+
+- Simpan galeri bersih saat gagal: baris MediaStore pending
+  dihapus pada kegagalan stream/tulis/publikasi, hasil
+  `update` divalidasi, dan berkas parsial jalur lama dihapus.
