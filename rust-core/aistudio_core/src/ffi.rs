@@ -96,8 +96,8 @@ impl FfiLiveChannel {
         runtime::run_on_runtime(async move { inner.send_text(text).await }).await
     }
 
-    pub async fn close_session(&self) -> CoreResult<()> {
-        self.inner.close().await
+    pub fn close_session(&self) {
+        self.inner.close_now();
     }
 }
 

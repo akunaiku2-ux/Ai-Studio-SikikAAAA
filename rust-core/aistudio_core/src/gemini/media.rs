@@ -266,7 +266,16 @@ async fn generate_video<F: FnMut(FfiMediaEvent)>(
 
     let start = Instant::now();
     let mut delay = client.cfg.poll_initial_delay;
-    while !op.get("done").and_then(Value::as_bool).unwrap_or(false) {
+    loop {
+        if let Some(err_val) = op.get("error").filter(|v| !v.is_null()) {
+            return Err(CoreError::from_api_error_value(
+                err_val,
+                "video generation failed",
+            ));
+        }
+        if op.get("done").and_then(Value::as_bool).unwrap_or(false) {
+            break;
+        }
         let frac = op
             .get("metadata")
             .and_then(|m| m.get("progressPercent"))
@@ -282,13 +291,6 @@ async fn generate_video<F: FnMut(FfiMediaEvent)>(
         let poll_url = format!("{}/v1beta/{safe_op}", client.cfg.gemini_base_url);
         op = client.get_json_with_retry(&poll_url, api_key).await?;
         delay = (delay * 3 / 2).min(client.cfg.poll_max_delay);
-    }
-
-    if let Some(err_val) = op.get("error").filter(|v| !v.is_null()) {
-        return Err(CoreError::from_api_error_value(
-            err_val,
-            "video generation failed",
-        ));
     }
 
     on_event(FfiMediaEvent::Progress {
@@ -1321,5 +1323,45 @@ mod tests {
             cfgs[1]["voiceConfig"]["prebuiltVoiceConfig"]["voiceName"],
             "Kore"
         );
+    }
+
+    #[tokio::test]
+    async fn veo_poll_error_without_done_fails_immediately() {
+        let server = MockServer::start().await;
+        let client = mock_gemini(&server.uri());
+        Mock::given(method("POST"))
+            .and(path("/v1beta/models/veo-3:predictLongRunning"))
+            .respond_with(
+                ResponseTemplate::new(200)
+                    .set_body_json(json!({"name": "operations/v1", "done": false})),
+            )
+            .expect(1)
+            .mount(&server)
+            .await;
+        Mock::given(method("GET"))
+            .and(path("/v1beta/operations/v1"))
+            .respond_with(
+                ResponseTemplate::new(200)
+                    .set_body_json(json!({"error": {"code": 7, "message": "denied"}})),
+            )
+            .expect(1)
+            .mount(&server)
+            .await;
+
+        let err = generate_media(
+            &client,
+            &auth(),
+            &FfiMediaRequest::Video {
+                model: "veo-3".to_owned(),
+                prompt: "wave".to_owned(),
+                aspect_ratio: String::new(),
+                image_base64: None,
+            },
+            &CancelToken::new(),
+            |_| {},
+        )
+        .await
+        .unwrap_err();
+        assert!(matches!(err, CoreError::Forbidden { .. }));
     }
 }

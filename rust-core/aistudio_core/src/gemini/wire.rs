@@ -37,6 +37,7 @@ pub fn require_model_id(model: &str) -> CoreResult<&str> {
     if id.is_empty()
         || id == "."
         || id.contains('/')
+        || id.contains('\\')
         || id.contains('?')
         || id.contains('#')
         || id.contains(':')
@@ -61,6 +62,7 @@ pub fn validate_resource_name(name: &str) -> CoreResult<&str> {
     let trimmed = name.trim().trim_start_matches('/');
     if trimmed.is_empty()
         || trimmed.contains("..")
+        || trimmed.contains('\\')
         || trimmed.contains('?')
         || trimmed.contains('#')
         || trimmed.chars().any(char::is_whitespace)
@@ -1539,5 +1541,7 @@ mod tests {
         });
         assert!(!g4_unknown.supports_thinking);
         assert!(!g4_unknown.supports_thinking_levels);
+        assert!(require_model_id("gemini-3.8\\flash").is_err());
+        assert!(validate_resource_name("files\\abc").is_err());
     }
 }

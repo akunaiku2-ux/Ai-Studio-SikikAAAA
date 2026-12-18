@@ -13,7 +13,7 @@ use serde::Deserialize;
 use serde_json::{json, Value};
 
 use crate::error::{CoreError, CoreResult};
-use crate::runtime::{with_retry, RuntimeConfig};
+use crate::runtime::{read_response_text, with_retry, RuntimeConfig};
 use crate::types::{FfiAuthContext, FfiDriveFileMeta, FfiDriveListPage, FfiStudioPrompt};
 
 const STUDIO_FOLDER_NAME: &str = "Google AI Studio";
@@ -159,8 +159,8 @@ impl DriveClient {
                 }
                 let resp = rb.send().await.map_err(CoreError::from_reqwest)?;
                 let status = resp.status();
-                let headers = resp.headers().clone();
                 if status.is_redirection() {
+                    let headers = resp.headers().clone();
                     let Some(loc) = headers
                         .get(reqwest::header::LOCATION)
                         .and_then(|v| v.to_str().ok())
@@ -180,11 +180,7 @@ impl DriveClient {
                     current_url = next.into();
                     continue;
                 }
-                let body = resp.text().await.map_err(CoreError::from_reqwest)?;
-                if !status.is_success() {
-                    return Err(CoreError::from_http(status, &headers, &body));
-                }
-                return Ok(body);
+                return read_response_text(resp).await;
             }
             Err(CoreError::Network {
                 detail: "too many redirects reading Drive file".to_owned(),
@@ -356,12 +352,7 @@ impl DriveClient {
     {
         with_retry(&self.cfg, || async {
             let resp = build().send().await.map_err(CoreError::from_reqwest)?;
-            let status = resp.status();
-            let headers = resp.headers().clone();
-            let text = resp.text().await.map_err(CoreError::from_reqwest)?;
-            if !status.is_success() {
-                return Err(CoreError::from_http(status, &headers, &text));
-            }
+            let text = read_response_text(resp).await?;
             serde_json::from_str(&text).map_err(|e| CoreError::Parse {
                 detail: format!("failed to parse Drive response JSON: {e}"),
             })

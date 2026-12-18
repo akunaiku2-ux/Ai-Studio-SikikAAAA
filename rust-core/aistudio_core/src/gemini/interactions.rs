@@ -53,7 +53,8 @@ pub async fn generate(
         .and_then(Value::as_str)
         .unwrap_or("completed")
         .to_owned();
-    if status == "in_progress" || status == "queued" {
+    if (status == "in_progress" || status == "queued") && extract_interaction_error(&val).is_null()
+    {
         let id = val
             .get("id")
             .and_then(Value::as_str)
@@ -97,24 +98,24 @@ pub async fn poll_interaction(
             }
             res = client.get_json_with_retry(&url, api_key) => res?,
         };
-        match val.get("status").and_then(Value::as_str).unwrap_or("") {
-            "in_progress" | "queued" | "" => {
-                delay = (delay * 3 / 2).min(client.cfg.poll_max_delay);
-            }
-            "failed" => {
-                let err_val = extract_interaction_error(&val);
-                return Err(CoreError::from_api_error_value(
-                    err_val,
-                    "interaction failed",
-                ));
-            }
-            "cancelled" => {
-                return Err(CoreError::Cancelled {
-                    partial_text: String::new(),
-                });
-            }
+        let status = val.get("status").and_then(Value::as_str).unwrap_or("");
+        if status == "cancelled" {
+            return Err(CoreError::Cancelled {
+                partial_text: String::new(),
+            });
+        }
+        let err_val = extract_interaction_error(&val);
+        if status == "failed" || !err_val.is_null() {
+            return Err(CoreError::from_api_error_value(
+                err_val,
+                "interaction failed",
+            ));
+        }
+        if matches!(status, "in_progress" | "queued" | "") {
+            delay = (delay * 3 / 2).min(client.cfg.poll_max_delay);
+        } else {
             // Terminal states: `completed`, `requires_action`, `incomplete`, etc.
-            _ => return Ok(val),
+            return Ok(val);
         }
     }
 }
@@ -375,6 +376,7 @@ where
                                         .get("arguments")
                                         .map(value_to_args_string)
                                         .unwrap_or_else(|| "{}".to_owned());
+                                    pending_calls.remove(&idx);
                                     on_event(FfiStreamEvent::Call {
                                         name: name.to_owned(),
                                         args_json,
@@ -485,6 +487,12 @@ where
                     if let Some(usage) = extract_interaction_usage(interaction) {
                         on_event(FfiStreamEvent::Usage { usage });
                     }
+                    flush_pending_calls(
+                        &mut pending_calls,
+                        cancel,
+                        &mut partial_text,
+                        &mut on_event,
+                    )?;
                     if !finished {
                         finished = true;
                         let default_reason = if ev_type == "interaction.incomplete" {
@@ -524,9 +532,26 @@ where
         }
     }
     let _ = parser.finish()?;
-    for (_, (name, args)) in pending_calls {
+    flush_pending_calls(&mut pending_calls, cancel, &mut partial_text, &mut on_event)?;
+    if !finished {
+        on_event(FfiStreamEvent::Finished {
+            reason: terminal_status.unwrap_or_else(|| "STOP".to_owned()),
+        });
+    }
+    Ok(())
+}
+
+fn flush_pending_calls<F: FnMut(FfiStreamEvent)>(
+    pending_calls: &mut BTreeMap<i64, (String, String)>,
+    cancel: &Arc<CancelToken>,
+    partial_text: &mut String,
+    on_event: &mut F,
+) -> CoreResult<()> {
+    for (_, (name, args)) in std::mem::take(pending_calls) {
         if cancel.is_cancelled() {
-            return Err(CoreError::Cancelled { partial_text });
+            return Err(CoreError::Cancelled {
+                partial_text: std::mem::take(partial_text),
+            });
         }
         if name.trim().is_empty() {
             continue;
@@ -537,11 +562,6 @@ where
             args
         };
         on_event(FfiStreamEvent::Call { name, args_json });
-    }
-    if !finished {
-        on_event(FfiStreamEvent::Finished {
-            reason: terminal_status.unwrap_or_else(|| "STOP".to_owned()),
-        });
     }
     Ok(())
 }
@@ -919,20 +939,18 @@ fn wrap_function_tool(mut val: Value) -> Value {
 }
 
 fn parse_interaction_result(val: &Value) -> CoreResult<FfiGenerateResult> {
-    match val.get("status").and_then(Value::as_str) {
-        Some("failed") => {
-            let err_val = extract_interaction_error(val);
-            return Err(CoreError::from_api_error_value(
-                err_val,
-                "interaction failed",
-            ));
-        }
-        Some("cancelled") => {
-            return Err(CoreError::Cancelled {
-                partial_text: String::new(),
-            });
-        }
-        _ => {}
+    let status = val.get("status").and_then(Value::as_str);
+    if status == Some("cancelled") {
+        return Err(CoreError::Cancelled {
+            partial_text: String::new(),
+        });
+    }
+    let err_val = extract_interaction_error(val);
+    if status == Some("failed") || !err_val.is_null() {
+        return Err(CoreError::from_api_error_value(
+            err_val,
+            "interaction failed",
+        ));
     }
 
     let interaction_id = val
@@ -2025,5 +2043,82 @@ mod tests {
             err,
             CoreError::Cancelled { partial_text } if partial_text == "draft "
         ));
+    }
+
+    #[tokio::test]
+    async fn interactions_error_without_status_and_call_ordering_dedup() {
+        let missing = json!({"error": {"code": "not_found", "message": "gone"}});
+        assert!(matches!(
+            parse_interaction_result(&missing),
+            Err(CoreError::BadRequest { .. })
+        ));
+        let cancelled = json!({"status": "cancelled", "error": {"message": "stop"}});
+        assert!(matches!(
+            parse_interaction_result(&cancelled),
+            Err(CoreError::Cancelled { .. })
+        ));
+
+        let server = MockServer::start().await;
+        let client = mock_gemini(&server.uri());
+        Mock::given(method("GET"))
+            .and(path("/v1beta/interactions/int-err"))
+            .respond_with(ResponseTemplate::new(200).set_body_json(missing))
+            .expect(1)
+            .mount(&server)
+            .await;
+        let poll_err = poll_interaction(&client, "k", "int-err", &CancelToken::new())
+            .await
+            .unwrap_err();
+        assert!(matches!(poll_err, CoreError::BadRequest { .. }));
+
+        let sse = concat!(
+            "event: content.start\n",
+            "data: {\"event_type\":\"content.start\",\"index\":0,",
+            "\"content\":{\"type\":\"function_call\",\"name\":\"a\",\"arguments\":{}}}\n\n",
+            "event: content.delta\n",
+            "data: {\"event_type\":\"content.delta\",\"index\":0,",
+            "\"delta\":{\"type\":\"function_call\",\"name\":\"a\",\"arguments\":{\"x\":1}}}\n\n",
+            "event: content.stop\n",
+            "data: {\"event_type\":\"content.stop\",\"index\":0}\n\n",
+            "event: step.start\n",
+            "data: {\"event_type\":\"step.start\",\"index\":1,",
+            "\"step\":{\"type\":\"function_call\",\"name\":\"b\"}}\n\n",
+            "event: step.delta\n",
+            "data: {\"event_type\":\"step.delta\",\"index\":1,",
+            "\"delta\":{\"type\":\"arguments_delta\",\"arguments\":\"{\\\"y\\\":2}\"}}\n\n",
+            "event: interaction.completed\n",
+            "data: {\"event_type\":\"interaction.completed\",",
+            "\"interaction\":{\"status\":\"completed\"}}\n\n",
+        );
+        Mock::given(method("POST"))
+            .and(path("/v1beta/interactions"))
+            .respond_with(
+                ResponseTemplate::new(200)
+                    .insert_header("content-type", "text/event-stream")
+                    .set_body_string(sse),
+            )
+            .mount(&server)
+            .await;
+        let req = FfiGenerateRequest {
+            model: "gemini-3.8-flash".to_owned(),
+            use_interactions_api: true,
+            ..FfiGenerateRequest::default()
+        };
+        let mut events = Vec::new();
+        stream_generate(&client, &auth(), &req, &CancelToken::new(), |ev| {
+            events.push(ev);
+        })
+        .await
+        .unwrap();
+        assert_eq!(events.len(), 3);
+        assert!(matches!(
+            &events[0],
+            FfiStreamEvent::Call { name, .. } if name == "a"
+        ));
+        assert!(matches!(
+            &events[1],
+            FfiStreamEvent::Call { name, args_json } if name == "b" && args_json == "{\"y\":2}"
+        ));
+        assert!(matches!(events[2], FfiStreamEvent::Finished { .. }));
     }
 }
