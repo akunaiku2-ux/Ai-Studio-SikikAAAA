@@ -1560,13 +1560,13 @@ mod tests {
         let loop_uri = format!("{}/vid/loop.mp4", s3.uri());
         Mock::given(method("GET"))
             .and(path("/vid/loop.mp4"))
-            .respond_with(
-                ResponseTemplate::new(302).insert_header("location", "/vid/loop.mp4"),
-            )
+            .respond_with(ResponseTemplate::new(302).insert_header("location", "/vid/loop.mp4"))
             .expect(1)
             .mount(&s3)
             .await;
-        let dl_err = download_video_safely(&c3, "k", &loop_uri).await.unwrap_err();
+        let dl_err = download_video_safely(&c3, "k", &loop_uri)
+            .await
+            .unwrap_err();
         assert!(matches!(dl_err, CoreError::Internal { detail } if detail.contains("302")));
     }
 }

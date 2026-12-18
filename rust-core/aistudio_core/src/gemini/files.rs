@@ -127,13 +127,10 @@ where
             let text = resp.text().await.unwrap_or_default();
             return Err(CoreError::from_http(status, &headers, &text));
         }
-        let non_empty_hdr = |v: &reqwest::header::HeaderValue| {
-            v.to_str().ok().map(str::trim).filter(|s| !s.is_empty())
-        };
         let raw_upload_url = headers
             .get("x-goog-upload-url")
-            .and_then(non_empty_hdr)
-            .or_else(|| headers.get(LOCATION).and_then(non_empty_hdr))
+            .and_then(non_empty_header)
+            .or_else(|| headers.get(LOCATION).and_then(non_empty_header))
             .ok_or_else(|| CoreError::Parse {
                 detail: "missing X-Goog-Upload-URL header in upload session response".to_owned(),
             })?;
@@ -431,6 +428,10 @@ async fn read_full_chunk(file: &mut File, buf: &mut [u8]) -> CoreResult<usize> {
         filled += n;
     }
     Ok(filled)
+}
+
+fn non_empty_header(v: &reqwest::header::HeaderValue) -> Option<&str> {
+    v.to_str().ok().map(str::trim).filter(|s| !s.is_empty())
 }
 
 enum QueryUploadState {
