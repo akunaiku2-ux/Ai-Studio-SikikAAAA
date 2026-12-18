@@ -13,6 +13,12 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.SpanStyle
+import androidx.compose.ui.text.LinkAnnotation
+import androidx.compose.ui.text.LinkInteractionListener
+import androidx.compose.ui.text.TextLinkStyles
+import androidx.compose.ui.text.withLink
+import androidx.compose.ui.text.style.TextDecoration
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.text.buildAnnotatedString
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontStyle
@@ -40,6 +46,9 @@ internal fun ChatMessageContent(message: ChatMessage, markdown: MarkdownService,
     var expanded by rememberSaveable { mutableStateOf(false) }
     val renderer = remember(markdown, message.id) { MarkdownSnapshot(markdown) }
     val blocks = remember(renderer, body, message.isStreaming) { renderer.render(body, message.isStreaming) }
+    val context = LocalContext.current
+    var linkFailed by remember(message.id) { mutableStateOf(false) }
+    val openLink: (String) -> Unit = { url -> linkFailed = !openWebLink(context, url) }
     Column(Modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(8.dp)) {
         if (thoughts.isNotEmpty()) {
             TextButton(onClick = { expanded = !expanded }) {
@@ -48,7 +57,8 @@ internal fun ChatMessageContent(message: ChatMessage, markdown: MarkdownService,
             if (expanded) Text(thoughts, style = MaterialTheme.typography.bodyMedium)
         }
         if (message.isStreaming) StudioProgress(Modifier.fillMaxWidth())
-        MarkdownBlocks(blocks, wrapCode)
+        MarkdownBlocks(blocks, wrapCode, openLink)
+        if (linkFailed) Text(stringResource(R.string.citation_open_error), color = MaterialTheme.colorScheme.error)
         AttachmentDescriptions(attachmentTypes)
         CitationLinks(message.citations)
     }
@@ -70,25 +80,26 @@ internal fun attachmentMimeTypes(parts: List<Part>): List<String> = parts.mapNot
 }.map { it.ifBlank { "application/octet-stream" } }
 
 @Composable
-private fun MarkdownBlocks(blocks: List<MdBlock>, wrapCode: Boolean) {
+private fun MarkdownBlocks(blocks: List<MdBlock>, wrapCode: Boolean, onLinkClick: (String) -> Unit) {
+    val linkColor = MaterialTheme.colorScheme.primary
     for (block in blocks) when (block) {
-        is MdBlock.Heading -> Text(styled(block.inlines), style = if (block.level == 1)
+        is MdBlock.Heading -> Text(styled(block.inlines, linkColor, onLinkClick), style = if (block.level == 1)
             MaterialTheme.typography.titleLarge else MaterialTheme.typography.titleMedium)
-        is MdBlock.Paragraph -> Text(styled(block.inlines), style = MaterialTheme.typography.bodyLarge)
+        is MdBlock.Paragraph -> Text(styled(block.inlines, linkColor, onLinkClick), style = MaterialTheme.typography.bodyLarge)
         is MdBlock.CodeBlock -> CodeBlockCard(block.code, block.language, wrapCode)
         is MdBlock.ListBlock -> block.items.forEachIndexed { i, item ->
             Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                 Text(if (block.ordered) "${i + 1}." else "•")
-                Column(Modifier.weight(1f)) { MarkdownBlocks(item, wrapCode) }
+                Column(Modifier.weight(1f)) { MarkdownBlocks(item, wrapCode, onLinkClick) }
             }
         }
         is MdBlock.Quote -> Surface(color = MaterialTheme.colorScheme.surfaceContainer) {
-            Column(Modifier.padding(12.dp)) { MarkdownBlocks(block.children, wrapCode) }
+            Column(Modifier.padding(12.dp)) { MarkdownBlocks(block.children, wrapCode, onLinkClick) }
         }
         is MdBlock.Table -> Column(Modifier.horizontalScroll(rememberScrollState())) {
             for ((index, cells) in (listOf(block.header) + block.rows).withIndex()) {
                 Row {
-                    for (cell in cells) Text(styled(cell), Modifier.width(144.dp).padding(8.dp),
+                    for (cell in cells) Text(styled(cell, linkColor, onLinkClick), Modifier.width(144.dp).padding(8.dp),
                         fontWeight = if (index == 0) FontWeight.Bold else FontWeight.Normal)
                 }
                 HorizontalDivider()
@@ -108,18 +119,23 @@ private fun CitationLinks(citations: List<Citation>) {
         links.forEach { citation ->
             val uri = Uri.parse(citation.uri)
             AssistChip(onClick = {
-                try {
-                    context.startActivity(Intent(Intent.ACTION_VIEW, uri))
-                    failed = false
-                } catch (_: ActivityNotFoundException) {
-                    failed = true
-                } catch (_: SecurityException) {
-                    failed = true
-                }
+                failed = !openWebLink(context, citation.uri)
             }, label = { Text((citation.title?.takeUnless(String::isBlank) ?: uri.host.orEmpty()).take(70), maxLines = 1) })
         }
     }
     if (failed) Text(stringResource(R.string.citation_open_error), color = MaterialTheme.colorScheme.error)
+}
+
+private fun openWebLink(context: android.content.Context, url: String): Boolean {
+    if (!isWebCitation(url)) return false
+    return try {
+        context.startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(url)))
+        true
+    } catch (_: ActivityNotFoundException) {
+        false
+    } catch (_: SecurityException) {
+        false
+    }
 }
 
 internal fun isWebCitation(value: String): Boolean = try {
@@ -129,14 +145,19 @@ internal fun isWebCitation(value: String): Boolean = try {
     false
 }
 
-private fun styled(inlines: List<MdInline>) = buildAnnotatedString {
-    fun emit(nodes: List<MdInline>) {
+internal fun styled(inlines: List<MdInline>, linkColor: Color, onLinkClick: (String) -> Unit) = buildAnnotatedString {
+    fun emit(nodes: List<MdInline>, insideLink: Boolean = false) {
         for (node in nodes) when (node) {
             is MdInline.Text -> append(node.text)
-            is MdInline.Bold -> withStyle(SpanStyle(fontWeight = FontWeight.Bold)) { emit(node.children) }
-            is MdInline.Italic -> withStyle(SpanStyle(fontStyle = FontStyle.Italic)) { emit(node.children) }
+            is MdInline.Bold -> withStyle(SpanStyle(fontWeight = FontWeight.Bold)) { emit(node.children, insideLink) }
+            is MdInline.Italic -> withStyle(SpanStyle(fontStyle = FontStyle.Italic)) { emit(node.children, insideLink) }
             is MdInline.Code -> withStyle(SpanStyle(fontFamily = FontFamily.Monospace)) { append(node.text) }
-            is MdInline.Link -> emit(node.children)
+            is MdInline.Link -> if (!insideLink && isWebCitation(node.url)) {
+                val link = LinkAnnotation.Url(node.url,
+                    styles = TextLinkStyles(style = SpanStyle(color = linkColor, textDecoration = TextDecoration.Underline)),
+                    linkInteractionListener = LinkInteractionListener { onLinkClick(node.url) })
+                withLink(link) { emit(node.children, insideLink = true) }
+            } else emit(node.children, insideLink)
         }
     }
     emit(inlines)
