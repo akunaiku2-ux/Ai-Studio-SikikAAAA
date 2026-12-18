@@ -89,17 +89,47 @@ private fun AccountPrompts(deps: UiDependencies, accountId: String, appliedSessi
 
     ModalNavigationDrawer(drawerState = drawer, drawerContent = {
         ModalDrawerSheet {
-            activeAccount?.let { account ->
-                TextButton(onClick = { scope.launch { drawer.close(); switching = true } }) {
-                    Column {
-                        Text(account.displayName, style = MaterialTheme.typography.titleMedium)
-                        Text(account.email, style = MaterialTheme.typography.bodySmall)
+            LazyColumn(
+                Modifier.fillMaxSize().testTag("drawer_list"),
+                contentPadding = PaddingValues(bottom = 24.dp),
+            ) {
+                activeAccount?.let { account ->
+                    item(key = "account-header") {
+                        DrawerAccountHeader(account) { scope.launch { drawer.close(); switching = true } }
                     }
                 }
-            }
-            OutlinedTextField(search, { search = it }, Modifier.padding(16.dp), singleLine = true,
-                label = { Text(stringResource(R.string.search_history)) })
-            LazyColumn(Modifier.weight(1f)) {
+                item(key = "mode-chat") {
+                    NavigationDrawerItem(label = { Text(stringResource(R.string.drawer_chat)) }, selected = true,
+                        onClick = { scope.launch { drawer.close() } })
+                }
+                item(key = "mode-live") {
+                    NavigationDrawerItem(label = { Text(stringResource(R.string.live_title)) }, selected = false,
+                        onClick = { scope.launch { drawer.close(); navigate(StudioDestination.LIVE) } })
+                }
+                item(key = "mode-media") {
+                    NavigationDrawerItem(label = { Text(stringResource(R.string.media_title)) }, selected = false,
+                        onClick = { scope.launch { drawer.close(); navigate(StudioDestination.MEDIA) } })
+                }
+                item(key = "mode-templates") {
+                    NavigationDrawerItem(label = { Text(stringResource(R.string.templates_title)) }, selected = false,
+                        onClick = { scope.launch { drawer.close(); navigate(StudioDestination.TEMPLATES) } })
+                }
+                item(key = "mode-artifacts") {
+                    val id = sessionId
+                    if (id == null) TextButton(onClick = {}, enabled = false,
+                        modifier = Modifier.fillMaxWidth().heightIn(min = 56.dp)) {
+                        Text(stringResource(R.string.artifacts_title), Modifier.fillMaxWidth().padding(start = 16.dp))
+                    } else NavigationDrawerItem(label = { Text(stringResource(R.string.artifacts_title)) }, selected = false,
+                        onClick = { scope.launch { drawer.close(); openArtifacts(id) } })
+                }
+                item(key = "mode-settings") {
+                    NavigationDrawerItem(label = { Text(stringResource(R.string.settings_account)) }, selected = false,
+                        onClick = { scope.launch { drawer.close(); openSettings(sessionId) } })
+                }
+                item(key = "history-search") {
+                    OutlinedTextField(search, { search = it }, Modifier.fillMaxWidth().padding(16.dp), singleLine = true,
+                        label = { Text(stringResource(R.string.search_history)) })
+                }
                 for ((bucket, entries) in grouped) {
                     item(key = "history-heading-${bucket.name}") {
                         Text(stringResource(bucket.label), Modifier.padding(horizontal = 16.dp, vertical = 8.dp),
@@ -110,22 +140,6 @@ private fun AccountPrompts(deps: UiDependencies, accountId: String, appliedSessi
                             onClick = { selectionVersion++; sessionId = session.id; scope.launch { drawer.close() } })
                     }
                 }
-            }
-            TextButton(onClick = { scope.launch { drawer.close(); navigate(StudioDestination.LIVE) } }) {
-                Text(stringResource(R.string.live_title))
-            }
-            TextButton(enabled = sessionId != null, onClick = {
-                val id = sessionId ?: return@TextButton
-                scope.launch { drawer.close(); openArtifacts(id) }
-            }) { Text(stringResource(R.string.artifacts_title)) }
-            TextButton(onClick = { scope.launch { drawer.close(); navigate(StudioDestination.MEDIA) } }) {
-                Text(stringResource(R.string.media_title))
-            }
-            TextButton(onClick = { scope.launch { drawer.close(); navigate(StudioDestination.TEMPLATES) } }) {
-                Text(stringResource(R.string.templates_title))
-            }
-            TextButton(onClick = { scope.launch { drawer.close(); openSettings(sessionId) } }) {
-                Text(stringResource(R.string.settings_account))
             }
         }
     }) {
