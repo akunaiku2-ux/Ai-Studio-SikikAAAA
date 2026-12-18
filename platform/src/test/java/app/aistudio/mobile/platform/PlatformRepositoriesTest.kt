@@ -35,8 +35,8 @@ import app.aistudio.mobile.platform.media.normalizeMimeType
 import app.aistudio.mobile.platform.secure.SecureStore
 import kotlinx.coroutines.async
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.CoroutineStart
 import kotlinx.coroutines.flow.first
-import kotlinx.coroutines.flow.onSubscription
 import kotlinx.coroutines.flow.toList
 import kotlinx.coroutines.runBlocking
 import kotlinx.coroutines.withTimeout
@@ -590,19 +590,18 @@ class PlatformRepositoriesTest {
 
         // Deterministik (Issue #135): downstream adalah SharedFlow replay=0,
         // jadi Failed yang di-emit sebelum ada langganan aktif akan hilang.
-        // Gerbang penyelesaian DIBUKA dari onSubscription — hanya setelah
-        // pengoleksi UI ini benar-benar berlangganan — bukan sinkron setelah
-        // async dibuat (async DEFAULT belum tentu sempat berlangganan
-        // sebelum thread IO menyelesaikan aliran dan memanggil finally).
-        // finally-cancel wajib: tanpa itu, runBlocking menunggu anak async
-        // yang menggantung selamanya bila Failed tak kunjung tiba (hang CI
-        // PR #87) alih-alih gagal-cepat lewat withTimeout.
-        val failedDeferred = async {
-            channel.events
-                .onSubscription { fake.lastLiveChannel!!.completionLatch.complete(Unit) }
-                .first { it is LiveEvent.Failed }
+        // CoroutineStart.UNDISPATCHED menjalankan pengoleksi sinkron sampai
+        // suspend pertamanya — langganan SharedFlow terdaftar saat async
+        // dibuat, SEBELUM latch dibuka di baris berikutnya. (async DEFAULT
+        // berlangganan belakangan dan kalah balapan dari thread IO di
+        // runner yang sibuk.) finally-cancel wajib: tanpa itu, runBlocking
+        // menunggu anak async yang menggantung selamanya bila Failed tak
+        // kunjung tiba (hang CI PR #87) alih-alih gagal-cepat via withTimeout.
+        val failedDeferred = async(start = CoroutineStart.UNDISPATCHED) {
+            channel.events.first { it is LiveEvent.Failed }
         }
         try {
+            fake.lastLiveChannel!!.completionLatch.complete(Unit)
             val failed = withTimeout(5_000) { failedDeferred.await() }
             assertTrue((failed as LiveEvent.Failed).error is CoreError.Internal)
             withTimeout(5_000) {

@@ -464,6 +464,8 @@ Keputusan (satu PR platform, tanpa perubahan kontrak):
   kalah balapan — `downstream` adalah `SharedFlow` replay=0,
   sehingga `Failed` dari `finally` di thread IO hilang bila
   di-emit sebelum langganan async tes aktif (async DEFAULT
-  berlangganan belakangan). Diperbaiki dengan membuka gerbang
-  latch dari `onSubscription`, bukan secara sinkron: penyelesaian
-  aliran inti hanya terjadi setelah pengoleksi UI terpasang.
+  berlangganan belakangan). Diperbaiki dengan memulai pengoleksi
+  tes memakai `CoroutineStart.UNDISPATCHED`: langganan SharedFlow
+  terdaftar sinkron saat `async` dibuat, sebelum gerbang latch
+  dibuka — penyelesaian aliran inti hanya terjadi setelah
+  pengoleksi UI terpasang.
