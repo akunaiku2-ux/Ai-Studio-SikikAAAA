@@ -21,4 +21,15 @@ class LiveTranscriptTest {
         assertSame(error, timeline.failure)
         assertFalse(timeline.apply(LiveEvent.Transcript("Lanjut", false)).interrupted)
     }
+
+    @Test fun liveErrorsOfferActionableMessagesWithoutExposingDetails() {
+        assertEquals(R.string.chat_auth_error, liveErrorMessage(CoreError.Unauthorized("secret")))
+        assertEquals(R.string.chat_auth_error, liveErrorMessage(CoreError.Forbidden("secret")))
+        assertEquals(R.string.chat_network_error, liveErrorMessage(CoreError.Network("secret")))
+        assertEquals(R.string.chat_network_error, liveErrorMessage(CoreError.Timeout()))
+        assertEquals(R.string.chat_quota_error, liveErrorMessage(CoreError.RateLimited(30)))
+        assertEquals(R.string.live_connection_error, liveErrorMessage(CoreError.BadRequest("secret")))
+        assertEquals(R.string.live_connection_error, liveErrorMessage(IllegalStateException("secret")))
+    }
+
 }

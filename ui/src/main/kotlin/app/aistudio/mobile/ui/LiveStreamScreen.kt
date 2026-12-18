@@ -19,6 +19,9 @@ import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.LiveRegionMode
+import androidx.compose.ui.semantics.liveRegion
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.viewinterop.AndroidView
 import androidx.lifecycle.LifecycleOwner
@@ -69,8 +72,8 @@ internal fun LiveStreamScreen(deps: UiDependencies, onBack: () -> Unit) {
                 opened.events.collect { event -> state = state.apply(event) }
             } catch (e: CancellationException) {
                 throw e
-            } catch (_: Exception) {
-                error = R.string.live_connection_error
+            } catch (e: Exception) {
+                error = liveErrorMessage(e)
             } finally {
                 withContext(NonCancellable) {
                     try { channel?.close() } catch (_: Exception) { error = R.string.live_connection_error }
@@ -132,7 +135,9 @@ internal fun LiveStreamScreen(deps: UiDependencies, onBack: () -> Unit) {
             }
         }
         if (state.interrupted) Text(stringResource(R.string.live_interrupted))
-        (error ?: state.failure?.let { R.string.live_connection_error })?.let { Text(stringResource(it), color = MaterialTheme.colorScheme.error) }
+        (error ?: state.failure?.let(::liveErrorMessage))?.let {
+            Text(stringResource(it), Modifier.semantics { liveRegion = LiveRegionMode.Polite }, color = MaterialTheme.colorScheme.error)
+        }
         if (!active) Button(enabled = chosen != null && requested == null, onClick = {
             val model = chosen ?: return@Button
             val config = LiveConfig(model.id, voiceName = voice, affectiveDialog = affective, proactiveAudio = proactive, withVideo = video)
@@ -150,7 +155,7 @@ internal fun LiveStreamScreen(deps: UiDependencies, onBack: () -> Unit) {
                     scope.launch {
                         try { channel.sendText(text); if (draft == text) draft = "" }
                         catch (e: CancellationException) { throw e }
-                        catch (_: Exception) { error = R.string.live_connection_error }
+                        catch (e: Exception) { error = liveErrorMessage(e) }
                         finally { sending = false }
                     }
                 }) { Text(stringResource(R.string.send_chat)) }
@@ -182,6 +187,13 @@ internal fun LiveOption(label: Int, checked: Boolean, onChange: (Boolean) -> Uni
         Text(stringResource(label), Modifier.weight(1f))
         Switch(checked = checked, onCheckedChange = null)
     }
+}
+
+internal fun liveErrorMessage(error: Throwable): Int = when (error) {
+    is CoreError.Unauthorized, is CoreError.Forbidden -> R.string.chat_auth_error
+    is CoreError.Network, is CoreError.Timeout -> R.string.chat_network_error
+    is CoreError.RateLimited -> R.string.chat_quota_error
+    else -> R.string.live_connection_error
 }
 
 internal fun livePermissions(video: Boolean): List<String> = buildList {
