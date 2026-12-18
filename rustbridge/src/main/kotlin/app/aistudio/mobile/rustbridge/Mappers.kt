@@ -253,6 +253,7 @@ internal fun LiveConfig.toFfi(): FfiLiveConfig = FfiLiveConfig(
     affectiveDialog = affectiveDialog,
     proactiveAudio = proactiveAudio,
     withVideo = withVideo,
+    manualActivityDetection = manualActivityDetection,
 )
 
 internal fun FfiLiveEvent.toContract(): LiveEvent = when (this) {

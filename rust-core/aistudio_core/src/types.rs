@@ -239,6 +239,7 @@ pub struct FfiLiveConfig {
     pub affective_dialog: bool,
     pub proactive_audio: bool,
     pub with_video: bool,
+    pub manual_activity_detection: bool,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, uniffi::Enum)]

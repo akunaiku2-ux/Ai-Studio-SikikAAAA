@@ -150,11 +150,13 @@ interface ModelCacheDao {
 
 @Dao
 interface ArtifactDao {
-    @Query("SELECT * FROM artifacts WHERE sessionId = :sessionId ORDER BY path ASC")
-    fun observeForSession(sessionId: String): Flow<List<ArtifactEntity>>
+    // Ter-scope akun aktif (Issue #165/D34): sessionId saja tidak cukup —
+    // repository wajib memfilter accountId agar artefak akun lain tak terbaca.
+    @Query("SELECT * FROM artifacts WHERE sessionId = :sessionId AND accountId = :accountId ORDER BY path ASC")
+    fun observeForSessionAndAccount(sessionId: String, accountId: String): Flow<List<ArtifactEntity>>
 
-    @Query("SELECT * FROM artifacts WHERE sessionId = :sessionId")
-    suspend fun listForSession(sessionId: String): List<ArtifactEntity>
+    @Query("SELECT * FROM artifacts WHERE sessionId = :sessionId AND accountId = :accountId")
+    suspend fun listForSessionAndAccount(sessionId: String, accountId: String): List<ArtifactEntity>
 
     @Insert(onConflict = OnConflictStrategy.REPLACE)
     suspend fun insertAll(items: List<ArtifactEntity>)
