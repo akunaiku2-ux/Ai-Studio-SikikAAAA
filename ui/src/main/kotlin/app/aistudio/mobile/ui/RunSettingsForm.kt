@@ -23,6 +23,7 @@ internal val SAFETY_THRESHOLDS = listOf("BLOCK_LOW_AND_ABOVE", "BLOCK_MEDIUM_AND
 
 internal class RunSettingsForm(session: ChatSession) {
     var system by mutableStateOf(session.systemInstruction.orEmpty())
+    var useInteractions by mutableStateOf(session.useInteractionsApi)
     var temperature by mutableStateOf(session.settings.temperature?.toString().orEmpty())
     var topP by mutableStateOf(session.settings.topP?.toString().orEmpty())
     var topK by mutableStateOf(session.settings.topK?.toString().orEmpty())
@@ -52,30 +53,32 @@ internal class RunSettingsForm(session: ChatSession) {
         safety = safety.filterNot { it.category == category } + if (threshold.isBlank()) emptyList() else listOf(SafetySetting(category, threshold))
     }
 
-    fun valid(): Boolean = temperature.inRange(0.0..2.0) && topP.inRange(0.0..1.0) &&
+    fun valid(toolsEditable: Boolean = true, thinkingEditable: Boolean = true): Boolean = temperature.inRange(0.0..2.0) && topP.inRange(0.0..1.0) &&
         topK.isPositiveInt() && maxTokens.isPositiveInt() &&
-        (!thinkingEdited || thinkingMode != ThinkingMode.BUDGET || budget.trim().toIntOrNull()?.let { it >= -1 } == true) &&
+        (!thinkingEditable || !thinkingEdited || thinkingMode != ThinkingMode.BUDGET || budget.trim().toIntOrNull()?.let { it >= -1 } == true) &&
         (responseFormat != ResponseFormat.JSON || schema.isBlank() || schema.isJsonObject()) &&
-        (functions.isBlank() || functions.isJsonArray() || functions.isJsonObject())
+        (!toolsEditable || functions.isBlank() || functions.isJsonArray() || functions.isJsonObject())
 
-    fun applyTo(session: ChatSession): ChatSession? = if (!valid()) null else session.copy(
+    fun applyTo(session: ChatSession, toolsEditable: Boolean = true, mediaEditable: Boolean = true,
+        safetyEditable: Boolean = true, thinkingEditable: Boolean = true): ChatSession? = if (!valid(toolsEditable, thinkingEditable)) null else session.copy(
+        useInteractionsApi = useInteractions,
         systemInstruction = system.takeUnless(String::isBlank),
         settings = session.settings.copy(
             temperature = temperature.number(), topP = topP.number(), topK = topK.trim().toIntOrNull(),
             maxOutputTokens = maxTokens.trim().toIntOrNull(), stopSequences = stops.lines().filterNot(String::isBlank),
-            thinking = if (!thinkingEdited) session.settings.thinking else when (thinkingMode) {
+            thinking = if (!thinkingEditable || !thinkingEdited) session.settings.thinking else when (thinkingMode) {
                 ThinkingMode.DEFAULT -> null
                 ThinkingMode.LEVEL -> ThinkingConfig(level = level, includeThoughts = includeThoughts)
                 ThinkingMode.BUDGET -> ThinkingConfig(budgetTokens = budget.trim().toInt(), includeThoughts = includeThoughts)
             },
-            mediaResolution = resolution,
+            mediaResolution = if (mediaEditable) resolution else session.settings.mediaResolution,
             responseMimeType = if (responseFormat == ResponseFormat.OTHER) session.settings.responseMimeType else responseFormat.mime,
             responseSchemaJson = if (responseFormat == ResponseFormat.JSON) schema.takeUnless(String::isBlank)
                 else if (responseFormat == ResponseFormat.OTHER) session.settings.responseSchemaJson else null,
-            safety = safety,
+            safety = if (safetyEditable) safety else session.settings.safety,
         ),
-        tools = session.tools.copy(googleSearch = search, googleMaps = maps, urlContext = url, codeExecution = code,
-            functionDeclarationsJson = functions.takeUnless(String::isBlank)),
+        tools = if (!toolsEditable) session.tools else session.tools.copy(googleSearch = search, googleMaps = maps,
+            urlContext = url, codeExecution = code, functionDeclarationsJson = functions.takeUnless(String::isBlank)),
     )
 
     private fun String.number() = trim().replace(',', '.').toDoubleOrNull()
@@ -89,7 +92,7 @@ internal class RunSettingsForm(session: ChatSession) {
             save = { listOf(it.system, it.temperature, it.topP, it.topK, it.maxTokens, it.stops,
                 it.search, it.maps, it.url, it.code, it.functions, it.thinkingMode.name, it.thinkingEdited,
                 it.level.name, it.budget, it.includeThoughts, it.resolution.name, it.responseFormat.name, it.schema,
-                ArrayList(it.safety.flatMap { setting -> listOf(setting.category, setting.threshold) })) },
+                ArrayList(it.safety.flatMap { setting -> listOf(setting.category, setting.threshold) }), it.useInteractions) },
             restore = { saved -> RunSettingsForm(session).apply {
                 system = saved[0] as String; temperature = saved[1] as String; topP = saved[2] as String
                 topK = saved[3] as String; maxTokens = saved[4] as String; stops = saved[5] as String
@@ -101,6 +104,7 @@ internal class RunSettingsForm(session: ChatSession) {
                 schema = saved[18] as String
                 @Suppress("UNCHECKED_CAST")
                 safety = (saved[19] as List<String>).chunked(2).map { SafetySetting(it[0], it[1]) }
+                useInteractions = saved.getOrNull(20) as? Boolean ?: session.useInteractionsApi
             } },
         )
     }

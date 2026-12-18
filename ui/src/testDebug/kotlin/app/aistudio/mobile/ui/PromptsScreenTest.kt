@@ -2,6 +2,7 @@ package app.aistudio.mobile.ui
 
 import androidx.compose.ui.semantics.SemanticsProperties
 import androidx.compose.ui.test.assertIsDisplayed
+import androidx.compose.ui.test.assertIsNotEnabled
 import androidx.compose.ui.test.assertCountEquals
 import androidx.compose.ui.test.junit4.createComposeRule
 import androidx.compose.ui.test.onAllNodesWithText
@@ -105,6 +106,40 @@ class PromptsScreenTest {
         }
         compose.onNodeWithText(label(R.string.run_search)).performClick()
         compose.onNodeWithText(label(R.string.run_settings)).assertIsDisplayed()
+    }
+
+    @Test fun interactionsOptInIsSavedForAnEmptySession() {
+        val deps = FakeUiDependencies(CatalogScenario.NORMAL)
+        compose.setContent { AiStudioAppRoot(deps) }
+        compose.onNodeWithText(label(R.string.new_chat)).performClick()
+        compose.onNodeWithText(label(R.string.run_settings_short)).performClick()
+        compose.waitUntil(timeoutMillis = 10_000) {
+            compose.onAllNodesWithText(label(R.string.run_interactions_note)).fetchSemanticsNodes().isNotEmpty()
+        }
+        compose.onNodeWithText(label(R.string.run_interactions)).performClick()
+        compose.onNodeWithText(label(R.string.run_save)).performClick()
+        compose.waitUntil(timeoutMillis = 10_000) {
+            runBlocking { deps.chats.sessions().first().firstOrNull()?.useInteractionsApi == true }
+        }
+    }
+
+    @Test fun interactionsCannotBeEnabledAfterChatHasMessages() {
+        val deps = FakeUiDependencies(CatalogScenario.NORMAL)
+        compose.setContent { AiStudioAppRoot(deps) }
+        compose.onNodeWithText(label(R.string.new_chat)).performClick()
+        compose.onNodeWithText(label(R.string.composer_hint)).performTextInput("Halo")
+        compose.onNodeWithText(label(R.string.send_chat)).performClick()
+        compose.waitUntil(timeoutMillis = 10_000) {
+            runBlocking {
+                val id = deps.chats.sessions().first().firstOrNull()?.id
+                id != null && deps.chats.messages(id).first().isNotEmpty()
+            }
+        }
+        compose.onNodeWithText(label(R.string.run_settings_short)).performClick()
+        compose.waitUntil(timeoutMillis = 10_000) {
+            compose.onAllNodesWithText(label(R.string.run_interactions_new_chat)).fetchSemanticsNodes().isNotEmpty()
+        }
+        compose.onNodeWithText(label(R.string.run_interactions)).assertIsNotEnabled()
     }
 
     @Test fun runSettingsSaveUpdatesTheRepository() {

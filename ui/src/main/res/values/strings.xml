@@ -168,10 +168,9 @@
     <string name="history_yesterday">Kemarin</string>
     <string name="history_week">7 hari terakhir</string>
     <string name="history_older">Lebih lama</string>
-    <string name="run_interactions_unavailable">Interactions API belum tersedia untuk sesi chat; pengaturan ini memerlukan dukungan repository.</string>
     <string name="run_thinking">Konfigurasi thinking</string>
-    <string name="run_thinking_unavailable">Kemampuan thinking model ini tidak tersedia atau belum diketahui. Nilai tersimpan tetap dipertahankan.</string>
-    <string name="run_thinking_compatibility">Pilih tingkat atau budget sesuai dokumentasi model; metadata belum menentukan mode yang didukung.</string>
+    <string name="run_thinking_unavailable">Dukungan level dan budget thinking belum terkonfirmasi. Nilai tersimpan dipertahankan.</string>
+    <string name="run_thinking_compatibility">Pilihan yang belum terkonfirmasi dinonaktifkan. Nilai tersimpan tetap dipertahankan.</string>
     <string name="run_thinking_mode">Mode thinking</string>
     <string name="run_mode_level">Tingkat thinking</string>
     <string name="run_mode_budget">Budget thinking (seri 2.5)</string>
@@ -215,6 +214,10 @@
     <string name="guide_safety">Keamanan</string>
     <string name="guide_safety_description">Ambang keamanan menentukan kapan kategori konten diblokir. Opsi yang tersedia dan kebijakan yang berlaku dapat berbeda menurut model dan layanan.</string>
     <string name="guide_interactions">Interactions API</string>
-    <string name="guide_interactions_description">Interactions API adalah mode percakapan stateful. Pemilihnya belum tersedia pada sesi chat karena kontrak repository belum mendukungnya.</string>
+    <string name="guide_interactions_description">Interactions API menyimpan konteks percakapan di server. Demi menjaga konteks, aktifkan mode ini hanya di chat baru; buat chat baru untuk berpindah mode.</string>
     <string name="chat_attachment_type">Lampiran: %1$s</string>
+    <string name="run_interactions">Gunakan Interactions API</string>
+    <string name="run_interactions_note">Mode stateful menyimpan konteks di server. Gunakan chat baru saat ingin berpindah mode.</string>
+    <string name="run_interactions_new_chat">Untuk menjaga konteks, aktifkan Interactions hanya pada chat baru yang belum berisi pesan.</string>
+    <string name="run_capability_unknown">Dukungan model belum terkonfirmasi. Nilai tersimpan dipertahankan.</string>
 </resources>

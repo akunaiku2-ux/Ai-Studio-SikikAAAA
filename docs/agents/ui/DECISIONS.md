@@ -34,3 +34,7 @@ Pill menampilkan model sesi aktif; memilih model non-media pada sesi terbuka mem
 ## 17 Desember 2026 — pengakuan pengiriman draf
 
 Implementasi Platform yang terintegrasi menyimpan pesan pengguna ke history tetapi tidak mengeluarkan `ChatUiEvent.Message` untuk pesan itu. UI kini menerima pengakuan dari history ataupun event, mencocokkan teks/lampiran dan mengabaikan ID yang sudah ada sebelum pengiriman. Kirim menunggu history awal agar pesan lama tidak disalahartikan; draf baru yang telah diubah pengguna tidak dihapus. Tes fake mensimulasikan repository yang hanya mengirim pengakuan lewat history.
+
+## Amandemen 0001 — capability dan Interactions
+
+Run Settings menggunakan lima flag kapabilitas kontrak. Nilai `false` berarti belum terkonfirmasi, bukan bukti tidak didukung: kontrol dinonaktifkan dengan penjelasan dan nilai tersimpan tidak ditimpa. Mode level dan budget masing-masing digerbangkan independen. Toggle Interactions disimpan melalui `ChatSession` dan `updateSession`; untuk menghindari penggunaan ID server yang usang (issue #44), hanya chat yang history-nya terkonfirmasi kosong boleh mengaktifkannya. Mode yang sudah aktif tetap dapat dimatikan; buat chat baru untuk mengaktifkan kembali. Kegagalan memuat history diperlakukan konservatif. Ini mitigasi UI, bukan perbaikan lintas repository.

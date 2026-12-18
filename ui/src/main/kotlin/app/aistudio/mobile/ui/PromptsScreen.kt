@@ -172,8 +172,13 @@ private fun AccountPrompts(deps: UiDependencies, accountId: String, appliedSessi
             }
         }
     }
-    if (settingsOpen && activeSession != null) RunSettingsSheet(
+    if (settingsOpen && activeSession != null) {
+        val historyEmpty by produceState<Boolean?>(null, deps.chats, activeSession.id) {
+            deps.chats.messages(activeSession.id).catch { value = null }.collect { value = it.isEmpty() }
+        }
+        RunSettingsSheet(
         session = activeSession, models = models, saving = saving, failed = saveFailed,
+        canEnableInteractions = historyEmpty == true,
         onDismiss = { settingsOpen = false; saveFailed = false },
         onSave = { updated, close ->
             saving = true
@@ -191,7 +196,8 @@ private fun AccountPrompts(deps: UiDependencies, accountId: String, appliedSessi
                 }
             }
         },
-    )
+        )
+    }
     if (picker) ModelPicker(models, onDismiss = { picker = false },
         title = if (activeSession == null) R.string.pick_model_new else R.string.pick_model_current,
         onSelectChatModel = { chosen ->
