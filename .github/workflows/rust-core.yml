@@ -80,7 +80,22 @@ jobs:
 
           FAILED=0
 
-          echo "=== Script, version parity & workflow SHA-pin hygiene ==="
+          echo "=== Script, YAML, version parity & workflow SHA-pin hygiene ==="
+          if python3 -c "import yaml" 2>/dev/null; then
+            if ! python3 -c "import yaml; yaml.safe_load(open('.github/workflows/rust-core.yml', encoding='utf-8'))"; then
+              FAILED=1
+              echo "::error title=YAML_CHECK::.github/workflows/rust-core.yml failed yaml.safe_load"
+            else
+              echo "OK: .github/workflows/rust-core.yml valid YAML (PyYAML)"
+            fi
+          elif command -v ruby >/dev/null 2>&1; then
+            if ! ruby -ryaml -e "YAML.load_file('.github/workflows/rust-core.yml')"; then
+              FAILED=1
+              echo "::error title=YAML_CHECK::.github/workflows/rust-core.yml failed Ruby YAML.load_file"
+            else
+              echo "OK: .github/workflows/rust-core.yml valid YAML (Ruby)"
+            fi
+          fi
           if ! (test -x scripts/build-rust.sh && bash -n scripts/build-rust.sh); then
             FAILED=1
             echo "::error title=SCRIPT_CHECK::scripts/build-rust.sh is not executable or failed bash -n"
@@ -211,6 +226,27 @@ jobs:
           fi
 
           exit "$FAILED"
+
+      - name: Run optional live Gemini smoke & calibration (push to main)
+        if: github.event_name == 'push'
+        env:
+          GEMINI_API_KEY: ${{ secrets.GEMINI_API_KEY }}
+        run: |
+          set -uo pipefail
+          if [[ -z "${GEMINI_API_KEY:-}" ]]; then
+            echo "GEMINI_API_KEY secret not set; skipping optional live Gemini checks."
+            echo "::notice title=LiveGeminiCheck::skipped (GEMINI_API_KEY secret not configured)"
+            exit 0
+          fi
+          if cargo test --manifest-path rust-core/Cargo.toml -- --nocapture \
+            live_gemini_smoke_optional live_count_tokens_calibration_optional >/tmp/live_test.log 2>&1; then
+            echo "::notice title=LiveGeminiCheck::passed"
+            grep '^CALIBRATION:' /tmp/live_test.log | head -n 9 | while IFS= read -r line; do
+              echo "::notice title=TokenCalibration::${line}"
+            done
+          else
+            echo "::warning title=LiveGeminiCheck::failed (inspect workflow log; raw log omitted from annotations)"
+          fi
 
   android-bridge:
     name: Android arm64-v8a Build & Rustbridge Tests

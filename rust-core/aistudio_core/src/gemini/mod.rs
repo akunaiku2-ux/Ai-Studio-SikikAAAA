@@ -740,4 +740,49 @@ mod tests {
             .unwrap();
         assert!(!models.is_empty());
     }
+
+    #[tokio::test]
+    async fn live_count_tokens_calibration_optional() {
+        let Ok(key) = std::env::var("GEMINI_API_KEY") else {
+            return;
+        };
+        if key.trim().is_empty() {
+            return;
+        }
+        let model = std::env::var("GEMINI_CALIBRATION_MODEL")
+            .ok()
+            .filter(|m| !m.trim().is_empty())
+            .unwrap_or_else(|| "gemini-2.5-flash".to_owned());
+        let cfg = Arc::new(RuntimeConfig::default());
+        let http = build_http_client(&cfg).unwrap();
+        let client = GeminiClient::new(http, cfg);
+        let auth = FfiAuthContext {
+            api_key: Some(key),
+            drive_access_token: None,
+        };
+        for (idx, (sample, _, _)) in crate::tokens::CALIBRATION_CASES.iter().enumerate() {
+            let req = FfiGenerateRequest {
+                model: model.clone(),
+                contents: vec![FfiContent {
+                    role: "user".to_owned(),
+                    parts: vec![FfiPart::Text {
+                        text: (*sample).to_owned(),
+                        is_thought: false,
+                        thought_signature: None,
+                    }],
+                }],
+                ..Default::default()
+            };
+            let actual = client.count_tokens(&auth, &req).await.unwrap().total_tokens;
+            let est = crate::tokens::estimate_tokens_local(sample);
+            let pct = ((est - actual) as f64 / actual.max(1) as f64) * 100.0;
+            println!(
+                "CALIBRATION: idx={idx} model={model} est={est} actual={actual} delta={pct:+.1}%"
+            );
+            assert!(
+                actual > 0,
+                "expected positive token count for fixture {idx}"
+            );
+        }
+    }
 }
