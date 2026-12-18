@@ -12,13 +12,25 @@ use serde_json::{json, Map, Value};
 use crate::drive::codec::thinking_level_to_lower;
 use crate::drive::encode_path_segment;
 use crate::error::{CoreError, CoreResult};
-use crate::gemini::wire::{format_fenced_code, require_model_id};
+use crate::gemini::wire::{format_fenced_code, require_model_id, supports_per_part_media_resolution};
 use crate::gemini::{sleep_or_cancel, GeminiClient};
 use crate::sse::SseParser;
 use crate::types::{
     CancelToken, FfiAuthContext, FfiCitation, FfiContent, FfiGenerateRequest, FfiGenerateResult,
-    FfiPart, FfiSafetySetting, FfiStreamEvent, FfiUsageInfo,
+    FfiMediaResolution, FfiPart, FfiSafetySetting, FfiStreamEvent, FfiUsageInfo,
 };
+
+fn extract_interaction_error(val: &Value) -> &Value {
+    val.get("error")
+        .filter(|v| !v.is_null())
+        .or_else(|| {
+            val.get("errors")
+                .and_then(Value::as_array)
+                .and_then(|arr| arr.first())
+                .filter(|v| !v.is_null())
+        })
+        .unwrap_or(&Value::Null)
+}
 
 pub async fn generate(
     client: &GeminiClient,
@@ -74,7 +86,7 @@ pub async fn poll_interaction(
         match val.get("status").and_then(Value::as_str).unwrap_or("") {
             "completed" | "requires_action" => return Ok(val),
             "failed" => {
-                let err_val = val.get("error").unwrap_or(&Value::Null);
+                let err_val = extract_interaction_error(&val);
                 return Err(CoreError::from_api_error_value(
                     err_val,
                     "interaction failed",
@@ -346,7 +358,7 @@ where
                 }
                 "interaction.status_update" => match val.get("status").and_then(Value::as_str) {
                     Some("failed") => {
-                        let err_val = val.get("error").unwrap_or(&Value::Null);
+                        let err_val = extract_interaction_error(&val);
                         return Err(CoreError::from_api_error_value(
                             err_val,
                             "interaction failed during streaming",
@@ -358,7 +370,8 @@ where
                     _ => {}
                 },
                 "error" | "interaction.failed" => {
-                    let err_val = val.get("error").unwrap_or(&val);
+                    let extracted = extract_interaction_error(&val);
+                    let err_val = if extracted.is_null() { &val } else { extracted };
                     return Err(CoreError::from_api_error_value(
                         err_val,
                         "interaction error during streaming",
@@ -447,9 +460,14 @@ fn build_interaction_body(req: &FfiGenerateRequest, stream: bool) -> CoreResult<
         &req.contents
     };
 
+    let item_resolution = if supports_per_part_media_resolution(&req.model) {
+        req.settings.media_resolution
+    } else {
+        FfiMediaResolution::Unspecified
+    };
     let mut steps = Vec::new();
     for content in slice {
-        steps.extend(content_to_interaction_steps(content));
+        steps.extend(content_to_interaction_steps(content, item_resolution));
     }
     root.insert("input".to_owned(), Value::Array(steps));
 
@@ -520,14 +538,22 @@ fn build_interaction_body(req: &FfiGenerateRequest, stream: bool) -> CoreResult<
         }
     }
 
-    let safety: Vec<Value> = req
-        .settings
-        .safety
-        .iter()
-        .filter_map(map_interaction_safety_setting)
-        .collect();
+    let mut safety: Vec<(&'static str, &'static str)> = Vec::new();
+    for setting in &req.settings.safety {
+        if let Some((cat, threshold)) = map_interaction_safety_setting(setting) {
+            if let Some(existing) = safety.iter_mut().find(|(c, _)| *c == cat) {
+                existing.1 = threshold;
+            } else {
+                safety.push((cat, threshold));
+            }
+        }
+    }
     if !safety.is_empty() {
-        root.insert("safety_settings".to_owned(), Value::Array(safety));
+        let arr: Vec<Value> = safety
+            .into_iter()
+            .map(|(cat, threshold)| json!({ "type": cat, "threshold": threshold }))
+            .collect();
+        root.insert("safety_settings".to_owned(), Value::Array(arr));
     }
 
     let tools = build_interaction_tools(&req.tools)?;
@@ -538,17 +564,16 @@ fn build_interaction_body(req: &FfiGenerateRequest, stream: bool) -> CoreResult<
     Ok(Value::Object(root))
 }
 
-fn map_interaction_safety_setting(s: &FfiSafetySetting) -> Option<Value> {
+fn map_interaction_safety_setting(s: &FfiSafetySetting) -> Option<(&'static str, &'static str)> {
     let raw_cat = s.category.trim().to_ascii_lowercase();
-    let cat = raw_cat.strip_prefix("harm_category_").unwrap_or(&raw_cat);
-    let known_cat = cat == "harassment"
-        || cat == "hate_speech"
-        || cat == "sexually_explicit"
-        || cat == "dangerous_content"
-        || cat == "jailbreak";
-    if !known_cat {
-        return None;
-    }
+    let cat = match raw_cat.strip_prefix("harm_category_").unwrap_or(&raw_cat) {
+        "harassment" => "harassment",
+        "hate_speech" => "hate_speech",
+        "sexually_explicit" => "sexually_explicit",
+        "dangerous_content" => "dangerous_content",
+        "jailbreak" => "jailbreak",
+        _ => return None,
+    };
     let raw_thr = s.threshold.trim().to_ascii_lowercase();
     let threshold = match raw_thr.as_str() {
         "block_low_and_above" => "block_low_and_above",
@@ -557,10 +582,26 @@ fn map_interaction_safety_setting(s: &FfiSafetySetting) -> Option<Value> {
         "off" | "block_none" => "off",
         _ => return None,
     };
-    Some(json!({ "type": cat, "threshold": threshold }))
+    Some((cat, threshold))
 }
 
-fn content_to_interaction_steps(content: &FfiContent) -> Vec<Value> {
+fn media_resolution_for_interaction(kind: &str, res: FfiMediaResolution) -> Option<&'static str> {
+    if kind == "audio" {
+        return None;
+    }
+    match res {
+        FfiMediaResolution::Unspecified => None,
+        FfiMediaResolution::Low => Some("low"),
+        FfiMediaResolution::Medium => Some("medium"),
+        FfiMediaResolution::UltraHigh if kind == "image" => Some("ultra_high"),
+        FfiMediaResolution::High | FfiMediaResolution::UltraHigh => Some("high"),
+    }
+}
+
+fn content_to_interaction_steps(
+    content: &FfiContent,
+    item_resolution: FfiMediaResolution,
+) -> Vec<Value> {
     let mut steps = Vec::new();
     let mut items = Vec::new();
     let is_model = content.role == "model";
@@ -597,21 +638,29 @@ fn content_to_interaction_steps(content: &FfiContent) -> Vec<Value> {
                 }
             }
             FfiPart::InlineData { mime_type, base64 } => {
-                items.push(json!({
-                    "type": media_kind_for_mime(mime_type),
-                    "mime_type": mime_type,
-                    "data": base64,
-                }));
+                let kind = media_kind_for_mime(mime_type);
+                let mut item = Map::new();
+                item.insert("type".to_owned(), json!(kind));
+                item.insert("mime_type".to_owned(), json!(mime_type));
+                item.insert("data".to_owned(), json!(base64));
+                if let Some(res) = media_resolution_for_interaction(kind, item_resolution) {
+                    item.insert("resolution".to_owned(), json!(res));
+                }
+                items.push(Value::Object(item));
             }
             FfiPart::FileData {
                 mime_type,
                 file_uri,
             } => {
-                items.push(json!({
-                    "type": media_kind_for_mime(mime_type),
-                    "mime_type": mime_type,
-                    "uri": file_uri,
-                }));
+                let kind = media_kind_for_mime(mime_type);
+                let mut item = Map::new();
+                item.insert("type".to_owned(), json!(kind));
+                item.insert("mime_type".to_owned(), json!(mime_type));
+                item.insert("uri".to_owned(), json!(file_uri));
+                if let Some(res) = media_resolution_for_interaction(kind, item_resolution) {
+                    item.insert("resolution".to_owned(), json!(res));
+                }
+                items.push(Value::Object(item));
             }
             FfiPart::FunctionCall { name, args_json } => {
                 flush_step(&mut steps, &mut items, is_model);
@@ -725,7 +774,7 @@ fn wrap_function_tool(mut val: Value) -> Value {
 
 fn parse_interaction_result(val: &Value) -> CoreResult<FfiGenerateResult> {
     if val.get("status").and_then(Value::as_str) == Some("failed") {
-        let err_val = val.get("error").unwrap_or(&Value::Null);
+        let err_val = extract_interaction_error(val);
         return Err(CoreError::from_api_error_value(
             err_val,
             "interaction failed",
@@ -1163,16 +1212,58 @@ mod tests {
                 category: "jailbreak".to_owned(),
                 threshold: "BLOCK_ONLY_HIGH".to_owned(),
             },
+            FfiSafetySetting {
+                category: "hate_speech".to_owned(),
+                threshold: "BLOCK_MEDIUM_AND_ABOVE".to_owned(),
+            },
         ];
+        req.settings.media_resolution = FfiMediaResolution::UltraHigh;
+        req.contents = vec![FfiContent {
+            role: "user".to_owned(),
+            parts: vec![
+                FfiPart::InlineData {
+                    mime_type: "image/png".to_owned(),
+                    base64: "AA==".to_owned(),
+                },
+                FfiPart::FileData {
+                    mime_type: "video/mp4".to_owned(),
+                    file_uri: "https://example.com/v.mp4".to_owned(),
+                },
+                FfiPart::FileData {
+                    mime_type: "audio/mpeg".to_owned(),
+                    file_uri: "https://example.com/a.mp3".to_owned(),
+                },
+            ],
+        }];
         let body = build_interaction_body(&req, false).unwrap();
         assert_eq!(
             body["safety_settings"],
             json!([
-                { "type": "hate_speech", "threshold": "block_low_and_above" },
+                { "type": "hate_speech", "threshold": "block_medium_and_above" },
                 { "type": "harassment", "threshold": "off" },
                 { "type": "jailbreak", "threshold": "block_only_high" },
             ])
         );
+        let items = &body["input"][0]["content"];
+        assert_eq!(items[0]["resolution"], "ultra_high");
+        assert_eq!(items[1]["resolution"], "high");
+        assert!(items[2].get("resolution").is_none());
+
+        req.model = "gemini-2.5-flash".to_owned();
+        let body25 = build_interaction_body(&req, false).unwrap();
+        let item0 = &body25["input"][0]["content"][0];
+        assert!(item0.get("resolution").is_none());
+
+        // Background failed interaction with `errors` array maps string code cleanly.
+        let failed = json!({
+            "id": "int_fail",
+            "status": "failed",
+            "errors": [{"code": "safety", "message": "Input blocked: policy"}]
+        });
+        assert!(matches!(
+            parse_interaction_result(&failed),
+            Err(CoreError::BadRequest { detail }) if detail.contains("safety")
+        ));
     }
 
     #[tokio::test]

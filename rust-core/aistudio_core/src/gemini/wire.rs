@@ -13,8 +13,9 @@ use crate::drive::codec::{
 };
 use crate::error::{CoreError, CoreResult};
 use crate::types::{
-    FfiCitation, FfiContent, FfiGenerateRequest, FfiGenerateResult, FfiModelInfo, FfiPart,
-    FfiRunSettings, FfiStreamEvent, FfiThinkingConfig, FfiToolsConfig, FfiUsageInfo,
+    FfiCitation, FfiContent, FfiGenerateRequest, FfiGenerateResult, FfiMediaResolution,
+    FfiModelInfo, FfiPart, FfiRunSettings, FfiStreamEvent, FfiThinkingConfig, FfiToolsConfig,
+    FfiUsageInfo,
 };
 
 pub fn normalize_model_path(model: &str) -> String {
@@ -63,7 +64,7 @@ pub fn validate_resource_name(name: &str) -> CoreResult<&str> {
         || trimmed.contains('?')
         || trimmed.contains('#')
         || trimmed.chars().any(char::is_whitespace)
-        || trimmed.split('/').any(str::is_empty)
+        || trimmed.split('/').any(|seg| seg.is_empty() || seg == ".")
     {
         return Err(CoreError::Parse {
             detail: "invalid resource name returned by server".to_owned(),
@@ -74,19 +75,55 @@ pub fn validate_resource_name(name: &str) -> CoreResult<&str> {
 
 pub fn is_budget_generation_model(model: &str) -> bool {
     let id = strip_model_prefix(model).to_ascii_lowercase();
-    id.starts_with("gemini-2.5") || id.starts_with("gemini-2.0")
+    id.starts_with("gemini-2.5") || id.starts_with("gemini-2.0") || id.contains("robotics-er-1.")
+}
+
+/// Returns `true` for Gemini 3+ models that support per-part / per-item media resolution
+/// (including image-only `ultra_high`).
+pub(crate) fn supports_per_part_media_resolution(model: &str) -> bool {
+    let id = strip_model_prefix(model).to_ascii_lowercase();
+    parse_gemini_version(&id).is_some_and(|v| v >= (3, 0))
+}
+
+fn is_image_part(part: &FfiPart) -> bool {
+    let mime = match part {
+        FfiPart::InlineData { mime_type, .. } | FfiPart::FileData { mime_type, .. } => {
+            mime_type.as_bytes()
+        }
+        _ => return false,
+    };
+    mime.get(..6)
+        .is_some_and(|prefix| prefix.eq_ignore_ascii_case(b"image/"))
 }
 
 pub fn build_generate_content_body(req: &FfiGenerateRequest) -> CoreResult<Value> {
     let mut root = Map::new();
+    let ultra_high_per_part = req.settings.media_resolution == FfiMediaResolution::UltraHigh
+        && supports_per_part_media_resolution(&req.model);
 
     let contents: Vec<Value> = req
         .contents
         .iter()
         .map(|c| {
+            let parts: Vec<Value> = c
+                .parts
+                .iter()
+                .map(|p| {
+                    let mut val = serialize_part(p);
+                    if ultra_high_per_part && is_image_part(p) {
+                        if let Some(obj) = val.as_object_mut() {
+                            obj.insert(
+                                "mediaResolution".to_owned(),
+                                json!({ "level": "MEDIA_RESOLUTION_ULTRA_HIGH" }),
+                            );
+                        }
+                    }
+                    val
+                })
+                .collect();
             json!({
                 "role": c.role,
-                "parts": c.parts.iter().map(serialize_part).collect::<Vec<_>>(),
+                "parts": parts,
             })
         })
         .collect();
@@ -128,11 +165,12 @@ pub fn build_count_tokens_body(req: &FfiGenerateRequest) -> CoreResult<Value> {
         .as_deref()
         .is_some_and(|s| !s.is_empty())
         || has_any_tool(&req.tools)
+        || req.settings.media_resolution != FfiMediaResolution::Unspecified
         || req
             .settings
             .response_mime_type
             .as_deref()
-            .is_some_and(|s| !s.is_empty())
+            .is_some_and(|s| !s.trim().is_empty())
         || req
             .settings
             .response_schema_json
@@ -199,7 +237,13 @@ fn build_generation_config(model: &str, s: &FfiRunSettings) -> CoreResult<Map<St
     if !s.stop_sequences.is_empty() {
         cfg.insert("stopSequences".to_owned(), json!(s.stop_sequences));
     }
-    if let Some(mr) = media_resolution_to_wire(s.media_resolution) {
+    // Global `generationConfig.mediaResolution` rejects `MEDIA_RESOLUTION_ULTRA_HIGH`; image
+    // parts receive per-part `ULTRA_HIGH` on Gemini 3+, while global falls back to `HIGH`.
+    let global_mr = match s.media_resolution {
+        FfiMediaResolution::UltraHigh => FfiMediaResolution::High,
+        other => other,
+    };
+    if let Some(mr) = media_resolution_to_wire(global_mr) {
         cfg.insert("mediaResolution".to_owned(), Value::String(mr.to_owned()));
     }
     if let Some(mime) = s
@@ -232,12 +276,15 @@ fn build_generation_config(model: &str, s: &FfiRunSettings) -> CoreResult<Map<St
     Ok(cfg)
 }
 
-/// Never emits `thinkingLevel` and `thinkingBudget` simultaneously (Gemini returns HTTP 400).
+/// Never emits `thinkingLevel` and `thinkingBudget` simultaneously (Gemini returns HTTP 400),
+/// and omits `thinkingLevel` on budget-only models (Gemini 2.5 / Robotics-ER 1.x) when a caller
+/// carries over a stale level setting after switching models.
 pub fn build_thinking_config(model: &str, tc: &FfiThinkingConfig) -> Map<String, Value> {
     let mut obj = Map::new();
+    let budget_only = is_budget_generation_model(model);
     match (tc.level, tc.budget_tokens) {
         (Some(lvl), Some(budget)) => {
-            if is_budget_generation_model(model) {
+            if budget_only {
                 obj.insert("thinkingBudget".to_owned(), Value::from(budget));
             } else {
                 obj.insert(
@@ -247,10 +294,12 @@ pub fn build_thinking_config(model: &str, tc: &FfiThinkingConfig) -> Map<String,
             }
         }
         (Some(lvl), None) => {
-            obj.insert(
-                "thinkingLevel".to_owned(),
-                Value::String(thinking_level_to_upper(lvl).to_owned()),
-            );
+            if !budget_only {
+                obj.insert(
+                    "thinkingLevel".to_owned(),
+                    Value::String(thinking_level_to_upper(lvl).to_owned()),
+                );
+            }
         }
         (None, Some(budget)) => {
             obj.insert("thinkingBudget".to_owned(), Value::from(budget));
@@ -742,11 +791,16 @@ pub fn classify_model(wire: ModelWire) -> FfiModelInfo {
         || base_ref.is_some_and(|b| b.starts_with("gemini-3.8-live")))
         && !lower.contains("extended-thinking")
         && !base_ref.is_some_and(|b| b.contains("extended-thinking"));
+    let is_gemini_live_v1 = lower.starts_with("gemini-live-1")
+        || base_ref.is_some_and(|b| b.starts_with("gemini-live-1"));
     let supports_thinking_levels = supports_thinking
         && !is_38_live_no_levels
         && !is_transcribe
         && !is_translate
-        && (version.is_some_and(|v| v >= (3, 0)) || is_nano_banana_levels || is_robotics_levels);
+        && (version.is_some_and(|v| v >= (3, 0))
+            || is_gemini_live_v1
+            || is_nano_banana_levels
+            || is_robotics_levels);
     let supports_thinking_budget = supports_thinking
         && !supports_thinking_levels
         && !is_transcribe
@@ -772,7 +826,7 @@ pub fn classify_model(wire: ModelWire) -> FfiModelInfo {
         && !lower.contains("computer-use");
     let is_standard_live_chat = is_live
         && is_gemini_family
-        && version.is_some_and(|v| v >= (2, 0))
+        && (version.is_some_and(|v| v >= (2, 0)) || is_gemini_live_v1)
         && !is_transcribe
         && !is_translate
         && (!has_methods || can_bidi);
@@ -1004,10 +1058,36 @@ mod tests {
         let g25_live = classify_model(ModelWire {
             name: "models/gemini-2.5-flash-native-audio-preview".to_owned(),
             thinking: Some(true),
-            supported_generation_methods: bidi_methods,
+            supported_generation_methods: bidi_methods.clone(),
             ..Default::default()
         });
         assert_eq!(caps(&g25_live), (false, true, true, true, false));
+
+        // GA Gemini Live 1 supports thinking levels, tools, and media resolution on BidiGenerateContent.
+        let live_v1 = classify_model(ModelWire {
+            name: "models/gemini-live-1".to_owned(),
+            thinking: Some(true),
+            supported_generation_methods: bidi_methods.clone(),
+            ..Default::default()
+        });
+        assert!(live_v1.is_media);
+        assert_eq!(caps(&live_v1), (true, false, true, true, false));
+
+        // Live Duplex 1 (Live Interactions API only) and Transcribe Live 1 stay conservative.
+        let duplex_v1 = classify_model(ModelWire {
+            name: "models/gemini-live-duplex-1".to_owned(),
+            thinking: Some(true),
+            supported_generation_methods: vec!["liveInteractions".to_owned()],
+            ..Default::default()
+        });
+        assert_eq!(caps(&duplex_v1), (false, false, false, false, false));
+
+        let transcribe_live = classify_model(ModelWire {
+            name: "models/gemini-transcribe-live-1".to_owned(),
+            supported_generation_methods: bidi_methods,
+            ..Default::default()
+        });
+        assert_eq!(caps(&transcribe_live), (false, false, false, false, false));
 
         // Nano Banana & robotics thinking variants.
         let nb3 = classify_model(ModelWire {
@@ -1136,8 +1216,78 @@ mod tests {
             "files/abc-123"
         );
         assert!(validate_resource_name("files/../secret").is_err());
+        assert!(validate_resource_name("files/.").is_err());
+        assert!(validate_resource_name(".").is_err());
         assert!(validate_resource_name("files/a?b=1").is_err());
         assert!(validate_resource_name("").is_err());
+    }
+
+    #[test]
+    fn maps_ultra_high_media_resolution_and_budget_only_thinking() {
+        let stale_level = FfiThinkingConfig {
+            level: Some(FfiThinkingLevel::High),
+            budget_tokens: None,
+            include_thoughts: true,
+        };
+        let g25_stale = build_thinking_config("gemini-2.5-flash", &stale_level);
+        assert!(!g25_stale.contains_key("thinkingLevel"));
+        assert!(!g25_stale.contains_key("thinkingBudget"));
+        assert_eq!(g25_stale.get("includeThoughts"), Some(&json!(true)));
+
+        let rob_both = build_thinking_config(
+            "gemini-robotics-er-1.6-preview",
+            &FfiThinkingConfig {
+                level: Some(FfiThinkingLevel::High),
+                budget_tokens: Some(1024),
+                include_thoughts: false,
+            },
+        );
+        assert_eq!(rob_both.get("thinkingBudget"), Some(&json!(1024)));
+        assert!(!rob_both.contains_key("thinkingLevel"));
+
+        let mut req = FfiGenerateRequest {
+            model: "gemini-3.8-flash".to_owned(),
+            contents: vec![FfiContent {
+                role: "user".to_owned(),
+                parts: vec![
+                    FfiPart::InlineData {
+                        mime_type: "image/jpeg".to_owned(),
+                        base64: "AA==".to_owned(),
+                    },
+                    FfiPart::FileData {
+                        mime_type: "video/mp4".to_owned(),
+                        file_uri: "https://example.com/v.mp4".to_owned(),
+                    },
+                ],
+            }],
+            ..Default::default()
+        };
+        req.settings.media_resolution = FfiMediaResolution::UltraHigh;
+        let body = build_generate_content_body(&req).unwrap();
+        assert_eq!(
+            body["generationConfig"]["mediaResolution"],
+            "MEDIA_RESOLUTION_HIGH"
+        );
+        let parts = &body["contents"][0]["parts"];
+        assert_eq!(
+            parts[0]["mediaResolution"]["level"],
+            "MEDIA_RESOLUTION_ULTRA_HIGH"
+        );
+        assert!(parts[1].get("mediaResolution").is_none());
+
+        // countTokens wraps in generateContentRequest when media_resolution is specified.
+        let ct = build_count_tokens_body(&req).unwrap();
+        assert!(ct.get("generateContentRequest").is_some());
+
+        // Gemini 2.5 clamps global ULTRA_HIGH to HIGH without per-part mediaResolution.
+        req.model = "gemini-2.5-pro".to_owned();
+        let body25 = build_generate_content_body(&req).unwrap();
+        assert_eq!(
+            body25["generationConfig"]["mediaResolution"],
+            "MEDIA_RESOLUTION_HIGH"
+        );
+        let p0 = &body25["contents"][0]["parts"][0];
+        assert!(p0.get("mediaResolution").is_none());
     }
 
     #[test]
