@@ -466,25 +466,28 @@ fn redact_header_value(input: &str, header_lower: &str) -> String {
 }
 
 fn redact_bearer_token(input: &str) -> String {
-    const PREFIX: &str = "bearer ";
+    const PREFIX: &str = "bearer";
     let lower = input.to_ascii_lowercase();
     let mut out = String::with_capacity(input.len());
     let mut cursor = 0;
     while let Some(rel) = lower[cursor..].find(PREFIX) {
         let start = cursor + rel;
         let prefix_end = start + PREFIX.len();
-        if !is_key_boundary(input, start) {
+        let after = &input[prefix_end..];
+        let ws_len = after
+            .bytes()
+            .take_while(|&b| b == b' ' || b == b'\t')
+            .count();
+        if !is_key_boundary(input, start) || ws_len == 0 {
             out.push_str(&input[cursor..prefix_end]);
             cursor = prefix_end;
             continue;
         }
-        let after_one = &input[prefix_end..];
-        let extra_ws = after_one.bytes().take_while(|&b| b == b' ').count();
-        out.push_str(&input[cursor..prefix_end + extra_ws]);
-        let tok_slice = &after_one[extra_ws..];
+        out.push_str(&input[cursor..prefix_end + ws_len]);
+        let tok_slice = &after[ws_len..];
         if tok_slice.starts_with(REDACTED_MARKER) {
             out.push_str(REDACTED_MARKER);
-            cursor = prefix_end + extra_ws + REDACTED_MARKER.len();
+            cursor = prefix_end + ws_len + REDACTED_MARKER.len();
         } else {
             let end = tok_slice
                 .find(is_token_delimiter)
@@ -492,7 +495,7 @@ fn redact_bearer_token(input: &str) -> String {
             if end > 0 {
                 out.push_str(REDACTED_MARKER);
             }
-            cursor = prefix_end + extra_ws + end;
+            cursor = prefix_end + ws_len + end;
         }
     }
     out.push_str(&input[cursor..]);
@@ -570,6 +573,14 @@ mod tests {
             "X-Goog-Api-Key: [REDACTED]&API_KEY=[REDACTED]&monkey=keep Bearer  [REDACTED]"
         );
         assert_eq!(sanitize_error_text("cupbearer safe"), "cupbearer safe");
+        assert_eq!(
+            sanitize_error_text("Bearer\ttok_tab bearer\t tok_mix"),
+            "Bearer\t[REDACTED] bearer\t [REDACTED]"
+        );
+        assert_eq!(
+            sanitize_error_text("bearer_token safe cupbearer\tsafe"),
+            "bearer_token safe cupbearer\tsafe"
+        );
     }
 
     #[test]
