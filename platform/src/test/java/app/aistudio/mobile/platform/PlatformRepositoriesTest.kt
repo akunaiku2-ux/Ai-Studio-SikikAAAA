@@ -6,6 +6,7 @@ import android.content.Context
 import android.content.Intent
 import android.content.pm.ActivityInfo
 import android.content.pm.ResolveInfo
+import androidx.core.content.FileProvider
 import androidx.room.Room
 import androidx.test.core.app.ApplicationProvider
 import app.aistudio.mobile.contract.AuthContext
@@ -79,6 +80,21 @@ class PlatformRepositoriesTest {
     @After
     fun tearDown() {
         db.close()
+        clearFileProviderCache()
+    }
+
+    /**
+     * FileProvider meng-cache PathStrategy secara statis per-authority; di
+     * Robolectric cacheDir berbeda per metode tes, jadi strategi dari metode
+     * sebelumnya akan menolak berkas metode berikutnya ("Failed to find
+     * configured root"). Bersihkan antar-tes (test-only, refleksi).
+     */
+    private fun clearFileProviderCache() {
+        runCatching {
+            val field = FileProvider::class.java.getDeclaredField("sCache")
+            field.isAccessible = true
+            (field.get(null) as MutableMap<*, *>).clear()
+        }
     }
 
     private fun deps(): UiDependencies =
