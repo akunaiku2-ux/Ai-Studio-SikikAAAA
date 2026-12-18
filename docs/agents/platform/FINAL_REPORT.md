@@ -214,3 +214,40 @@ katalog vs RESEARCH, dan keadaan akhir `main` sebelum penutupan ini.
 Sisa di luar wewenang platform tidak berubah: B-1 (Client ID + SHA-1
 pemilik proyek), B-2 (keystore release opsional), B-6 (token uji 7 hari),
 AGP 9.5 treaty (Issue #29), instrumentasi emulator (blocker ABI B-7).
+
+## Addendum-3 — audit lanjutan di atas `main` terkini (D24)
+
+Sesi lanjutan menjalankan audit B.8.4 baru terhadap prompt Bagian C
+kalimat-per-kalimat di atas `main` terkini. Satu celah cakupan
+bukti ditemukan dan dikunci, disertai dua penguatan CI:
+
+- **FileProvider (C.6) diverifikasi end-to-end dan dikunci tes** —
+  `export()` dan `openInExternalBrowser()` pada
+  `ArtifactRepositoryImpl` memakai `FileProvider.getUriForFile`.
+  Deklarasi provider ternyata sudah ada dan benar di manifest
+  library `:platform` (authority `${applicationId}.fileprovider`,
+  `file_paths.xml` hanya `cacheDir/artifacts/` + `cacheDir/web/`),
+  diwarisi `:app` lewat manifest merger. Temuan nyatanya adalah
+  ketiadaan bukti: tidak ada tes yang menyentuh jalur ini.
+  Ditambahkan `FileProviderManifestTest` di `:app` yang
+  memverifikasi merged-manifest (provider + meta-data +
+  `getUriForFile` ke `cacheDir/artifacts`). Deklarasi duplikat di
+  manifest `:app` sempat ditambahkan lalu dibatalkan — CI
+  membuktikan merger menolak meta-data `FILE_PROVIDER_PATHS` ganda
+  (`processDebugMainManifest` gagal deterministik).
+- **Keep `AiStudioDatabase_Impl`** ditambahkan ke proguard (Room
+  memuat impl database lewat refleksi nama kelas; rule lama hanya
+  menjaga kelas abstraknya).
+- **Smoke-check R8 (C.4)** ditambahkan ke langkah verifikasi APK
+  CI: dex wajib memuat marker `uniffi/aistudio_core/` dan
+  `AiStudioDatabase_Impl`, tercatat di ringkasan job.
+- Langkah CI "Diagnose assemble output" dibatasi `failure()`
+  (hemat kuota per audit C.8.3); log diagnostiknya tetap dikonsumsi
+  langkah komentar diagnostik saat build gagal.
+
+Seluruh perbaikan berada di wilayah platform (`app/**`, `proguard/**`,
+workflow `android-build.yml`, dokumen platform) dan diverifikasi
+oleh CI pada PR yang memuat addendum ini. Tidak ada perubahan
+kontrak; tidak ada temuan lain pada putaran audit ini (pencarian
+sesi UI terkonfirmasi berbasis judul sesuai D22, `SyncWorker`
+terjadwal dari `MainActivity`, backlog kosong, CI `main` hijau).

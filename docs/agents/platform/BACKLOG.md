@@ -156,3 +156,26 @@ uji 7 hari), AGP 9.5 treaty (Issue #29), instrumentasi emulator (B-7).
 - [x] Issue #47 (UI→Platform): runtime Robolectric dipin offline via
       Gradle di :platform/:app (PR #50) — tidak ada lagi unduhan
       android-all dari Maven Central saat tes.
+
+## Lanjutan — audit B.8.4 sesi baru di atas `main` terkini
+
+- [x] FileProvider (C.6): deklarasi ternyata sudah benar di
+      manifest library `:platform` (authority + `file_paths`
+      artifacts/web) dan diwarisi `:app` lewat merger — deklarasi
+      duplikat di `:app` terbukti gagal merger di CI sehingga
+      dibatalkan; ditambahkan tes penjaga merged-manifest
+      `FileProviderManifestTest` di `:app` (sebelumnya tidak ada
+      tes yang menyentuh jalur ekspor) (D24).
+- [x] Keep eksplisit `AiStudioDatabase_Impl` di proguard (Room
+      memuat impl lewat refleksi nama) (D24).
+- [x] Smoke-check R8 di CI per C.4: dex APK wajib memuat marker
+      `uniffi/aistudio_core/` dan `AiStudioDatabase_Impl`; tercatat
+      di ringkasan job (D24).
+- [x] Langkah "Diagnose assemble output" dibatasi `failure()`
+      (hemat kuota C.8.3; log diag tetap terpakai saat gagal) (D24).
+- Verifikasi ulang bersih: pencarian sesi oleh UI memakai
+  `chats.sessions(query)` berbasis judul (D22 tetap berlaku, FTS
+  konten belum dibutuhkan UI); `SyncWorker` terjadwal dari
+  `MainActivity`; CI `main` hijau pada commit platform terkini;
+  Issue #29 (AGP 9.5) tetap pekerjaan treaty terjadwal, bukan
+  tunggakan platform.

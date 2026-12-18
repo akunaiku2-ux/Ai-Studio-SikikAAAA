@@ -208,7 +208,8 @@ jobs:
                       print(f"::notice::apk-lain: {candidate}")
               sys.exit(1)
           apk = apks[0]
-          names = zipfile.ZipFile(apk).namelist()
+          zf = zipfile.ZipFile(apk)
+          names = zf.namelist()
           sos = [n for n in names if n.endswith(".so")]
           bad = [n for n in sos if not n.startswith("lib/arm64-v8a/")]
           for line in sos:
@@ -217,6 +218,19 @@ jobs:
               for line in bad:
                   print(f"::error::Library .so non-arm64-v8a di APK: {line}")
               sys.exit(1)
+          # Smoke-check R8 (C.4): kelas kunci yang di-keep/di-refleksi wajib
+          # hadir dengan nama aslinya di dex. Tanpa ini, release yang
+          # ter-obfuskasi berlebih bisa lolos CI lalu crash di runtime
+          # (mis. Room memuat AiStudioDatabase_Impl lewat refleksi nama).
+          dex_bytes = b"".join(zf.read(n) for n in names if n.startswith("classes") and n.endswith(".dex"))
+          markers = [b"uniffi/aistudio_core/", b"AiStudioDatabase_Impl"]
+          missing = [m for m in markers if m not in dex_bytes]
+          for m in markers:
+              print(f"dex-marker {m.decode()}: {'OK' if m in dex_bytes else 'HILANG'}")
+          if missing:
+              for m in missing:
+                  print(f"::error::Marker kelas kunci hilang dari dex: {m.decode()}")
+              sys.exit(1)
           summary_path = os.environ.get("GITHUB_STEP_SUMMARY", "")
           if summary_path:
               with open(summary_path, "a", encoding="utf-8") as fh:
@@ -224,6 +238,7 @@ jobs:
                   fh.write(f"- Berkas: {apk.name}\n")
                   size_bytes = apk.stat().st_size
                   fh.write(f"- Ukuran: {size_bytes} bytes ({size_bytes / 1048576:.2f} MB)\n")
+                  fh.write("- Smoke-check dex: uniffi/aistudio_core + AiStudioDatabase_Impl hadir\n")
                   if sos:
                       fh.write("- Native libraries: hanya lib/arm64-v8a/\n")
                       for line in sos:
@@ -294,6 +309,16 @@ jobs:
               hits = [l for l in p.read_text(errors="replace").splitlines() if needle in l]
               return "\n".join(hits[:limit]) if hits else "(tidak ditemukan)"
 
+          def around(path, needle="What went wrong", after=18):
+              p = pathlib.Path(path)
+              if not p.exists():
+                  return f"(tidak ada: {path})"
+              lines = p.read_text(errors="replace").splitlines()
+              for i, l in enumerate(lines):
+                  if needle in l:
+                      return "\n".join(lines[max(0, i - 2): i + after])
+              return "(tidak ditemukan)"
+
           def test_summaries():
               import xml.etree.ElementTree as ET
               out = []
@@ -323,6 +348,21 @@ jobs:
               "#### Baris error kompilasi (test log)",
               "```",
               grep_lines("/tmp/gradle-test.log", "e: file://", 80),
+              "```",
+              "",
+              "#### FAILURE (test log)",
+              "```",
+              around("/tmp/gradle-test.log"),
+              "```",
+              "",
+              "#### FAILURE (lint log)",
+              "```",
+              around("/tmp/gradle-lint.log"),
+              "```",
+              "",
+              "#### FAILURE (assemble log)",
+              "```",
+              around("/tmp/gradle-assemble.log"),
               "```",
               "",
               "#### Baris error kompilasi (assemble log)",

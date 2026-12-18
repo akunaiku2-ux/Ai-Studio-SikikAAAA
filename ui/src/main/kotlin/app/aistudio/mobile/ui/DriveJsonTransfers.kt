@@ -96,9 +96,19 @@ internal fun readPromptJson(input: InputStream, limit: Int = 4 * 1024 * 1024): S
     while (true) {
         val count = input.read(buffer)
         if (count < 0) break
-        if (count > remaining) throw JsonSizeLimit()
-        output.write(buffer, 0, count)
-        remaining -= count
+        if (count == 0) {
+            // A broken or non-blocking provider may return zero despite a non-empty buffer.
+            // Consume one byte to guarantee progress instead of spinning forever.
+            val byte = input.read()
+            if (byte < 0) break
+            if (remaining == 0) throw JsonSizeLimit()
+            output.write(byte)
+            remaining--
+        } else {
+            if (count > remaining) throw JsonSizeLimit()
+            output.write(buffer, 0, count)
+            remaining -= count
+        }
     }
     return Charsets.UTF_8.newDecoder().decode(java.nio.ByteBuffer.wrap(output.toByteArray())).toString().removePrefix("\uFEFF")
 }
