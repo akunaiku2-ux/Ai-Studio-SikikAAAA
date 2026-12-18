@@ -105,8 +105,7 @@ class AccountRepositoryImpl(
                 isActive = true,
                 createdAtMillis = existing?.createdAtMillis ?: System.currentTimeMillis(),
             )
-            db.accountDao().clearActive()
-            db.accountDao().upsert(entity)
+            activateAccount(entity)
             Result.success(entity.toDomain())
         } catch (e: CancellationException) {
             throw e
@@ -123,11 +122,20 @@ class AccountRepositoryImpl(
 
     override suspend fun switchTo(accountId: String) {
         val entity = db.accountDao().getById(accountId) ?: return
-        // Reset state akun lama (stream chat + sesi Live) sebelum berpindah,
-        // agar tidak ada pekerjaan akun sebelumnya yang tertinggal (C.5.1).
-        onAccountStateReset()
+        activateAccount(entity.copy(isActive = true))
+    }
+
+    /**
+     * Jadikan [entity] akun aktif. Bila akun aktif sebelumnya adalah akun
+     * yang berbeda, state berjalan akun lama direset dulu (C.5.1, D25) —
+     * dipakai bersama oleh switchTo dan signIn agar kedua jalur peralihan
+     * akun berperilaku identik; masuk ulang ke akun yang sama tidak
+     * mengganggu stream/sesi yang sedang berjalan atas nama akun itu.
+     */
+    private suspend fun activateAccount(entity: AccountEntity) {
+        if (db.accountDao().getActive()?.id != entity.id) onAccountStateReset()
         db.accountDao().clearActive()
-        db.accountDao().upsert(entity.copy(isActive = true))
+        db.accountDao().upsert(entity)
     }
 
     override suspend fun signOut(accountId: String) {

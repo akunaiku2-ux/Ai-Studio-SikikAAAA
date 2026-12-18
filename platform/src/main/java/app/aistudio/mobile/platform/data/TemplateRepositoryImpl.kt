@@ -45,8 +45,11 @@ class TemplateRepositoryImpl(
     }
 
     override suspend fun delete(id: String) {
-        // Templat bawaan tidak ada di Room; delete hanya berdampak pada templat pengguna.
-        db.templateDao().deleteById(id)
+        // Templat bawaan tidak ada di Room; delete hanya berdampak pada templat
+        // pengguna milik akun aktif (isolasi per akun, C.5.3) — tanpa akun
+        // aktif tidak ada yang boleh terhapus.
+        val accountId = authProvider.activeAccountId() ?: return
+        db.templateDao().deleteForAccountAndId(accountId, id)
     }
 
     private fun TemplateEntity.toDomain(): PromptTemplate = PromptTemplate(

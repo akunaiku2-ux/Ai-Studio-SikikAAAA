@@ -370,3 +370,46 @@ Keputusan (satu PR platform, tanpa perubahan kontrak):
   CameraX yang wajib ada meski tanpa impor langsung — mencegah
   penghapusan keliru pada audit kebersihan berikutnya
   (`room-ktx` terverifikasi terpakai via `withTransaction`).
+
+## D27 — Hook reset akun menyatu di activateAccount; delete ter-scope akun; DataStore korup → default
+
+Audit sesi ini meneruskan keluarga temuan isolasi D25 dan menemukan
+tiga celah sejenis plus satu kerapuhan:
+
+- **`signIn` melewati reset akun**: jalur masuk/beralih akun via
+  Credential Manager mengganti akun aktif tanpa memanggil hook
+  D25, sehingga stream/Live akun lama tetap berjalan di bawah
+  akun baru — celah yang sama dengan yang diperbaiki D25, lewat
+  pintu lain.
+- **Delete tak ter-scope akun**: `TemplateDao.deleteById` dan
+  `ChatRepositoryImpl.deleteSession` menghapus berdasarkan id
+  saja. Praktisnya UI hanya melihat milik akun aktif, tetapi
+  mandat C.5.3 ("semua query terisolasi per akun") dilanggar pada
+  jalur destruktif; id basi lintas-akun akan terhapus senyap.
+- **DataStore tanpa jaring pengaman**: `PreferencesRepositoryImpl.ui`
+  tidak menangani berkas korup — satu `CorruptionException`
+  menghentikan pengoleksi UI tanpa jalan keluar.
+
+Keputusan (satu PR platform, tanpa perubahan kontrak):
+
+- Helper bersama `activateAccount(entity)` dipakai `switchTo`
+  dan `signIn`: reset state lama hanya bila akun aktif benar-benar
+  berganti (masuk ulang ke akun yang sama tidak mengganggu
+  stream berjalan atas namanya); hook D25 tak berubah semantiknya
+  untuk peralihan nyata.
+- Hapus templat kini `deleteForAccountAndId` (query lama
+  `deleteById` dihapus dari DAO); `deleteSession` menolak no-op
+  bila sesi bukan milik akun aktif.
+- `ui` DataStore dibungkus `.catch`: `IOException` (termasuk
+  korupsi) jatuh ke `emptyPreferences()` (default), error lain
+  diteruskan. Keterbatasan yang diterima: tulis setelah korup
+  tetap gagal sampai proses restart (file dibaca ulang segar) —
+  jalur baca (yang dipakai UI terus-menerus) dan itulah yang
+  dilindungi.
+- Dependensi tes `androidx.test.ext:junit` dihapus dari
+  `:platform`: tidak ada impornya di mana pun dan tidak ada
+  source set `androidTest` di seluruh repo (B-7).
+- Tes regresi: `switchToSameAccount_keepsActiveStreamRunning`,
+  `templateDelete_scopedToActiveAccount`,
+  `deleteSession_otherAccountSessionUntouched`,
+  `preferencesCorruptFile_fallsBackToDefaults`.

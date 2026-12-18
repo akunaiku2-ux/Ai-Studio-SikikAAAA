@@ -322,3 +322,43 @@ selama panggilan dan sesi Live sudah ditutup deterministik saat
 aplikasi latar (D23), sehingga degradasi saat interupsi lewat
 latar-tertutup sudah ter-cover; penanganan eksplisit per perubahan fokus
 dinilai tak sebanding risikonya untuk hasil saat ini.
+
+## Addendum-6 — activateAccount bersama; delete ter-scope akun; DataStore korup → default (D27)
+
+Audit sesi berikutnya memperluas keluarga temuan isolasi D25 ke
+jalur-jalur transisi akun lain dan menemukan tiga celah:
+
+- **`signIn` melewati reset akun**: peralihan akun lewat
+  Credential Manager mengganti akun aktif tanpa memanggil hook
+  D25 — stream/Live akun lama tetap berjalan. Kini `switchTo` dan
+  `signIn` berbagi helper `activateAccount(...)`: reset state
+  hanya bila akun aktif berubah, sehingga masuk ulang ke akun
+  yang sama tidak mengganggu stream yang sedang berjalan.
+- **Penghapusan tak ter-scope**: `TemplateDao.deleteById` dan
+  `deleteSession` menghapus berdasarkan id lintas-akun. Kini
+  `deleteForAccountAndId(accountId, id)` (query lama dihapus dari
+  DAO) dan `deleteSession` menolak no-op untuk sesi bukan milik
+  akun aktif — sesuai mandat C.5.3 bahwa semua query terisolasi
+  per akun, termasuk jalur destruktif.
+- **DataStore korup menghentikan UI**: `Preferences.ui` kini
+  membungkus `.catch` — `IOException`/korupsi jatuh ke
+  `emptyPreferences()` (default) mengikuti pola resmi DataStore.
+  Keterbatasan yang diterima dan dicatat di D27: penulisan setelah
+  korup tetap gagal sampai restart proses; jalur baca yang
+  diandalkan UI itulah yang dilindungi.
+
+Sekalian: dependensi tes `androidx.test.ext:junit` dihapus dari
+`:platform` (tak ada impor maupun source set `androidTest`).
+Empat tes regresi baru: `switchToSameAccount_keepsActiveStreamRunning`,
+`templateDelete_scopedToActiveAccount`,
+`deleteSession_otherAccountSessionUntouched`,
+`preferencesCorruptFile_fallsBackToDefaults`.
+
+Area lain yang terverifikasi bersih putaran ini: seluruh Flow
+per-akun (`sessions`, `models`, `templates`) reaktif terhadap
+ganti akun via `observeActive().flatMapLatest`;
+`SecureStore.clearAccount` menghapus seluruh berkas prefs akun
+secara sinkron (`commit()`); semua cabang kegagalan `signIn`
+berpesan Indonesia yang ramah; `paths:` workflow `ui-checks`
+lengkap termasuk `contract/**` sehingga tidak ada temuan yang
+perlu dieskalasikan ke Agen UI.
