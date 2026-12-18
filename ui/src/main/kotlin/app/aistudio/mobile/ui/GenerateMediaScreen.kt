@@ -113,7 +113,7 @@ internal fun GenerateMediaScreen(deps: UiDependencies, onBack: () -> Unit) {
                     }
                     if (results.isEmpty()) notice = R.string.media_no_results
                 } catch (e: CancellationException) { throw e }
-                catch (_: Exception) { notice = R.string.media_failure }
+                catch (e: Exception) { notice = mediaGenerationErrorMessage(e) }
                 finally { generation = null }
             }
             generation?.start()
@@ -184,6 +184,15 @@ private fun PlaybackPreview(result: MediaEvent.Result) {
             modifier = Modifier.fillMaxWidth().height(if (result.mimeType.startsWith("video/")) 240.dp else 100.dp))
     }
     if (failed) Text(stringResource(R.string.media_preview_failure), Modifier.semantics { liveRegion = LiveRegionMode.Polite })
+}
+
+/** Present safe, actionable messages without displaying repository error details. */
+internal fun mediaGenerationErrorMessage(error: Throwable): Int = when (error) {
+    is CoreError.Unauthorized, is CoreError.Forbidden -> R.string.chat_auth_error
+    is CoreError.Network, is CoreError.Timeout -> R.string.chat_network_error
+    is CoreError.RateLimited -> R.string.chat_quota_error
+    is CoreError.Cancelled -> R.string.media_cancelled
+    else -> R.string.media_failure
 }
 
 /** Media3 reports decoder and source failures asynchronously, after prepare() returns. */
