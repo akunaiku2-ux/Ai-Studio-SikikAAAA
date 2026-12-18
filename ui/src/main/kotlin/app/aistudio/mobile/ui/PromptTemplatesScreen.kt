@@ -26,6 +26,13 @@ import java.util.UUID
 
 @Composable
 internal fun PromptTemplatesScreen(deps: UiDependencies, onBack: () -> Unit, openChat: (String) -> Unit) {
+    val account by deps.accounts.active.collectAsState(null)
+    // Discard editors, confirmations and in-flight screen work when the account changes.
+    key(account?.id) { AccountTemplatesScreen(deps, onBack, openChat) }
+}
+
+@Composable
+private fun AccountTemplatesScreen(deps: UiDependencies, onBack: () -> Unit, openChat: (String) -> Unit) {
     val scope = rememberCoroutineScope()
     var search by rememberSaveable { mutableStateOf("") }
     var editor by rememberSaveable { mutableStateOf<String?>(null) }
