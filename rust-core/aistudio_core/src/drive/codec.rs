@@ -682,7 +682,11 @@ pub fn parse_part(val: &Value) -> Option<FfiPart> {
     }
     if let Some(fc) = obj.get("functionCall").and_then(Value::as_object) {
         let name = fc.get("name").and_then(Value::as_str)?.to_owned();
-        let args = fc.get("args").cloned().unwrap_or(Value::Object(Map::new()));
+        let args = fc
+            .get("args")
+            .filter(|v| !v.is_null())
+            .cloned()
+            .unwrap_or(Value::Object(Map::new()));
         let args_json = serde_json::to_string(&args).unwrap_or_else(|_| "{}".to_owned());
         return Some(FfiPart::FunctionCall { name, args_json });
     }
@@ -690,6 +694,7 @@ pub fn parse_part(val: &Value) -> Option<FfiPart> {
         let name = fr.get("name").and_then(Value::as_str)?.to_owned();
         let resp = fr
             .get("response")
+            .filter(|v| !v.is_null())
             .cloned()
             .unwrap_or(Value::Object(Map::new()));
         let response_json = serde_json::to_string(&resp).unwrap_or_else(|_| "{}".to_owned());
@@ -1263,5 +1268,24 @@ mod tests {
         assert_eq!(parts[0]["thoughtSignature"], "sig-only");
         assert_eq!(parts[1]["executableCode"]["code"], "print(1)");
         assert_eq!(parts[1]["thoughtSignature"], "sig-exec");
+
+        let null_call = serde_json::json!({"functionCall": {"name": "ping", "args": null}});
+        assert_eq!(
+            parse_part(&null_call),
+            Some(FfiPart::FunctionCall {
+                name: "ping".to_owned(),
+                args_json: "{}".to_owned(),
+            })
+        );
+        let null_resp = serde_json::json!({
+            "functionResponse": {"name": "ping", "response": null}
+        });
+        assert_eq!(
+            parse_part(&null_resp),
+            Some(FfiPart::FunctionResponse {
+                name: "ping".to_owned(),
+                response_json: "{}".to_owned(),
+            })
+        );
     }
 }

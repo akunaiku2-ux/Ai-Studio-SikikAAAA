@@ -120,14 +120,15 @@ impl GeminiClient {
                 () = cancel.cancelled() => {
                     return Err(CoreError::Cancelled { partial_text });
                 }
-                chunk = tokio::time::timeout(chunk_timeout, resp.chunk()) => {
-                    chunk.map_err(|_| CoreError::Timeout)?
-                }
+                chunk = tokio::time::timeout(chunk_timeout, resp.chunk()) => chunk,
             };
 
-            let maybe_bytes = next.map_err(CoreError::from_reqwest)?;
-            let Some(bytes) = maybe_bytes else {
-                break;
+            let bytes = match next {
+                Ok(Ok(Some(b))) => b,
+                Ok(Ok(None)) => break,
+                Ok(Err(_)) | Err(_) if finished => break,
+                Err(_) => return Err(CoreError::Timeout),
+                Ok(Err(e)) => return Err(CoreError::from_reqwest(e)),
             };
 
             for sse in parser.push(&bytes)? {
@@ -671,6 +672,51 @@ mod tests {
         assert!(matches!(
             &key_err,
             CoreError::Unauthorized { detail } if !detail.contains("test-secret-key")
+        ));
+    }
+
+    #[tokio::test]
+    async fn stream_generate_ignores_trailing_eof_after_finished() {
+        use tokio::io::{AsyncReadExt, AsyncWriteExt};
+        use tokio::net::TcpListener;
+
+        let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
+        let addr = listener.local_addr().unwrap();
+        tokio::spawn(async move {
+            let (mut sock, _) = listener.accept().await.unwrap();
+            let mut req_buf = Vec::new();
+            let mut tmp = [0u8; 4096];
+            while !req_buf.windows(4).any(|w| w == b"\r\n\r\n") {
+                let n = sock.read(&mut tmp).await.unwrap();
+                if n == 0 {
+                    break;
+                }
+                req_buf.extend_from_slice(&tmp[..n]);
+            }
+            let body = "data: {\"candidates\":[{\"finishReason\":\"STOP\"}]}\n\n";
+            let head = format!(
+                "HTTP/1.1 200 OK\r\ncontent-type: text/event-stream\r\ncontent-length: {}\r\n\r\n",
+                body.len() + 64
+            );
+            let _ = sock.write_all(head.as_bytes()).await;
+            let _ = sock.write_all(body.as_bytes()).await;
+            let _ = sock.flush().await;
+            let _ = sock.shutdown().await;
+        });
+
+        let client = mock_gemini(&format!("http://{addr}"));
+        let req = FfiGenerateRequest {
+            model: "gemini-3.8-flash".to_owned(),
+            ..Default::default()
+        };
+        let mut events = Vec::new();
+        client
+            .stream_generate(&auth(), &req, &CancelToken::new(), |ev| events.push(ev))
+            .await
+            .unwrap();
+        assert!(matches!(
+            events.as_slice(),
+            [FfiStreamEvent::Finished { reason }] if reason == "STOP"
         ));
     }
 
