@@ -41,6 +41,7 @@ pub trait FfiMediaListener: Send + Sync + Debug {
 #[uniffi::export(foreign)]
 pub trait FfiLiveListener: Send + Sync + Debug {
     fn on_event(&self, event: FfiLiveEvent);
+    fn on_closed(&self);
 }
 
 #[derive(Debug, uniffi::Object)]
@@ -207,7 +208,15 @@ impl FfiCoreBridge {
     ) -> CoreResult<Arc<FfiLiveChannel>> {
         let cfg = Arc::clone(&self.cfg);
         runtime::run_on_runtime(async move {
-            let handle = live::connect(cfg, &auth, config, move |ev| listener.on_event(ev)).await?;
+            let listener_close = Arc::clone(&listener);
+            let handle = live::connect_with_close(
+                cfg,
+                &auth,
+                config,
+                move |ev| listener.on_event(ev),
+                move || listener_close.on_closed(),
+            )
+            .await?;
             Ok(Arc::new(FfiLiveChannel {
                 inner: Arc::new(handle),
             }))

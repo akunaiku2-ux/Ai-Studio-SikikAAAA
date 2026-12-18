@@ -142,6 +142,7 @@ where
     let mut latest_event_id: Option<String> = None;
     let mut last_sse_id: Option<String> = None;
     let mut finished = false;
+    let mut terminal_status: Option<String> = None;
     const MAX_STREAM_RESUMES: usize = 3;
     let mut resume_count = 0usize;
     let mut last_resumed_event_id: Option<String> = None;
@@ -446,6 +447,9 @@ where
                         Some("cancelled") => {
                             return Err(CoreError::Cancelled { partial_text });
                         }
+                        Some(st @ ("incomplete" | "requires_action")) => {
+                            terminal_status = Some(st.to_ascii_uppercase());
+                        }
                         _ => {}
                     }
                 }
@@ -460,7 +464,7 @@ where
                         "interaction error during streaming",
                     ));
                 }
-                "interaction.completed" | "interaction.complete" => {
+                "interaction.completed" | "interaction.complete" | "interaction.incomplete" => {
                     let interaction = val.get("interaction").unwrap_or(&val);
                     if interaction_id.is_none() {
                         if let Some(id) = interaction
@@ -481,10 +485,15 @@ where
                     }
                     if !finished {
                         finished = true;
+                        let default_reason = if ev_type == "interaction.incomplete" {
+                            "INCOMPLETE"
+                        } else {
+                            "STOP"
+                        };
                         let reason = interaction
                             .get("status")
                             .and_then(Value::as_str)
-                            .unwrap_or("STOP")
+                            .unwrap_or(default_reason)
                             .to_ascii_uppercase();
                         on_event(FfiStreamEvent::Finished { reason });
                     }
@@ -528,7 +537,7 @@ where
     }
     if !finished {
         on_event(FfiStreamEvent::Finished {
-            reason: "STOP".to_owned(),
+            reason: terminal_status.unwrap_or_else(|| "STOP".to_owned()),
         });
     }
     Ok(())
@@ -1907,5 +1916,75 @@ mod tests {
             "expected resume from j-2, got: {first_line}"
         );
         assert_eq!(text, "ab");
+    }
+
+    #[tokio::test]
+    async fn stream_preserves_incomplete_terminal_status() {
+        let server = MockServer::start().await;
+        let client = mock_gemini(&server.uri());
+        let sse = concat!(
+            "event: interaction.created\n",
+            "data: {\"event_type\":\"interaction.created\",\"interaction\":{\"id\":\"int-inc\"}}\n\n",
+            "event: step.delta\n",
+            "data: {\"event_type\":\"step.delta\",\"index\":0,\"delta\":{\"type\":\"text\",\"text\":\"cut\"}}\n\n",
+            "event: interaction.status_update\n",
+            "data: {\"event_type\":\"interaction.status_update\",\"status\":\"incomplete\"}\n\n",
+        );
+        Mock::given(method("POST"))
+            .and(path("/v1beta/interactions"))
+            .respond_with(
+                ResponseTemplate::new(200)
+                    .insert_header("content-type", "text/event-stream")
+                    .set_body_string(sse),
+            )
+            .expect(1)
+            .mount(&server)
+            .await;
+
+        let req = FfiGenerateRequest {
+            model: "gemini-3.8-flash".to_owned(),
+            use_interactions_api: true,
+            ..FfiGenerateRequest::default()
+        };
+        let mut reason = String::new();
+        stream_generate(&client, &auth(), &req, &CancelToken::new(), |ev| {
+            if let FfiStreamEvent::Finished { reason: r } = ev {
+                reason = r;
+            }
+        })
+        .await
+        .unwrap();
+        assert_eq!(reason, "INCOMPLETE");
+
+        let server2 = MockServer::start().await;
+        let client2 = mock_gemini(&server2.uri());
+        let sse2 = concat!(
+            "event: interaction.incomplete\n",
+            "data: {\"event_type\":\"interaction.incomplete\",\"interaction\":",
+            "{\"id\":\"int-inc2\",\"usage\":{\"total_input_tokens\":2,\"total_output_tokens\":5,\"total_tokens\":7}}}\n\n",
+        );
+        Mock::given(method("POST"))
+            .and(path("/v1beta/interactions"))
+            .respond_with(
+                ResponseTemplate::new(200)
+                    .insert_header("content-type", "text/event-stream")
+                    .set_body_string(sse2),
+            )
+            .mount(&server2)
+            .await;
+
+        let mut reason2 = String::new();
+        let mut got_usage = None;
+        stream_generate(&client2, &auth(), &req, &CancelToken::new(), |ev| {
+            if let FfiStreamEvent::Finished { reason: r } = ev {
+                reason2 = r;
+            } else if let FfiStreamEvent::Usage { usage } = ev {
+                got_usage = Some(usage);
+            }
+        })
+        .await
+        .unwrap();
+        assert_eq!(reason2, "INCOMPLETE");
+        assert_eq!(got_usage.unwrap().total_tokens, 7);
     }
 }

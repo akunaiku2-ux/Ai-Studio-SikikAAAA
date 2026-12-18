@@ -113,20 +113,42 @@ async fn generate_image<F: FnMut(FfiMediaEvent)>(
 
     if short.starts_with("imagen") {
         let url = format!("{}/v1beta/{model_path}:predict", client.cfg.gemini_base_url);
+        let mut params = Map::new();
+        params.insert("sampleCount".to_owned(), json!(count.max(1)));
+        let ratio = aspect_ratio.trim();
+        if !ratio.is_empty() {
+            params.insert("aspectRatio".to_owned(), json!(ratio));
+        }
         let body = json!({
             "instances": [{ "prompt": prompt }],
-            "parameters": {
-                "sampleCount": count.max(1),
-                "aspectRatio": aspect_ratio,
-            }
+            "parameters": Value::Object(params),
         });
         let val = client.post_json_with_retry(&url, api_key, &body).await?;
+        if let Some(err_val) = val.get("error").filter(|v| !v.is_null()) {
+            return Err(CoreError::from_api_error_value(
+                err_val,
+                "image generation failed",
+            ));
+        }
         let preds = val
             .get("predictions")
             .and_then(Value::as_array)
             .filter(|a| !a.is_empty())
-            .ok_or_else(|| CoreError::Parse {
-                detail: "missing predictions in Imagen response".to_owned(),
+            .ok_or_else(|| {
+                if let Some(reason) = val
+                    .get("raiFilteredReason")
+                    .and_then(Value::as_str)
+                    .map(str::trim)
+                    .filter(|s| !s.is_empty())
+                {
+                    CoreError::BadRequest {
+                        detail: sanitize_error_text(reason),
+                    }
+                } else {
+                    CoreError::Parse {
+                        detail: "missing predictions in Imagen response".to_owned(),
+                    }
+                }
             })?;
         for pred in preds {
             let b64 = pred
@@ -135,11 +157,7 @@ async fn generate_image<F: FnMut(FfiMediaEvent)>(
                 .ok_or_else(|| CoreError::Parse {
                     detail: "missing bytesBase64Encoded in Imagen prediction".to_owned(),
                 })?;
-            let mime = pred
-                .get("mimeType")
-                .and_then(Value::as_str)
-                .unwrap_or("image/png")
-                .to_owned();
+            let mime = non_empty_mime(pred.get("mimeType"), "image/png");
             let bytes = decode_base64(b64)?;
             on_event(FfiMediaEvent::Result {
                 mime_type: mime,
@@ -156,10 +174,10 @@ async fn generate_image<F: FnMut(FfiMediaEvent)>(
     );
     let mut gen_cfg = Map::new();
     gen_cfg.insert("responseModalities".to_owned(), json!(["IMAGE"]));
-    gen_cfg.insert(
-        "imageConfig".to_owned(),
-        json!({ "aspectRatio": aspect_ratio }),
-    );
+    let ratio = aspect_ratio.trim();
+    if !ratio.is_empty() {
+        gen_cfg.insert("imageConfig".to_owned(), json!({ "aspectRatio": ratio }));
+    }
     if count > 1 && !short.contains("nano-banana") && !supports_per_part_media_resolution(model) {
         gen_cfg.insert("candidateCount".to_owned(), json!(count));
     }
@@ -201,9 +219,14 @@ async fn generate_video<F: FnMut(FfiMediaEvent)>(
         );
     }
 
+    let mut params = Map::new();
+    let ratio = aspect_ratio.trim();
+    if !ratio.is_empty() {
+        params.insert("aspectRatio".to_owned(), json!(ratio));
+    }
     let body = json!({
         "instances": [Value::Object(instance)],
-        "parameters": { "aspectRatio": aspect_ratio },
+        "parameters": Value::Object(params),
     });
 
     let mut op = client.post_json_with_retry(&url, api_key, &body).await?;
@@ -255,18 +278,16 @@ async fn generate_video<F: FnMut(FfiMediaEvent)>(
         .or_else(|| response.get("generatedSamples"))
         .or_else(|| response.get("videos"))
         .and_then(Value::as_array)
-        .ok_or_else(|| CoreError::Parse {
-            detail: "missing generatedSamples in Veo response".to_owned(),
+        .ok_or_else(|| {
+            veo_filtered_error(response).unwrap_or_else(|| CoreError::Parse {
+                detail: "missing generatedSamples in Veo response".to_owned(),
+            })
         })?;
 
     let mut emitted = false;
     for sample in samples {
         let video = sample.get("video").unwrap_or(sample);
-        let mime = video
-            .get("mimeType")
-            .and_then(Value::as_str)
-            .unwrap_or("video/mp4")
-            .to_owned();
+        let mime = non_empty_mime(video.get("mimeType"), "video/mp4");
         if let Some(b64) = video.get("bytesBase64Encoded").and_then(Value::as_str) {
             on_event(FfiMediaEvent::Result {
                 mime_type: mime,
@@ -284,9 +305,10 @@ async fn generate_video<F: FnMut(FfiMediaEvent)>(
     }
 
     if !emitted {
-        return Err(CoreError::Parse {
+        let err = veo_filtered_error(response).unwrap_or_else(|| CoreError::Parse {
             detail: "Veo response contained no downloadable video".to_owned(),
         });
+        return Err(err);
     }
     Ok(())
 }
@@ -476,6 +498,12 @@ async fn generate_music<F: FnMut(FfiMediaEvent)>(
         let url = format!("{}/v1beta/{model_path}:predict", client.cfg.gemini_base_url);
         let body = json!({ "instances": [{ "prompt": prompt }] });
         let val = client.post_json_with_retry(&url, api_key, &body).await?;
+        if let Some(err_val) = val.get("error").filter(|v| !v.is_null()) {
+            return Err(CoreError::from_api_error_value(
+                err_val,
+                "music generation failed",
+            ));
+        }
         let preds = val
             .get("predictions")
             .and_then(Value::as_array)
@@ -491,11 +519,7 @@ async fn generate_music<F: FnMut(FfiMediaEvent)>(
                 .ok_or_else(|| CoreError::Parse {
                     detail: "missing audioContent in Lyria prediction".to_owned(),
                 })?;
-            let mime = pred
-                .get("mimeType")
-                .and_then(Value::as_str)
-                .unwrap_or("audio/wav")
-                .to_owned();
+            let mime = non_empty_mime(pred.get("mimeType"), "audio/wav");
             let (mime_type, bytes) = wrap_raw_pcm_as_wav(mime, decode_base64(b64)?);
             on_event(FfiMediaEvent::Result { mime_type, bytes });
         }
@@ -554,11 +578,7 @@ fn emit_inline_media_from_generate<F: FnMut(FfiMediaEvent)>(
                     }
                     if let Some(inline) = part.get("inlineData").and_then(Value::as_object) {
                         if let Some(b64) = inline.get("data").and_then(Value::as_str) {
-                            let mime = inline
-                                .get("mimeType")
-                                .and_then(Value::as_str)
-                                .unwrap_or(default_mime)
-                                .to_owned();
+                            let mime = non_empty_mime(inline.get("mimeType"), default_mime);
                             on_event(FfiMediaEvent::Result {
                                 mime_type: mime,
                                 bytes: decode_base64(b64)?,
@@ -645,6 +665,44 @@ fn missing_inline_media_error(val: &Value) -> CoreError {
     CoreError::Parse {
         detail: "response contained no inline media payload".to_owned(),
     }
+}
+
+fn non_empty_mime(val: Option<&Value>, default_mime: &str) -> String {
+    val.and_then(Value::as_str)
+        .map(str::trim)
+        .filter(|s| !s.is_empty())
+        .unwrap_or(default_mime)
+        .to_owned()
+}
+
+fn veo_filtered_error(response: &Value) -> Option<CoreError> {
+    let gvr = response.get("generateVideoResponse").unwrap_or(response);
+    let reasons: Vec<&str> = gvr
+        .get("raiMediaFilteredReasons")
+        .and_then(Value::as_array)
+        .map(|arr| {
+            arr.iter()
+                .filter_map(Value::as_str)
+                .map(str::trim)
+                .filter(|s| !s.is_empty())
+                .collect()
+        })
+        .unwrap_or_default();
+    if !reasons.is_empty() {
+        return Some(CoreError::BadRequest {
+            detail: sanitize_error_text(&reasons.join("; ")),
+        });
+    }
+    let count = gvr
+        .get("raiMediaFilteredCount")
+        .and_then(Value::as_i64)
+        .unwrap_or(0);
+    if count > 0 {
+        return Some(CoreError::BadRequest {
+            detail: format!("video generation filtered by safety policy ({count})"),
+        });
+    }
+    None
 }
 
 /// Strips optional `;param=...` suffixes and lowercases the MIME essence so Android `MediaStore`
@@ -1037,6 +1095,62 @@ mod tests {
         assert!(matches!(
             emit_inline_media_from_generate(&empty, "image/png", &mut emit),
             Err(CoreError::Parse { .. })
+        ));
+    }
+
+    #[tokio::test]
+    async fn veo_rai_filter_maps_to_bad_request_and_blank_aspect_omitted() {
+        let server = MockServer::start().await;
+        let client = mock_gemini(&server.uri());
+
+        Mock::given(method("POST"))
+            .and(path("/v1beta/models/veo-3:predictLongRunning"))
+            .respond_with(ResponseTemplate::new(200).set_body_json(json!({
+                "name": "operations/veo-rai",
+                "done": true,
+                "response": {
+                    "generateVideoResponse": {
+                        "raiMediaFilteredCount": 1,
+                        "raiMediaFilteredReasons": ["blocked by policy key=secret99"]
+                    }
+                }
+            })))
+            .mount(&server)
+            .await;
+
+        let err = generate_media(
+            &client,
+            &auth(),
+            &FfiMediaRequest::Video {
+                model: "veo-3".to_owned(),
+                prompt: "test".to_owned(),
+                aspect_ratio: "  ".to_owned(),
+                image_base64: None,
+            },
+            &CancelToken::new(),
+            |_| {},
+        )
+        .await
+        .unwrap_err();
+        let ok = matches!(
+            &err,
+            CoreError::BadRequest { detail }
+                if detail.contains("blocked by policy") && !detail.contains("secret99")
+        );
+        assert!(ok, "unexpected error: {err:?}");
+
+        let reqs = server.received_requests().await.unwrap();
+        let sent: Value = serde_json::from_slice(&reqs[0].body).unwrap();
+        assert!(sent["parameters"].get("aspectRatio").is_none());
+
+        assert_eq!(non_empty_mime(Some(&json!("  ")), "image/png"), "image/png");
+        assert_eq!(
+            non_empty_mime(Some(&json!("image/jpeg")), "image/png"),
+            "image/jpeg"
+        );
+        assert!(matches!(
+            veo_filtered_error(&json!({"raiMediaFilteredCount": 2})),
+            Some(CoreError::BadRequest { detail }) if detail.contains("(2)")
         ));
     }
 }

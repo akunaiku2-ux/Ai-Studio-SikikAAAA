@@ -70,6 +70,7 @@ internal interface NativeBridge {
         auth: FfiAuthContext,
         config: FfiLiveConfig,
         onEvent: (FfiLiveEvent) -> Unit,
+        onClosed: () -> Unit,
     ): NativeLiveChannel
 
     fun startGenerateMedia(
@@ -167,12 +168,14 @@ internal class UniffiNativeBridge(private val inner: FfiCoreBridge) : NativeBrid
         auth: FfiAuthContext,
         config: FfiLiveConfig,
         onEvent: (FfiLiveEvent) -> Unit,
+        onClosed: () -> Unit,
     ): NativeLiveChannel {
         val ch: FfiLiveChannel = inner.liveConnect(
             auth,
             config,
             object : FfiLiveListener {
                 override fun onEvent(event: FfiLiveEvent) = onEvent(event)
+                override fun onClosed() = onClosed()
             },
         )
         return object : NativeLiveChannel {
