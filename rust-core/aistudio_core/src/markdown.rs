@@ -104,31 +104,37 @@ impl MarkdownLexer {
             pos = line_end;
 
             if let Some((fc, flen)) = self.in_fence {
+                if self.pending_has_container {
+                    if starts_multiline_html(line) {
+                        self.saw_multiline_html = true;
+                    }
+                    if looks_like_link_ref_def(line) {
+                        self.pending_has_link_def = true;
+                        candidate_splits.clear();
+                        if self.committed_has_bracket && !self.committed_text.is_empty() {
+                            trigger_full_reparse = true;
+                            break;
+                        }
+                    }
+                }
                 if is_closing_fence(line, fc, flen) {
                     self.in_fence = None;
-                } else if self.pending_has_container
-                    && self.committed_has_bracket
-                    && !self.committed_text.is_empty()
-                    && looks_like_link_ref_def(line)
-                {
-                    self.pending_has_link_def = true;
-                    candidate_splits.clear();
-                    trigger_full_reparse = true;
-                    break;
                 }
                 self.pending_has_content = true;
                 continue;
             }
 
             if self.in_math {
-                if self.committed_has_bracket
-                    && !self.committed_text.is_empty()
-                    && looks_like_link_ref_def(line)
-                {
+                if starts_multiline_html(line) {
+                    self.saw_multiline_html = true;
+                }
+                if looks_like_link_ref_def(line) {
                     self.pending_has_link_def = true;
                     candidate_splits.clear();
-                    trigger_full_reparse = true;
-                    break;
+                    if self.committed_has_bracket && !self.committed_text.is_empty() {
+                        trigger_full_reparse = true;
+                        break;
+                    }
                 }
                 if count_double_dollar(line) % 2 == 1 {
                     self.in_math = false;
@@ -976,6 +982,18 @@ mod tests {
             l.append(&doc["See [ref]\n\nMiddle.\n\n".len()..]);
             assert_eq!(l.finish(), parse_markdown(doc), "doc={doc:?}");
         }
+
+        // Link ref def between two unclosed list-contained fences before `[ref]` is used.
+        let fwd = concat!(
+            "- item\n  ```\n  x\n\n",
+            "[ref]: https://example.com\n\n",
+            "- item\n  ```\n  x\n\n",
+            "1. first\n2. second\n\n",
+            "Paragraph [ref] text.\n\n",
+        );
+        let mut fwd_l = MarkdownLexer::new();
+        fwd_l.append(fwd);
+        assert_eq!(fwd_l.finish(), parse_markdown(fwd));
     }
 
     fn markdown_block_strategy() -> impl Strategy<Value = String> {
