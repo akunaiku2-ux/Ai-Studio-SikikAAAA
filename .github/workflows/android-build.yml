@@ -146,12 +146,12 @@ jobs:
       - name: Unit tests (semua modul)
         env:
           GOOGLE_WEB_CLIENT_ID: ${{ secrets.GOOGLE_WEB_CLIENT_ID }}
-        run: set -o pipefail; ./gradlew testDebugUnitTest -PGOOGLE_WEB_CLIENT_ID="$GOOGLE_WEB_CLIENT_ID" --stacktrace 2>&1 | tee /tmp/gradle-test.log
+        run: set -o pipefail; ./gradlew testDebugUnitTest -PskipRustBuild -PGOOGLE_WEB_CLIENT_ID="$GOOGLE_WEB_CLIENT_ID" --stacktrace 2>&1 | tee /tmp/gradle-test.log
 
       - name: Lint debug
         env:
           GOOGLE_WEB_CLIENT_ID: ${{ secrets.GOOGLE_WEB_CLIENT_ID }}
-        run: set -o pipefail; ./gradlew lintDebug -PGOOGLE_WEB_CLIENT_ID="$GOOGLE_WEB_CLIENT_ID" --stacktrace 2>&1 | tee /tmp/gradle-lint.log
+        run: set -o pipefail; ./gradlew lintDebug -PskipRustBuild -PGOOGLE_WEB_CLIENT_ID="$GOOGLE_WEB_CLIENT_ID" --stacktrace 2>&1 | tee /tmp/gradle-lint.log
 
       - name: Assemble debug (pull request)
         if: github.event_name == 'pull_request'

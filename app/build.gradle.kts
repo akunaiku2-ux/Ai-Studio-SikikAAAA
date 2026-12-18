@@ -109,6 +109,7 @@ android {
                 "lib/armeabi-v7a/**",
                 "lib/mips/**",
                 "lib/mips64/**",
+                "lib/riscv64/**",
             )
         }
     }
