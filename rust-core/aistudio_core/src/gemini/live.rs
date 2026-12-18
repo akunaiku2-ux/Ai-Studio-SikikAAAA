@@ -250,7 +250,13 @@ fn is_setup_complete(raw: &str) -> CoreResult<bool> {
     let val: Value = serde_json::from_str(raw).map_err(|e| CoreError::Parse {
         detail: format!("invalid JSON during live setup: {e}"),
     })?;
-    Ok(val.get("setupComplete").is_some())
+    if let Some(err_val) = val.get("error").filter(|v| !v.is_null()) {
+        return Err(CoreError::from_api_error_value(
+            err_val,
+            "live setup failed",
+        ));
+    }
+    Ok(val.get("setupComplete").is_some_and(|v| !v.is_null()))
 }
 
 fn build_setup_message(cfg: &FfiLiveConfig, resume_handle: Option<&str>) -> Value {
@@ -650,7 +656,9 @@ fn handle_server_json<F: Fn(FfiLiveEvent)>(
                     if is_audio {
                         if let Some(b64) = inline.get("data").and_then(Value::as_str) {
                             if let Ok(bytes) = BASE64.decode(b64.trim()) {
-                                on_event(FfiLiveEvent::AudioChunk { pcm24k: bytes });
+                                if !bytes.is_empty() {
+                                    on_event(FfiLiveEvent::AudioChunk { pcm24k: bytes });
+                                }
                             }
                         }
                     }
@@ -700,7 +708,7 @@ fn handle_server_json<F: Fn(FfiLiveEvent)>(
         }
     }
 
-    val.get("goAway").is_some()
+    val.get("goAway").is_some_and(|v| !v.is_null())
 }
 
 fn map_ws_error(err: WsError) -> CoreError {
@@ -1576,5 +1584,37 @@ mod tests {
         assert_eq!(hits2.load(Ordering::SeqCst), 3);
         let waited = wait_ms.load(Ordering::SeqCst);
         assert!(waited >= 55, "expected Retry-After delay, got {waited}ms");
+    }
+
+    #[test]
+    fn setup_error_null_go_away_and_empty_audio() {
+        let err = is_setup_complete(r#"{"error":{"code":400,"message":"bad voice"}}"#).unwrap_err();
+        assert!(matches!(err, CoreError::BadRequest { .. }));
+        assert!(!is_setup_complete(r#"{"setupComplete":null}"#).unwrap());
+
+        let mut handle = None;
+        let cfg = FfiLiveConfig {
+            model: "gemini-3.8-live".to_owned(),
+            voice_name: "Aoede".to_owned(),
+            response_audio: true,
+            system_instruction: None,
+            affective_dialog: false,
+            proactive_audio: false,
+            with_video: false,
+        };
+        let events = std::sync::Mutex::new(Vec::new());
+        let raw = json!({
+            "goAway": null,
+            "serverContent": {
+                "modelTurn": {
+                    "parts": [{"inlineData": {"mimeType": "audio/pcm", "data": "   "}}]
+                }
+            }
+        })
+        .to_string();
+        assert!(!handle_server_json(&raw, &cfg, &mut handle, &|ev| {
+            events.lock().unwrap().push(ev);
+        }));
+        assert!(events.into_inner().unwrap().is_empty());
     }
 }

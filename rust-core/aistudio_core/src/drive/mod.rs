@@ -169,12 +169,13 @@ impl DriveClient {
                     else {
                         return Err(CoreError::from_http(status, &headers, ""));
                     };
-                    let base = url::Url::parse(&current_url).map_err(|e| CoreError::Network {
-                        detail: format!("invalid redirect base URL: {e}"),
-                    })?;
-                    let next = base.join(loc).map_err(|e| CoreError::Network {
+                    let resp_url = resp.url().clone();
+                    let next = resp_url.join(loc).map_err(|e| CoreError::Network {
                         detail: format!("invalid redirect Location URL: {e}"),
                     })?;
+                    if next == resp_url {
+                        return Err(CoreError::from_http(status, &headers, ""));
+                    }
                     attach_token = crate::gemini::media::is_same_origin_host(
                         &self.cfg.drive_base_url,
                         next.as_str(),
@@ -724,5 +725,23 @@ mod tests {
             matches!(&redir_err, CoreError::Internal { detail } if detail.contains("302")),
             "expected Internal 302, got {redir_err:?}"
         );
+
+        // Explicit same-URL redirect also fails immediately instead of looping/retrying.
+        let cfg4 = Arc::new(crate::runtime::RuntimeConfig {
+            drive_base_url: s3.uri(),
+            max_retries: 2,
+            ..Default::default()
+        });
+        let c4 = DriveClient::new(build_http_client(&cfg4).unwrap(), cfg4);
+        let same = "/drive/v3/files/p4?alt=media";
+        Mock::given(method("GET"))
+            .and(path("/drive/v3/files/p4"))
+            .and(query_param("alt", "media"))
+            .respond_with(ResponseTemplate::new(302).insert_header("location", same))
+            .expect(1)
+            .mount(&s3)
+            .await;
+        let self_err = c4.read_prompt(&auth(), "p4").await.unwrap_err();
+        assert!(matches!(self_err, CoreError::Internal { detail } if detail.contains("302")));
     }
 }
