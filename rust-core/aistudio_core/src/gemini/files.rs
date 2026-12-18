@@ -129,10 +129,8 @@ where
         }
         let raw_upload_url = headers
             .get("x-goog-upload-url")
-            .or_else(|| headers.get(LOCATION))
-            .and_then(|v| v.to_str().ok())
-            .map(str::trim)
-            .filter(|s| !s.is_empty())
+            .and_then(non_empty_header)
+            .or_else(|| headers.get(LOCATION).and_then(non_empty_header))
             .ok_or_else(|| CoreError::Parse {
                 detail: "missing X-Goog-Upload-URL header in upload session response".to_owned(),
             })?;
@@ -175,15 +173,17 @@ where
             });
         }
         let is_last = offset.saturating_add(read_len as u64) >= total_bytes;
-        let command = if is_last {
-            "upload, finalize"
-        } else {
+        let command = if !is_last {
             "upload"
+        } else if read_len == 0 && total_bytes > 0 {
+            "finalize"
+        } else {
+            "upload, finalize"
         };
         let payload = Bytes::copy_from_slice(&buf[..read_len]);
 
         let mut attempt = 0usize;
-        let (next_offset, resp_body, query_finalized) = loop {
+        let (next_offset, resp_body, finalized) = loop {
             let send_fut = client
                 .http
                 .post(&upload_url)
@@ -221,6 +221,15 @@ where
 
             match outcome {
                 Ok((headers, text)) => {
+                    if headers
+                        .get("x-goog-upload-status")
+                        .and_then(|v| v.to_str().ok())
+                        .is_some_and(|s| s.trim().eq_ignore_ascii_case("cancelled"))
+                    {
+                        return Err(CoreError::Network {
+                            detail: "upload session was cancelled by server".to_owned(),
+                        });
+                    }
                     let mut accepted = offset.saturating_add(read_len as u64);
                     if !is_last {
                         if let Some(reported) = headers
@@ -248,7 +257,7 @@ where
                             });
                         }
                     }
-                    break (accepted, text, false);
+                    break (accepted, text, is_last && accepted >= total_bytes);
                 }
                 Err(err) if attempt < client.cfg.max_retries && err.is_retryable() => {
                     let delay = compute_retry_delay(&client.cfg, attempt, &err);
@@ -260,32 +269,30 @@ where
                                 detail: "upload session was cancelled by server".to_owned(),
                             });
                         }
-                        Ok(QueryUploadState::Active {
-                            offset: server_offset,
-                            final_body,
-                        }) => {
+                        Ok(QueryUploadState::Finalized(server_offset, body)) => {
                             if server_offset > total_bytes {
                                 return Err(CoreError::Parse {
                                     detail: "server reported upload offset beyond file length"
                                         .to_owned(),
                                 });
                             }
-                            if let Some(body) = final_body {
-                                break (server_offset, body, true);
+                            break (server_offset, body.unwrap_or_default(), true);
+                        }
+                        Ok(QueryUploadState::Active(server_offset)) => {
+                            if server_offset > total_bytes {
+                                return Err(CoreError::Parse {
+                                    detail: "server reported upload offset beyond file length"
+                                        .to_owned(),
+                                });
                             }
-                            if server_offset > offset {
-                                stalled_resumes = 0;
-                                file.seek(SeekFrom::Start(server_offset))
-                                    .await
-                                    .map_err(|e| CoreError::Internal {
-                                        detail: format!("failed to seek file during resume: {e}"),
-                                    })?;
-                                break (server_offset, String::new(), false);
-                            }
-                            if server_offset < offset {
-                                stalled_resumes += 1;
-                                if stalled_resumes > max_stalled_resumes {
-                                    return Err(err);
+                            if server_offset != offset {
+                                if server_offset > offset {
+                                    stalled_resumes = 0;
+                                } else {
+                                    stalled_resumes += 1;
+                                    if stalled_resumes > max_stalled_resumes {
+                                        return Err(err);
+                                    }
                                 }
                                 file.seek(SeekFrom::Start(server_offset))
                                     .await
@@ -308,7 +315,7 @@ where
             total_bytes: total_i64,
         });
 
-        if query_finalized || (is_last && offset >= total_bytes) {
+        if finalized {
             if resp_body.trim().is_empty() {
                 return Err(CoreError::Network {
                     detail: "upload reached final offset without metadata response; please retry"
@@ -323,7 +330,19 @@ where
         }
     };
 
+    if let Some(err_val) = created.get("error").filter(|v| !v.is_null()) {
+        return Err(CoreError::from_api_error_value(
+            err_val,
+            "file upload failed",
+        ));
+    }
     let mut file_obj = created.get("file").cloned().unwrap_or(created);
+    if let Some(err_val) = file_obj.get("error").filter(|v| !v.is_null()) {
+        return Err(CoreError::from_api_error_value(
+            err_val,
+            "file upload failed",
+        ));
+    }
     let name = file_obj
         .get("name")
         .and_then(Value::as_str)
@@ -411,11 +430,13 @@ async fn read_full_chunk(file: &mut File, buf: &mut [u8]) -> CoreResult<usize> {
     Ok(filled)
 }
 
+fn non_empty_header(v: &reqwest::header::HeaderValue) -> Option<&str> {
+    v.to_str().ok().map(str::trim).filter(|s| !s.is_empty())
+}
+
 enum QueryUploadState {
-    Active {
-        offset: u64,
-        final_body: Option<String>,
-    },
+    Active(u64),
+    Finalized(u64, Option<String>),
     Cancelled,
     Unknown,
 }
@@ -456,17 +477,13 @@ async fn query_upload_offset(
     let Some(offset) = offset else {
         return Ok(QueryUploadState::Unknown);
     };
-    let final_body = if is_final {
+    if is_final {
         let text = resp.text().await.map_err(CoreError::from_reqwest)?;
-        if text.trim().is_empty() {
-            None
-        } else {
-            Some(text)
-        }
+        let body = (!text.trim().is_empty()).then_some(text);
+        Ok(QueryUploadState::Finalized(offset, body))
     } else {
-        None
-    };
-    Ok(QueryUploadState::Active { offset, final_body })
+        Ok(QueryUploadState::Active(offset))
+    }
 }
 
 #[cfg(test)]
@@ -1099,5 +1116,133 @@ mod tests {
         .await
         .unwrap_err();
         assert!(matches!(blank_err, CoreError::Parse { .. }));
+    }
+
+    #[tokio::test]
+    async fn upload_finalizes_active_full_offset_and_checks_cancel_and_error() {
+        let server = MockServer::start().await;
+        let client = mock_gemini(&server.uri());
+        let mut tmp = NamedTempFile::new().unwrap();
+        tmp.write_all(b"abc").unwrap();
+        tmp.flush().unwrap();
+        let u1 = format!("{}/upload/act", server.uri());
+
+        Mock::given(method("POST"))
+            .and(path("/upload/v1beta/files"))
+            .respond_with(
+                ResponseTemplate::new(200)
+                    .insert_header("x-goog-upload-url", "   ")
+                    .insert_header("location", u1.as_str()),
+            )
+            .mount(&server)
+            .await;
+        Mock::given(method("POST"))
+            .and(path("/upload/act"))
+            .and(headers("x-goog-upload-command", vec!["upload", "finalize"]))
+            .respond_with(ResponseTemplate::new(503))
+            .up_to_n_times(1)
+            .mount(&server)
+            .await;
+        Mock::given(method("POST"))
+            .and(path("/upload/act"))
+            .and(header("x-goog-upload-command", "query"))
+            .respond_with(
+                ResponseTemplate::new(200)
+                    .insert_header("x-goog-upload-status", "active")
+                    .insert_header("x-goog-upload-size-received", "3"),
+            )
+            .expect(1)
+            .mount(&server)
+            .await;
+        Mock::given(method("POST"))
+            .and(path("/upload/act"))
+            .and(header("x-goog-upload-command", "finalize"))
+            .and(header("x-goog-upload-offset", "3"))
+            .respond_with(ResponseTemplate::new(200).set_body_json(json!({
+                "file": { "name": "files/f3", "uri": "https://x/f3", "state": "ACTIVE" }
+            })))
+            .expect(1)
+            .mount(&server)
+            .await;
+
+        let mut events = Vec::new();
+        upload_file(
+            &client,
+            &auth(),
+            tmp.path().to_str().unwrap(),
+            "text/plain",
+            "f.txt",
+            &CancelToken::new(),
+            |ev| events.push(ev),
+        )
+        .await
+        .unwrap();
+        let done = events
+            .iter()
+            .any(|e| matches!(e, FfiUploadEvent::Done { name, .. } if name == "files/f3"));
+        assert!(done);
+
+        // Chunk 200 with x-goog-upload-status: cancelled aborts immediately.
+        let s2 = MockServer::start().await;
+        let c2 = mock_gemini(&s2.uri());
+        let u2 = format!("{}/upload/cancel", s2.uri());
+        Mock::given(method("POST"))
+            .and(path("/upload/v1beta/files"))
+            .respond_with(
+                ResponseTemplate::new(200).insert_header("x-goog-upload-url", u2.as_str()),
+            )
+            .mount(&s2)
+            .await;
+        Mock::given(method("POST"))
+            .and(path("/upload/cancel"))
+            .respond_with(
+                ResponseTemplate::new(200).insert_header("x-goog-upload-status", "cancelled"),
+            )
+            .expect(1)
+            .mount(&s2)
+            .await;
+        let cancel_err = upload_file(
+            &c2,
+            &auth(),
+            tmp.path().to_str().unwrap(),
+            "text/plain",
+            "f.txt",
+            &CancelToken::new(),
+            |_| {},
+        )
+        .await
+        .unwrap_err();
+        assert!(matches!(cancel_err, CoreError::Network { .. }));
+
+        // Finalize 200 error payload without name maps to Forbidden instead of Parse.
+        let s3 = MockServer::start().await;
+        let c3 = mock_gemini(&s3.uri());
+        let u3 = format!("{}/upload/err", s3.uri());
+        Mock::given(method("POST"))
+            .and(path("/upload/v1beta/files"))
+            .respond_with(
+                ResponseTemplate::new(200).insert_header("x-goog-upload-url", u3.as_str()),
+            )
+            .mount(&s3)
+            .await;
+        Mock::given(method("POST"))
+            .and(path("/upload/err"))
+            .respond_with(ResponseTemplate::new(200).set_body_json(json!({
+                "error": { "code": 7, "message": "denied" }
+            })))
+            .mount(&s3)
+            .await;
+        let err = upload_file(
+            &c3,
+            &auth(),
+            tmp.path().to_str().unwrap(),
+            "text/plain",
+            "f.txt",
+            &CancelToken::new(),
+            |_| {},
+        )
+        .await
+        .unwrap_err();
+        assert!(matches!(err, CoreError::Forbidden { .. }));
     }
 }

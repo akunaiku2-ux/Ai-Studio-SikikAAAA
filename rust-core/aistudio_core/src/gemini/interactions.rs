@@ -169,6 +169,9 @@ where
             Ok(Ok(None)) => break,
             Err(_) => return Err(CoreError::Timeout),
             Ok(Err(err)) => {
+                if finished {
+                    break;
+                }
                 if resume_count < MAX_STREAM_RESUMES {
                     let resume_event_id = latest_event_id
                         .as_deref()
@@ -503,6 +506,8 @@ where
                         let reason = interaction
                             .get("status")
                             .and_then(Value::as_str)
+                            .map(str::trim)
+                            .filter(|s| !s.is_empty())
                             .unwrap_or(default_reason)
                             .to_ascii_uppercase();
                         on_event(FfiStreamEvent::Finished { reason });
@@ -993,7 +998,10 @@ fn parse_interaction_result(val: &Value) -> CoreResult<FfiGenerateResult> {
                         model_parts.push(FfiPart::Text {
                             text: formatted,
                             is_thought: false,
-                            thought_signature: None,
+                            thought_signature: obj
+                                .get("signature")
+                                .and_then(Value::as_str)
+                                .map(ToOwned::to_owned),
                         });
                     }
                 }
@@ -1027,7 +1035,10 @@ fn parse_interaction_result(val: &Value) -> CoreResult<FfiGenerateResult> {
                         model_parts.push(FfiPart::Text {
                             text: t.to_owned(),
                             is_thought: false,
-                            thought_signature: None,
+                            thought_signature: obj
+                                .get("signature")
+                                .and_then(Value::as_str)
+                                .map(ToOwned::to_owned),
                         });
                     }
                 }
@@ -1072,9 +1083,15 @@ fn parse_interaction_content_item(item: &Value) -> Option<FfiPart> {
             let mime_type = obj
                 .get("mime_type")
                 .and_then(Value::as_str)
+                .map(str::trim)
+                .filter(|s| !s.is_empty())
                 .unwrap_or("application/octet-stream")
                 .to_owned();
-            if let Some(data) = obj.get("data").and_then(Value::as_str) {
+            if let Some(data) = obj
+                .get("data")
+                .and_then(Value::as_str)
+                .filter(|s| !s.trim().is_empty())
+            {
                 Some(FfiPart::InlineData {
                     mime_type,
                     base64: data.to_owned(),
@@ -1082,6 +1099,8 @@ fn parse_interaction_content_item(item: &Value) -> Option<FfiPart> {
             } else {
                 obj.get("uri")
                     .and_then(Value::as_str)
+                    .map(str::trim)
+                    .filter(|s| !s.is_empty())
                     .map(|u| FfiPart::FileData {
                         mime_type,
                         file_uri: u.to_owned(),
@@ -1307,6 +1326,7 @@ fn is_empty_call_args(val: &Value) -> bool {
 
 fn value_to_args_string(val: &Value) -> String {
     match val {
+        Value::Null => "{}".to_owned(),
         Value::String(s) => s.clone(),
         other => serde_json::to_string(other).unwrap_or_else(|_| "{}".to_owned()),
     }
@@ -2120,5 +2140,124 @@ mod tests {
             FfiStreamEvent::Call { name, args_json } if name == "b" && args_json == "{\"y\":2}"
         ));
         assert!(matches!(events[2], FfiStreamEvent::Finished { .. }));
+    }
+
+    #[tokio::test]
+    async fn interactions_signatures_null_args_and_blank_status() {
+        let payload = json!({
+            "id": "int-sig",
+            "status": "completed",
+            "steps": [
+                {"type": "text", "text": "ok", "signature": "sig-t"},
+                {"type": "code_execution_call", "arguments": {"code": "1"}, "signature": "sig-c"},
+                {"type": "code_execution_result", "result": "2", "signature": "sig-r"},
+                {"type": "function_call", "name": "ping", "arguments": null},
+                {
+                    "type": "model_output",
+                    "content": [
+                        {"type": "image", "mime_type": " ", "data": " ", "uri": " https://a/i "},
+                        {"type": "image", "data": "", "uri": ""}
+                    ]
+                }
+            ]
+        });
+        let parsed = parse_interaction_result(&payload).unwrap();
+        let parts = &parsed.contents[0].parts;
+        assert_eq!(parts.len(), 5);
+        assert!(matches!(
+            &parts[0],
+            FfiPart::Text { text, thought_signature, .. }
+                if text == "ok" && thought_signature.as_deref() == Some("sig-t")
+        ));
+        assert!(matches!(
+            &parts[1],
+            FfiPart::Text { thought_signature, .. }
+                if thought_signature.as_deref() == Some("sig-c")
+        ));
+        assert!(matches!(
+            &parts[2],
+            FfiPart::Text { thought_signature, .. }
+                if thought_signature.as_deref() == Some("sig-r")
+        ));
+        assert!(matches!(
+            &parts[3],
+            FfiPart::FunctionCall { name, args_json } if name == "ping" && args_json == "{}"
+        ));
+        assert!(matches!(
+            &parts[4],
+            FfiPart::FileData { mime_type, file_uri }
+                if mime_type == "application/octet-stream" && file_uri == "https://a/i"
+        ));
+
+        let server = MockServer::start().await;
+        let client = mock_gemini(&server.uri());
+        let sse = concat!(
+            "data: {\"event_type\":\"interaction.completed\",",
+            "\"interaction\":{\"id\":\"int-done\",\"status\":\" \"}}\n\n",
+        );
+        Mock::given(method("POST"))
+            .and(path("/v1beta/interactions"))
+            .respond_with(
+                ResponseTemplate::new(200)
+                    .insert_header("content-type", "text/event-stream")
+                    .set_body_string(sse),
+            )
+            .mount(&server)
+            .await;
+        let req = FfiGenerateRequest {
+            model: "gemini-3.8-flash".to_owned(),
+            use_interactions_api: true,
+            ..FfiGenerateRequest::default()
+        };
+        let mut events = Vec::new();
+        stream_generate(&client, &auth(), &req, &CancelToken::new(), |ev| {
+            events.push(ev);
+        })
+        .await
+        .unwrap();
+        assert!(matches!(
+            events.as_slice(),
+            [
+                FfiStreamEvent::InteractionId { .. },
+                FfiStreamEvent::Finished { reason }
+            ] if reason == "STOP"
+        ));
+
+        // Trailing transport truncation after interaction.completed finishes without resuming.
+        let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+        let addr = listener.local_addr().unwrap();
+        let hits = Arc::new(std::sync::atomic::AtomicUsize::new(0));
+        let hits_s = Arc::clone(&hits);
+        tokio::spawn(async move {
+            use tokio::io::{AsyncReadExt, AsyncWriteExt};
+            let (mut sock, _) = listener.accept().await.unwrap();
+            hits_s.fetch_add(1, std::sync::atomic::Ordering::SeqCst);
+            let mut buf = [0u8; 4096];
+            let _ = sock.read(&mut buf).await;
+            let body = concat!(
+                "id: e1\ndata: {\"event_type\":\"interaction.completed\",",
+                "\"interaction\":{\"id\":\"i9\"}}\n\n",
+            );
+            let head = format!(
+                "HTTP/1.1 200 OK\r\ncontent-type: text/event-stream\r\ncontent-length: {}\r\n\r\n",
+                body.len() + 64
+            );
+            let _ = sock.write_all(head.as_bytes()).await;
+            let _ = sock.write_all(body.as_bytes()).await;
+            let _ = sock.flush().await;
+            let _ = sock.shutdown().await;
+        });
+        let c2 = mock_gemini(&format!("http://{addr}"));
+        let mut ev2 = Vec::new();
+        stream_generate(&c2, &auth(), &req, &CancelToken::new(), |ev| {
+            ev2.push(ev);
+        })
+        .await
+        .unwrap();
+        assert_eq!(hits.load(std::sync::atomic::Ordering::SeqCst), 1);
+        let done = ev2
+            .iter()
+            .any(|e| matches!(e, FfiStreamEvent::Finished { reason } if reason == "STOP"));
+        assert!(done);
     }
 }
