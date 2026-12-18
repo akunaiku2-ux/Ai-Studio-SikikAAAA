@@ -50,9 +50,14 @@ pub fn parse_prompt_json(json: &str) -> CoreResult<FfiStudioPrompt> {
                     String::new()
                 }
             };
-            let top_model = obj
-                .remove("model")
-                .and_then(|v| v.as_str().map(ToOwned::to_owned));
+            let top_model = match obj.remove("model") {
+                Some(Value::String(s)) => Some(s),
+                Some(Value::Null) | None => None,
+                Some(other) => {
+                    obj.insert("model".to_owned(), other);
+                    None
+                }
+            };
 
             let (settings, rs_model, rs_extra) = match obj.remove("runSettings") {
                 Some(Value::Object(rs)) => parse_run_settings(rs),
@@ -196,9 +201,14 @@ pub fn serialize_prompt_json(prompt: &FfiStudioPrompt) -> CoreResult<String> {
 fn parse_run_settings(
     mut rs: Map<String, Value>,
 ) -> (FfiRunSettings, Option<String>, Map<String, Value>) {
-    let model = rs
-        .remove("model")
-        .and_then(|v| v.as_str().map(ToOwned::to_owned));
+    let model = match rs.remove("model") {
+        Some(Value::String(s)) => Some(s),
+        Some(Value::Null) | None => None,
+        Some(other) => {
+            rs.insert("model".to_owned(), other);
+            None
+        }
+    };
     let temperature = rs.remove("temperature").and_then(|v| v.as_f64());
     let top_p = rs.remove("topP").and_then(|v| v.as_f64());
     let top_k = rs
@@ -1201,5 +1211,16 @@ mod tests {
                 prop_assert_eq!(p1, p2);
             }
         }
+    }
+
+    #[test]
+    fn preserves_non_string_model_fields() {
+        let raw = r#"{"model":{"id":"x"},"runSettings":{"model":42}}"#;
+        let parsed = parse_prompt_json(raw).unwrap();
+        assert!(parsed.model.is_none());
+        let out = serialize_prompt_json(&parsed).unwrap();
+        let v: Value = serde_json::from_str(&out).unwrap();
+        assert_eq!(v["model"], json!({"id": "x"}));
+        assert_eq!(v["runSettings"]["model"], json!(42));
     }
 }

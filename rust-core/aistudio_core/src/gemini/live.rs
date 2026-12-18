@@ -605,6 +605,7 @@ fn handle_server_json<F: Fn(FfiLiveEvent)>(
                     let is_audio = inline
                         .get("mimeType")
                         .and_then(Value::as_str)
+                        .filter(|m| !m.trim().is_empty())
                         .is_none_or(|m| {
                             m.as_bytes()
                                 .get(..6)
@@ -1172,5 +1173,29 @@ mod tests {
             .await
             .expect("expected clean reconnect after 1008 expired handle");
         s2.close().await.unwrap();
+    }
+
+    #[test]
+    fn empty_mime_type_inline_audio_decodes() {
+        let mut handle = None;
+        let cfg = make_live();
+        let events = std::sync::Mutex::new(Vec::new());
+        let raw = json!({
+            "serverContent": {
+                "modelTurn": {
+                    "parts": [{"inlineData": {"mimeType": "", "data": "AQID"}}]
+                }
+            }
+        })
+        .to_string();
+        handle_server_json(&raw, &cfg, &mut handle, &|ev| {
+            events.lock().unwrap().push(ev);
+        });
+        let got = events.into_inner().unwrap();
+        let ok = matches!(
+            got.as_slice(),
+            [FfiLiveEvent::AudioChunk { pcm24k }] if pcm24k == &[1, 2, 3]
+        );
+        assert!(ok);
     }
 }
