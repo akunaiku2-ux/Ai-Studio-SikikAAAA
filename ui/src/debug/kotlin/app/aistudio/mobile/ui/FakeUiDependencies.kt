@@ -1,6 +1,7 @@
 package app.aistudio.mobile.ui
 
 import android.app.Activity
+import android.content.Context
 import androidx.camera.core.Preview
 import androidx.lifecycle.LifecycleOwner
 import app.aistudio.mobile.contract.*
@@ -8,7 +9,7 @@ import kotlinx.coroutines.delay
 import kotlinx.coroutines.channels.Channel
 import kotlinx.coroutines.flow.*
 
-internal class FakeUiDependencies(scenario: CatalogScenario) : UiDependencies {
+internal class FakeUiDependencies(scenario: CatalogScenario, private val context: Context? = null) : UiDependencies {
     private val activeId = MutableStateFlow<String?>(if (scenario == CatalogScenario.EMPTY) null else "primary")
     private val accountList = MutableStateFlow(demoAccounts())
     override val accounts = object : AccountRepository {
@@ -64,12 +65,18 @@ internal class FakeUiDependencies(scenario: CatalogScenario) : UiDependencies {
         override suspend fun importJson(json: String): ChatSession = unsupported()
         override suspend fun exportJson(sessionId: String): String = unsupported()
     }
+    private val demoArtifacts = if (scenario == CatalogScenario.EMPTY) emptyList() else listOf(
+        ArtifactFile("src/Demo.kt", "kotlin", "fun main() = println(\"Halo dari katalog\")"),
+        ArtifactFile("docs/README.md", "markdown", "# Artefak demo\nContoh offline untuk File Explorer."),
+    )
     override val artifacts = object : ArtifactRepository {
-        override fun artifactsOf(sessionId: String) = flowOf(if (scenario == CatalogScenario.EMPTY) emptyList() else listOf(
-            ArtifactFile("src/Demo.kt", "kotlin", "fun main() = println(\"Halo dari katalog\")"),
-            ArtifactFile("docs/README.md", "markdown", "# Artefak demo\nContoh offline untuk File Explorer."),
-        ))
-        override suspend fun export(sessionId: String): String = unsupported()
+        override fun artifactsOf(sessionId: String) = flowOf(demoArtifacts)
+        override suspend fun export(sessionId: String): String {
+            if (scenario == CatalogScenario.FAILURE) throw CoreError.Network("Demo offline")
+            val app = context ?: unsupported()
+            if (demoArtifacts.isEmpty()) throw CoreError.BadRequest("Tidak ada artefak demo")
+            return exportCatalogArtifacts(app, demoArtifacts)
+        }
         override fun openInExternalBrowser(html: String): Unit = unsupported()
     }
     override val diagnostics = object : DiagnosticsRepository {

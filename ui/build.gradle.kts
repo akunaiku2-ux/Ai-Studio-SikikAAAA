@@ -60,4 +60,5 @@ dependencies {
     testImplementation(libs.robolectric)
     testImplementation(ui.compose.test.junit)
     debugImplementation(ui.compose.test.manifest)
+    debugImplementation(libs.androidx.core.ktx)
 }
