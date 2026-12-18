@@ -921,6 +921,16 @@ pub fn classify_model(wire: ModelWire) -> FfiModelInfo {
     let supports_media_resolution =
         supports_multimodal && (is_confirmed_gemini_chat || is_standard_live_chat);
     let supports_safety_settings = is_gemini_generate;
+    let is_live_duplex =
+        lower.contains("live-duplex") || base_ref.is_some_and(|b| b.contains("live-duplex"));
+    let supports_live = (is_live || can_bidi)
+        && !is_transcribe
+        && !is_translate
+        && !is_embedding
+        && !is_tts
+        && !is_image_gen
+        && !is_live_duplex
+        && (!has_methods || can_bidi);
 
     let display_name = if wire.display_name.is_empty() {
         id.clone()
@@ -942,6 +952,7 @@ pub fn classify_model(wire: ModelWire) -> FfiModelInfo {
         supports_tools,
         supports_media_resolution,
         supports_safety_settings,
+        supports_live,
     }
 }
 
@@ -1247,6 +1258,39 @@ mod tests {
                 ..Default::default()
             });
             assert_eq!(caps(&m), (false, false, false, false, false), "{name}");
+        }
+    }
+
+    #[test]
+    fn classifies_supports_live_flag() {
+        let bidi = vec!["bidiGenerateContent".to_owned()];
+        let gen = vec!["generateContent".to_owned()];
+        let dual = vec!["generateContent".to_owned(), "bidiGenerateContent".to_owned()];
+
+        for (name, methods, expected_live, expected_media) in [
+            ("models/gemini-live-1", bidi.clone(), true, true),
+            ("models/gemini-2.5-flash-live-preview", bidi.clone(), true, true),
+            ("models/gemini-2.5-flash-native-audio-preview", bidi.clone(), true, true),
+            ("models/gemini-3.8-live", bidi.clone(), true, true),
+            ("models/gemini-4-live", vec![], true, true),
+            ("models/gemini-2.0-flash-exp", dual, true, false),
+            ("models/gemini-live-duplex-1", vec!["liveInteractions".to_owned()], false, true),
+            ("models/gemini-live-duplex-1", vec![], false, true),
+            ("models/gemini-transcribe-live-1", bidi.clone(), false, true),
+            ("models/gemini-4-live-translate", bidi, false, true),
+            ("models/gemini-3.8-flash", gen.clone(), false, false),
+            ("models/gemini-nano-banana-3", gen.clone(), false, true),
+            ("models/gemini-2.5-flash-preview-tts", gen, false, true),
+            ("models/veo-3", vec!["predictLongRunning".to_owned()], false, true),
+            ("models/gemini-embedding-001", vec!["embedContent".to_owned()], false, false),
+        ] {
+            let m = classify_model(ModelWire {
+                name: name.to_owned(),
+                supported_generation_methods: methods,
+                ..Default::default()
+            });
+            assert_eq!(m.supports_live, expected_live, "supports_live for {name}");
+            assert_eq!(m.is_media, expected_media, "is_media for {name}");
         }
     }
 

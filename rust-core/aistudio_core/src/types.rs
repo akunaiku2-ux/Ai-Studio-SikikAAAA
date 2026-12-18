@@ -209,6 +209,7 @@ pub struct FfiModelInfo {
     pub supports_tools: bool,
     pub supports_media_resolution: bool,
     pub supports_safety_settings: bool,
+    pub supports_live: bool,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, uniffi::Enum)]
