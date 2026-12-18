@@ -103,7 +103,11 @@ if [[ "$TARGET_RUSTFLAGS" != *"max-page-size=16384"* ]]; then
 fi
 
 echo "Building aistudio_core (${PROFILE}) for arm64-v8a (API ${ANDROID_PLATFORM})..."
-CARGO_ARGS=(-p aistudio_core --lib)
+CARGO_LOCK_FLAG=()
+if [[ -f "$RUST_DIR/Cargo.lock" ]]; then
+  CARGO_LOCK_FLAG=(--locked)
+fi
+CARGO_ARGS=("${CARGO_LOCK_FLAG[@]}" -p aistudio_core --lib)
 if [[ "$PROFILE" == "release" ]]; then
   CARGO_ARGS+=(--release)
   # Defer stripping until after uniffi-bindgen extracts ELF metadata.
@@ -161,7 +165,7 @@ else
   echo "Generating UniFFI Kotlin bindings from ${UNSTRIPPED_SO}..."
   (
     cd "$RUST_DIR"
-    cargo run -p aistudio_core --features bindgen-cli --bin uniffi-bindgen -- \
+    cargo run "${CARGO_LOCK_FLAG[@]}" -p aistudio_core --features bindgen-cli --bin uniffi-bindgen -- \
       generate "$UNSTRIPPED_SO" --language kotlin --no-format --crate aistudio_core \
       --metadata-no-deps --out-dir "$BINDINGS_DIR"
   )
