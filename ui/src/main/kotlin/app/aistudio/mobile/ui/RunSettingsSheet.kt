@@ -31,7 +31,7 @@ internal fun RunSettingsSheet(
     var tab by rememberSaveable { mutableIntStateOf(0) }
     val form = rememberSaveable(session.id, saver = RunSettingsForm.saver(session)) { RunSettingsForm(session) }
     val model = models.firstOrNull { it.id == session.model }
-    AiModalSheet(onDismiss) {
+    AiModalSheet(onDismiss, dismissible = !saving) {
         val close = LocalSheetClose.current
         Text(stringResource(R.string.run_settings), Modifier.padding(horizontal = 16.dp), style = MaterialTheme.typography.titleLarge)
         PrimaryTabRow(selectedTabIndex = tab) {
