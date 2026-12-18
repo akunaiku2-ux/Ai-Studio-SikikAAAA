@@ -67,6 +67,8 @@ val buildRust by tasks.registering(Exec::class) {
     inputs.property("rustProfile", rustProfile)
     inputs.file(rootProject.file("scripts/build-rust.sh"))
     inputs.file(rootProject.file("rust-core/Cargo.toml"))
+    inputs.file(rootProject.file("rust-core/Cargo.lock"))
+    inputs.file(rootProject.file("gradle/rust.versions.toml"))
     inputs.files(
         fileTree(rootProject.file("rust-core/aistudio_core")) {
             exclude("target/**")

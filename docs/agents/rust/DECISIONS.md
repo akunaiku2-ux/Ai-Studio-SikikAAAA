@@ -35,7 +35,7 @@
   - `isMedia`: ID mengandung `imagen`, `veo`, `lyria`, `-image`, `nano-banana`, `-tts`, atau `-live`.
   - `supportsThinking`: field `thinking == true` dari API, atau ID mengandung `thinking`, `gemini-2.5`, `gemini-3`, `gemini-4` (kecuali `embedding`, `aqa`, `imagen`, `veo`, `lyria`, `-tts`, `live`).
   - `supportsMultimodal`: bukan `embedding`/`aqa`, dan ID diawali `gemini-`, `learnlm`, `veo`, `lyria-3`, atau `nano-banana`.
-  - `isFast`: ID mengandung `flash`, `lite`, `carbon`, atau `argon` (selama bukan `embedding`).
+  - `isFast`: ID mengandung `flash`, `lite`, `carbon`, atau `argon` (selama bukan `embedding`). *(Diperbarui **ADR-019** & **ADR-035**: `hydrogen` ditambahkan, sedangkan `carbon` dan `argon` dicabut agar selaras dengan klasifikasi kecepatan resmi Gemini 4 Des 2026.)*
 
 ## ADR-008: Pencegahan Konflik `thinkingLevel` vs `thinkingBudget`
 - **Konteks**: Gemini API mengembalikan `400` jika `thinkingLevel` dan `thinkingBudget` dikirim bersamaan.
@@ -360,4 +360,16 @@
      - Menambahkan validasi YAML (`yaml.safe_load` / `YAML.load_file`, B.7.5) dan step opsional khusus `push` ke `main` untuk `live_gemini_smoke_optional` + `live_count_tokens_calibration_optional` (dilewati bersih bila `secrets.GEMINI_API_KEY` belum diset; log mentah tidak pernah dimasukkan ke anotasi).
   3. **Commit `rust-core/Cargo.lock` & `--locked` (PR `#156`, `22e36b4`, 5/5 CI hijau percobaan 1)**: Dibangkitkan langsung oleh `cargo generate-lockfile` (`rustc 1.100.1`) di GitHub Actions pada draft PR (job `155116457360`, ditransfer terkompresi LZMA dalam 7 potongan, diverifikasi *byte-for-byte* dengan SHA-256 `6ebca6fb6b3f03fbd6dbdba58e4a7a50b1d84ce47457e29bea8c258197534958`; 68.347 byte, 2.739 baris, 280 paket, `version = 4`, 0 paket OpenSSL/`native-tls`/`aws-lc-sys`). Step probe sementara dihapus total sebelum merge. `.github/workflows/rust-core.yml` kini menegakkan `test -f rust-core/Cargo.lock` & `--locked` pada `clippy`/`test`, dan `scripts/build-rust.sh` otomatis meneruskan `--locked` ke `cargo ndk` & `uniffi-bindgen`.
   4. **Pembersihan cache RUST usang**: 8 entri cache `v0-rust-*` dari PR yang sudah merge (`#142`, `#151`, `#153`, `#156`) serta 2 entri `main` lama yang tergantikan dihapus via GitHub API (~3,41 GiB dibebaskan) tanpa menyentuh cache `main` aktif terbaru, cache PR terbuka, maupun cache Gradle/Platform/UI.
+
+## ADR-035: Perapian 6 Temuan Audit Minor Pasca-PR `#160` (Siklus-19)
+
+- **Tanggal**: 2026-12-18
+- **Konteks**: Audit baca-saja penuh atas seluruh 44 berkas wilayah RUST dan 49 PR *merged* (`#3`–`#160`) terhadap `MASTER_PROMPT_1_AGEN_RUST.md` menemukan 6 temuan minor yang dapat dirapikan langsung di wilayah RUST tanpa menyentuh kontrak atau modul agen lain.
+- **Keputusan**:
+  1. **Input incremental Gradle `buildRust`** (`rustbridge/build.gradle.kts`): menambahkan `rust-core/Cargo.lock` dan `gradle/rust.versions.toml` ke `inputs.file(...)` sehingga perubahan kedua berkas tersebut tidak dilewati oleh status `UP-TO-DATE` saat Gradle dipanggil langsung tanpa `-PskipRustBuild`.
+  2. **Penyelarasan heuristik `is_fast` Gemini 4** (`rust-core/aistudio_core/src/gemini/wire.rs`): berdasarkan dokumentasi resmi `aistudio.google.com/docs/latest-model` & `choosing-a-model` (17 Des 2026), `gemini-4-carbon` berkecepatan *Deliberate* (dan `gemini-4-argon` *deprecated* diarahkan ke `carbon`), `gemini-4-neon` *Moderate*, dan hanya `gemini-4-hydrogen` *Fast*. `carbon` dan `argon` dihapus dari `is_fast` (tersisa `flash`, `lite`, `hydrogen`), disertai asersi uji pada `classifies_precision_model_capabilities`.
+  3. **Simetri `--locked` pada `cargo tree`** (`.github/workflows/rust-core.yml`): menambahkan `--locked` pada seluruh 5 pemanggilan `cargo tree` (audit TLS host/Android, `encoding_rs`, fitur `aes-gcm`, dan provenansi `basic-toml`).
+  4. **Atribut `deny(clippy::unwrap_used, clippy::expect_used, clippy::panic)` merata**: dipasang di `ffi.rs`, `types.rs`, `lib.rs`, dan `bin/uniffi_bindgen.rs` sehingga seluruh 18 berkas `.rs` crate menegakkan pagar kompilasi non-test yang sama.
+  5. **Komentar doc `classify_model`** (`rust-core/aistudio_core/src/gemini/wire.rs`): diperbarui agar mencakup flag ke-6 `supports_live` (Amandemen `0002`, ADR-034) selain 5 flag presisi Amandemen `0001`.
+  6. **Sinkronisasi hitungan PR di dokumen** (`STATUS.md`, `AUDIT_MASTER_PROMPT_KODE.md`): diperbarui ke 49 PR *merged* (`#3`–`#160`, termasuk PR `#160`; 45/49 berprefiks `[rust]`, 47/49 murni wilayah RUST, 15/49 > 400 baris) sebelum PR siklus-19 ini.
 
