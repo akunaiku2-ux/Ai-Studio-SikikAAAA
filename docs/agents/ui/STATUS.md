@@ -38,3 +38,6 @@ PR #91 melindungi Run Settings dari penutupan oleh pengguna selama penyimpanan; 
 
 
 PR #102 menangani galat pemutaran Media3 asinkron dan menambahkan live region untuk umpan balik media; PR #106 membatalkan pengiriman Live milik sesi yang berakhir dan melindungi sesi baru dari hasil lama. UI checks, build APK, guard dan secret scan kedua PR lulus. Tes memakai fake/Robolectric, bukan bukti audio fisik atau TalkBack. Potensi celah pembersihan startup/close Live dan pengiriman pada channel tertutup dilacak pada issue #107. Telaah visual parsial kini mencakup lima sumber; situs ArtCraft belum tersedia.
+
+
+PR #117 membuat pembacaan impor JSON responsif terhadap pembatalan di antara panggilan provider; PR #118 memperbaiki keterjangkauan aksi kode layar penuh pada teks besar; PR #119 menguji isolasi status sibuk antarsesi; PR #120 menambah umpan balik spring pada label Kirim/Hentikan dengan jalur reduce motion. UI checks, build APK, guard dan secret scan seluruh PR tersebut lulus. Ini bukan bukti TalkBack atau perangkat; stream chat masih dibatalkan ketika layar sesi ditinggalkan.
