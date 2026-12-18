@@ -64,6 +64,17 @@ where
     F: FnMut(FfiUploadEvent),
 {
     let api_key = GeminiClient::require_api_key(auth)?;
+    let mime_type = mime_type.trim();
+    let mime_type = if mime_type.is_empty() {
+        "application/octet-stream"
+    } else {
+        mime_type
+    };
+    if !mime_type.bytes().all(|b| b.is_ascii_graphic() || b == b' ') {
+        return Err(CoreError::BadRequest {
+            detail: "invalid upload MIME type".to_owned(),
+        });
+    }
     let mut file = File::open(local_path)
         .await
         .map_err(|e| CoreError::BadRequest {
@@ -193,10 +204,13 @@ where
                 Ok(resp) => {
                     let status = resp.status();
                     let headers = resp.headers().clone();
-                    let text = resp.text().await.unwrap_or_default();
                     if status.is_success() {
-                        Ok((headers, text))
+                        resp.text()
+                            .await
+                            .map(|text| (headers, text))
+                            .map_err(CoreError::from_reqwest)
                     } else {
+                        let text = resp.text().await.unwrap_or_default();
                         Err(CoreError::from_http(status, &headers, &text))
                     }
                 }
@@ -355,6 +369,8 @@ where
     let resolved_mime = file_obj
         .get("mimeType")
         .and_then(Value::as_str)
+        .map(str::trim)
+        .filter(|s| !s.is_empty())
         .unwrap_or(mime_type)
         .to_owned();
     let resolved_name = file_obj
@@ -434,7 +450,7 @@ async fn query_upload_offset(
         return Ok(QueryUploadState::Unknown);
     };
     let final_body = if is_final {
-        let text = resp.text().await.unwrap_or_default();
+        let text = resp.text().await.map_err(CoreError::from_reqwest)?;
         if text.trim().is_empty() {
             None
         } else {
@@ -890,5 +906,123 @@ mod tests {
         )
         .await
         .unwrap();
+    }
+
+    #[tokio::test]
+    async fn upload_recovers_truncated_200_body_via_query_and_validates_mime() {
+        use tokio::io::AsyncWriteExt;
+        use tokio::net::TcpListener;
+
+        let mut tmp = NamedTempFile::new().unwrap();
+        tmp.write_all(b"hello").unwrap();
+        tmp.flush().unwrap();
+        let tmp_path = tmp.path().to_str().unwrap().to_owned();
+
+        let bad_err = upload_file(
+            &mock_gemini("http://127.0.0.1:1"),
+            &auth(),
+            &tmp_path,
+            "text/plain\r\nX-Injected: 1",
+            "bad.txt",
+            &CancelToken::new(),
+            |_| {},
+        )
+        .await
+        .unwrap_err();
+        assert!(matches!(bad_err, CoreError::BadRequest { .. }));
+        assert!(!bad_err.is_retryable());
+
+        async fn read_http_req(stream: &mut tokio::net::TcpStream) -> String {
+            let mut buf = Vec::new();
+            let mut chunk = [0u8; 1024];
+            let mut header_end = None;
+            let mut content_len = 0usize;
+            loop {
+                let n = stream.read(&mut chunk).await.unwrap();
+                if n == 0 {
+                    break;
+                }
+                buf.extend_from_slice(&chunk[..n]);
+                if header_end.is_none() {
+                    if let Some(pos) = buf.windows(4).position(|w| w == b"\r\n\r\n") {
+                        let end = pos + 4;
+                        let head = String::from_utf8_lossy(&buf[..pos]);
+                        for line in head.lines() {
+                            if let Some((k, v)) = line.split_once(':') {
+                                if k.trim().eq_ignore_ascii_case("content-length") {
+                                    content_len = v.trim().parse().unwrap_or(0);
+                                }
+                            }
+                        }
+                        header_end = Some(end);
+                    }
+                }
+                if let Some(end) = header_end {
+                    if buf.len() >= end + content_len {
+                        break;
+                    }
+                }
+            }
+            String::from_utf8_lossy(&buf).into_owned()
+        }
+
+        let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
+        let addr = listener.local_addr().unwrap();
+        tokio::spawn(async move {
+            let (mut s1, _) = listener.accept().await.unwrap();
+            let _ = read_http_req(&mut s1).await;
+            let r1 = concat!(
+                "HTTP/1.1 200 OK\r\n",
+                "x-goog-upload-url: /upload-session/trunc\r\n",
+                "Content-Length: 0\r\nConnection: close\r\n\r\n",
+            );
+            s1.write_all(r1.as_bytes()).await.unwrap();
+            drop(s1);
+
+            let (mut s2, _) = listener.accept().await.unwrap();
+            let _ = read_http_req(&mut s2).await;
+            let r2 = concat!(
+                "HTTP/1.1 200 OK\r\nContent-Length: 100\r\n",
+                "Connection: close\r\n\r\n{\"file\":",
+            );
+            s2.write_all(r2.as_bytes()).await.unwrap();
+            drop(s2);
+
+            let (mut s3, _) = listener.accept().await.unwrap();
+            let req3 = read_http_req(&mut s3).await;
+            let lower3 = req3.to_ascii_lowercase();
+            assert!(lower3.contains("x-goog-upload-command: query"));
+            let body = concat!(
+                "{\"file\":{\"name\":\"files/trunc\",",
+                "\"uri\":\"https://generativelanguage.googleapis.com/v1beta/files/trunc\",",
+                "\"mimeType\":\"  \",\"state\":\"ACTIVE\"}}",
+            );
+            let r3 = format!(
+                "HTTP/1.1 200 OK\r\nx-goog-upload-status: final\r\nContent-Length: {}\r\n",
+                body.len()
+            );
+            s3.write_all(r3.as_bytes()).await.unwrap();
+            s3.write_all(b"Connection: close\r\n\r\n").await.unwrap();
+            s3.write_all(body.as_bytes()).await.unwrap();
+        });
+
+        let client = mock_gemini(&format!("http://{addr}"));
+        let mut events = Vec::new();
+        upload_file(
+            &client,
+            &auth(),
+            &tmp_path,
+            "  text/plain  ",
+            "trunc.txt",
+            &CancelToken::new(),
+            |e| events.push(e),
+        )
+        .await
+        .unwrap();
+        assert!(matches!(
+            events.last(),
+            Some(FfiUploadEvent::Done { name, mime_type, .. })
+                if name == "files/trunc" && mime_type == "text/plain"
+        ));
     }
 }
