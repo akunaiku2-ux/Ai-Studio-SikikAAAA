@@ -23,15 +23,18 @@ use crate::types::{
     FfiMediaResolution, FfiPart, FfiSafetySetting, FfiStreamEvent, FfiUsageInfo,
 };
 
+fn extract_direct_error(val: &Value) -> Option<&Value> {
+    val.get("error").filter(|v| !v.is_null()).or_else(|| {
+        val.get("errors")
+            .and_then(Value::as_array)
+            .and_then(|arr| arr.first())
+            .filter(|v| !v.is_null())
+    })
+}
+
 fn extract_interaction_error(val: &Value) -> &Value {
-    val.get("error")
-        .filter(|v| !v.is_null())
-        .or_else(|| {
-            val.get("errors")
-                .and_then(Value::as_array)
-                .and_then(|arr| arr.first())
-                .filter(|v| !v.is_null())
-        })
+    extract_direct_error(val)
+        .or_else(|| val.get("interaction").and_then(extract_direct_error))
         .unwrap_or(&Value::Null)
 }
 
@@ -136,7 +139,8 @@ where
     let mut parser = SseParser::new();
     let mut partial_text = String::new();
     let mut interaction_id: Option<String> = None;
-    let mut last_json_event_id: Option<String> = None;
+    let mut latest_event_id: Option<String> = None;
+    let mut last_sse_id: Option<String> = None;
     let mut finished = false;
     const MAX_STREAM_RESUMES: usize = 3;
     let mut resume_count = 0usize;
@@ -164,10 +168,9 @@ where
             Err(_) => return Err(CoreError::Timeout),
             Ok(Err(err)) => {
                 if resume_count < MAX_STREAM_RESUMES {
-                    let resume_event_id = parser
-                        .last_event_id()
+                    let resume_event_id = latest_event_id
+                        .as_deref()
                         .filter(|s| !s.is_empty())
-                        .or(last_json_event_id.as_deref())
                         .filter(|id| last_resumed_event_id.as_deref() != Some(*id))
                         .map(ToOwned::to_owned);
                     if let (Some(ref id), Some(last_id)) = (&interaction_id, resume_event_id) {
@@ -201,6 +204,7 @@ where
                             if st.is_success() {
                                 resp = r;
                                 parser = SseParser::new();
+                                last_sse_id = None;
                                 continue;
                             }
                             if matches!(st.as_u16(), 401 | 403) {
@@ -219,7 +223,12 @@ where
                 return Err(CoreError::from_reqwest(err));
             }
         };
+        let mut saw_json_id = false;
         for sse in parser.push(&bytes)? {
+            if let Some(eid) = sse.id.as_deref().filter(|s| !s.is_empty()) {
+                last_sse_id = Some(eid.to_owned());
+                latest_event_id = Some(eid.to_owned());
+            }
             if cancel.is_cancelled() {
                 return Err(CoreError::Cancelled { partial_text });
             }
@@ -235,7 +244,8 @@ where
                 .and_then(Value::as_str)
                 .filter(|s| !s.is_empty())
             {
-                last_json_event_id = Some(eid.to_owned());
+                latest_event_id = Some(eid.to_owned());
+                saw_json_id = true;
             }
             let ev_type = val
                 .get("event_type")
@@ -489,6 +499,14 @@ where
                             ));
                         }
                     }
+                }
+            }
+        }
+        if let Some(sse_id) = parser.last_event_id().filter(|s| !s.is_empty()) {
+            if last_sse_id.as_deref() != Some(sse_id) {
+                last_sse_id = Some(sse_id.to_owned());
+                if !saw_json_id {
+                    latest_event_id = Some(sse_id.to_owned());
                 }
             }
         }
@@ -889,12 +907,20 @@ fn wrap_function_tool(mut val: Value) -> Value {
 }
 
 fn parse_interaction_result(val: &Value) -> CoreResult<FfiGenerateResult> {
-    if val.get("status").and_then(Value::as_str) == Some("failed") {
-        let err_val = extract_interaction_error(val);
-        return Err(CoreError::from_api_error_value(
-            err_val,
-            "interaction failed",
-        ));
+    match val.get("status").and_then(Value::as_str) {
+        Some("failed") => {
+            let err_val = extract_interaction_error(val);
+            return Err(CoreError::from_api_error_value(
+                err_val,
+                "interaction failed",
+            ));
+        }
+        Some("cancelled") => {
+            return Err(CoreError::Cancelled {
+                partial_text: String::new(),
+            });
+        }
+        _ => {}
     }
 
     let interaction_id = val
@@ -1483,6 +1509,24 @@ mod tests {
             parse_interaction_result(&failed),
             Err(CoreError::BadRequest { detail }) if detail.contains("safety")
         ));
+
+        let cancelled = json!({ "id": "int_can", "status": "cancelled" });
+        assert!(matches!(
+            parse_interaction_result(&cancelled),
+            Err(CoreError::Cancelled { partial_text }) if partial_text.is_empty()
+        ));
+
+        let nested_failed = json!({
+            "event_type": "interaction.status_update",
+            "interaction": {
+                "status": "failed",
+                "error": { "code": "rate_limit_exceeded", "message": "slow" }
+            }
+        });
+        assert!(matches!(
+            CoreError::from_api_error_value(extract_interaction_error(&nested_failed), "fb"),
+            CoreError::RateLimited { .. }
+        ));
     }
 
     #[tokio::test]
@@ -1764,5 +1808,104 @@ mod tests {
             .unwrap_err();
         assert!(matches!(err, CoreError::Cancelled { .. }));
         assert!(start.elapsed() < std::time::Duration::from_secs(2));
+    }
+
+    #[tokio::test]
+    async fn stream_resume_prefers_newer_json_event_id_over_prior_sse_id() {
+        use tokio::io::{AsyncReadExt, AsyncWriteExt};
+        use tokio::net::TcpListener;
+
+        async fn read_req(s: &mut tokio::net::TcpStream) -> String {
+            let mut data = Vec::new();
+            let mut buf = [0u8; 1024];
+            loop {
+                let n = s.read(&mut buf).await.unwrap();
+                if n == 0 {
+                    break;
+                }
+                data.extend_from_slice(&buf[..n]);
+                if let Some(pos) = data.windows(4).position(|w| w == b"\r\n\r\n") {
+                    let hdr = String::from_utf8_lossy(&data[..pos]).to_ascii_lowercase();
+                    let cl: usize = hdr
+                        .lines()
+                        .find_map(|l| l.strip_prefix("content-length:"))
+                        .and_then(|v| v.trim().parse().ok())
+                        .unwrap_or(0);
+                    if data.len() >= pos + 4 + cl {
+                        break;
+                    }
+                }
+            }
+            String::from_utf8_lossy(&data).into_owned()
+        }
+
+        let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
+        let addr = listener.local_addr().unwrap();
+        let server = tokio::spawn(async move {
+            let (mut s1, _) = listener.accept().await.unwrap();
+            let _ = read_req(&mut s1).await;
+            let p1 = concat!(
+                "id: sse-1\n",
+                "event: interaction.created\n",
+                "data: {\"event_type\":\"interaction.created\",\"event_id\":\"j-1\",",
+                "\"interaction\":{\"id\":\"int-r\"}}\n\n",
+                "event: step.delta\n",
+                "data: {\"event_type\":\"step.delta\",\"event_id\":\"j-2\",",
+                "\"index\":0,\"delta\":{\"type\":\"text\",\"text\":\"a\"}}\n\n",
+            );
+            let h1 = concat!(
+                "HTTP/1.1 200 OK\r\n",
+                "content-type: text/event-stream\r\n",
+                "transfer-encoding: chunked\r\n",
+                "connection: close\r\n\r\n",
+            );
+            s1.write_all(h1.as_bytes()).await.unwrap();
+            let chunk = format!("{:x}\r\n{p1}\r\n", p1.len());
+            s1.write_all(chunk.as_bytes()).await.unwrap();
+            s1.flush().await.unwrap();
+            let _ = s1.shutdown().await;
+
+            let (mut s2, _) = listener.accept().await.unwrap();
+            let req2 = read_req(&mut s2).await;
+            let p2 = concat!(
+                "event: step.delta\n",
+                "data: {\"event_type\":\"step.delta\",\"event_id\":\"j-3\",",
+                "\"index\":0,\"delta\":{\"type\":\"text\",\"text\":\"b\"}}\n\n",
+                "event: interaction.completed\n",
+                "data: {\"event_type\":\"interaction.completed\",",
+                "\"interaction\":{\"id\":\"int-r\",\"status\":\"completed\"}}\n\n",
+            );
+            let resp2 = format!(
+                "HTTP/1.1 200 OK\r\ncontent-type: text/event-stream\r\n\
+                 content-length: {}\r\nconnection: close\r\n\r\n{p2}",
+                p2.len()
+            );
+            s2.write_all(resp2.as_bytes()).await.unwrap();
+            s2.flush().await.unwrap();
+            let _ = s2.shutdown().await;
+            req2
+        });
+
+        let client = mock_gemini(&format!("http://{addr}"));
+        let req = FfiGenerateRequest {
+            model: "gemini-4-neon".to_owned(),
+            use_interactions_api: true,
+            ..FfiGenerateRequest::default()
+        };
+        let mut text = String::new();
+        stream_generate(&client, &auth(), &req, &CancelToken::new(), |ev| {
+            if let FfiStreamEvent::TextDelta { text: t } = ev {
+                text.push_str(&t);
+            }
+        })
+        .await
+        .unwrap();
+        let req2 = server.await.unwrap();
+        let first_line = req2.lines().next().unwrap_or("");
+        assert!(
+            first_line.contains("last_event_id=j-2"),
+            "expected resume from j-2, got: {first_line}"
+        );
+        assert_eq!(text, "ab");
     }
 }
