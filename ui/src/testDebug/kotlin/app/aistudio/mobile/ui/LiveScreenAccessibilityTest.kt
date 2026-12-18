@@ -56,7 +56,7 @@ class LiveScreenAccessibilityTest {
         val pickModel = resources.getString(R.string.pick_model)
         val start = resources.getString(R.string.live_start)
         val message = resources.getString(R.string.live_user_line, "Halo")
-        val error = resources.getString(R.string.live_connection_error)
+        val error = resources.getString(R.string.chat_network_error)
         compose.setContent { LiveStreamScreen(deps, onBack = {}) }
         compose.onNodeWithText(pickModel).performClick()
         compose.onNodeWithText("Model Demo").performClick()
