@@ -1,6 +1,7 @@
 package app.aistudio.mobile.ui
 
 import androidx.compose.foundation.layout.*
+import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.rememberScrollState
@@ -61,7 +62,7 @@ internal fun PromptTemplatesScreen(deps: UiDependencies, onBack: () -> Unit, ope
                     Column(Modifier.fillMaxWidth().padding(12.dp)) {
                         Text(template.title, style = MaterialTheme.typography.titleMedium)
                         if (template.category.isNotBlank()) Text(template.category)
-                        Row(horizontalArrangement = Arrangement.spacedBy(4.dp)) {
+                        Row(Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(4.dp)) {
                             TextButton(enabled = model != null && !busy, onClick = {
                                 val selected = model ?: return@TextButton
                                 perform { openChat(applyPromptTemplate(deps.chats, selected.id, template)) }
