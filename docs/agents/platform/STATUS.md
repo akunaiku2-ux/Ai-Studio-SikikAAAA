@@ -135,3 +135,13 @@ ditulis di `FINAL_REPORT.md` setelah CI memberi bukti.
   Markdown murni, loop Live terikat penutupan yang benar, dan
   master prompt terlampir identik dengan salinan repo.
   Rincian: DECISIONS D28, FINAL_REPORT Addendum-7.
+
+## Lanjutan — treaty 0002 sisi platform (D29)
+
+- `supportsLive` kini mengalir end-to-end di platform: kolom
+  `model_cache` + Room v3 + `MIGRATION_2_3` + mapping dua arah
+  `ModelRepositoryImpl` + model fake `fake-live` + tes
+  kapabilitas/round-trip/migrasi. Sisi RUST (`supports_live`
+  di DTO & klasifikasi) menyusul via PR rust sesuai amandemen;
+  sampai itu nilai `false` diteruskan seperti sebelumnya.
+  Rincian: DECISIONS D29, FINAL_REPORT Addendum-8.

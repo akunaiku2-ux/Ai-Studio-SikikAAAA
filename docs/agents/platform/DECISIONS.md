@@ -469,3 +469,41 @@ Keputusan (satu PR platform, tanpa perubahan kontrak):
   terdaftar sinkron saat `async` dibuat, sebelum gerbang latch
   dibuka — penyelesaian aliran inti hanya terjadi setelah
   pengoleksi UI terpasang.
+
+## D29 — Treaty 0002: `supportsLive` mengalir lewat cache Room platform
+
+Amandemen treaty 0002 (PR #151, agen RUST) menambah
+`ModelInfo.supportsLive` berdefault `false` pada kontrak dan
+menugaskan platform secara eksplisit: kolom baru di
+`model_cache` + `MIGRATION_2_3` + pemetaan di
+`ModelRepositoryImpl` (C.5.5). Sebelum PR ini, field itu hanya
+ada di kontrak — tidak terpetakan di mana pun, sehingga selalu
+`false` dan model Live API tidak bisa dibedakan dari model
+media satu arah oleh UI (Issue #17 butir 1).
+
+Keputusan (satu PR platform, sisi kontrak tidak disentuh):
+
+- `ModelEntity.supportsLive` (`@ColumnInfo(defaultValue="0")`,
+  mengikuti pola kolom kapabilitas v2) dan versi Room naik ke
+  **3** dengan `MIGRATION_2_3`
+  (`ALTER TABLE model_cache ADD COLUMN supportsLive INTEGER NOT
+  NULL DEFAULT 0`); `Migrations.ALL` diperbarui sehingga
+  `PlatformFactory` memasangnya. Berkas skema `3.json`
+  dihasilkan KSP di CI dan di-commit langkah workflow pada
+  push ke `main` (preseden yang sama dengan `2.json`).
+- `ModelRepositoryImpl` memetakan dua arah
+  (inti → cache saat `refresh()`, cache → domain di
+  `toDomain()`) sehingga nilai bertahan lintas proses.
+- `FakeCoreGateway` menambah model sintetis `fake-live`
+  (`supportsLive=true`, `isMedia=true` mengikuti klasifikasi
+  inti pada amandemen: model BidiGenerateContent-only tetap
+  `isMedia`).
+- Tes: `modelCapabilities_cachedPerAccountAndExposed`
+  diperluas (nilai per model + round-trip cache lewat instance
+  repository baru) dan `RoomMigrationTest.migration2to3_*`
+  membuktikan baris lama utuh dengan default 0.
+- Sisi RUST (`FfiModelInfo.supports_live`, `classify_model`,
+  `Mappers.kt`) adalah PR rust berikutnya sesuai amandemen;
+  sampai itu mendarat platform meneruskan `false` (perilaku
+  eksisting tidak berubah), dan setelahnya nilai asli mengalir
+  tanpa perubahan kode platform.

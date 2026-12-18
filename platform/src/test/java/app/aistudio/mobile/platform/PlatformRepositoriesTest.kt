@@ -574,6 +574,21 @@ class PlatformRepositoriesTest {
         assertEquals(false, fast.supportsThinkingLevels)
         val media = models.single { it.id == "fake-media" }
         assertTrue(media.supportsMediaResolution)
+        // Amandemen treaty 0002: kapabilitas Live diteruskan apa adanya —
+        // true hanya untuk model Live terkonfirmasi (fake-live, isMedia=true
+        // mengikuti klasifikasi inti), false untuk model lain.
+        val live = models.single { it.id == "fake-live" }
+        assertTrue(live.supportsLive)
+        assertTrue(live.isMedia)
+        assertEquals(false, smart.supportsLive)
+        assertEquals(false, fast.supportsLive)
+        assertEquals(false, media.supportsLive)
+
+        // Round-trip cache Room: instance repository baru atas basis data yang
+        // sama tetap mengekspos supportsLive (terpersist di model_cache v3).
+        val cached = deps().models.models.first()
+        assertTrue(cached.single { it.id == "fake-live" }.supportsLive)
+        assertEquals(false, cached.single { it.id == "fake-smart" }.supportsLive)
     }
 
     // C.5.8: aplikasi masuk latar menutup sesi Live (channel inti ikut tertutup).
