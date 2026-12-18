@@ -1,6 +1,7 @@
 <resources>
     <string name="catalog_title">UI Catalog</string>
     <string name="catalog_local">Local demo data. No network access.</string>
+    <string name="catalog_json_subset">Demo JSON import/export supports plain text and default settings only; other data is rejected. The demo does not verify production format compatibility.</string>
     <string name="catalog_normal">Normal response</string>
     <string name="catalog_slow">Slow response</string>
     <string name="catalog_failure">Fail after partial response</string>
