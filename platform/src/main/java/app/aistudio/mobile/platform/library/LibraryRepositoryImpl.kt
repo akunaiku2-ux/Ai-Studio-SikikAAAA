@@ -3,6 +3,7 @@ package app.aistudio.mobile.platform.library
 import app.aistudio.mobile.contract.ChatSession
 import app.aistudio.mobile.contract.CoreError
 import app.aistudio.mobile.contract.CoreGateway
+import app.aistudio.mobile.contract.DriveScopeMode
 import app.aistudio.mobile.contract.LibraryRepository
 import app.aistudio.mobile.contract.Part
 import app.aistudio.mobile.contract.StudioChunk
@@ -78,6 +79,24 @@ class LibraryRepositoryImpl(
     private suspend fun doSync() {
         val accountId = authProvider.activeAccountId()
             ?: throw IllegalStateException("Belum ada akun aktif.")
+        // Mode drive.file (C.5.1): scope ini hanya menjangkau berkas yang
+        // dibuat aplikasi sendiri — folder "Google AI Studio" milik web
+        // tidak terlihat, jadi sinkron folder mustahil. Degradasi yang
+        // benar: berhenti tanpa panggilan Drive dengan pesan yang
+        // mengarahkan ke impor/ekspor JSON manual; antrean sync
+        // dipertahankan apa adanya (diproses bila pengguna menautkan
+        // ulang Drive dengan scope penuh).
+        val scopeMode = runCatching {
+            DriveScopeMode.valueOf(
+                db.accountDao().getById(accountId)?.driveScopeMode ?: DriveScopeMode.FULL_DRIVE.name,
+            )
+        }.getOrDefault(DriveScopeMode.FULL_DRIVE)
+        if (scopeMode == DriveScopeMode.DRIVE_FILE_ONLY) {
+            throw IllegalStateException(
+                "Mode drive.file aktif: sinkron folder Google AI Studio tidak tersedia untuk scope ini. " +
+                    "Gunakan ekspor/impor JSON manual di menu pustaka.",
+            )
+        }
         val auth = authProvider.authFor(accountId)
         if (auth.driveAccessToken.isNullOrBlank()) {
             throw CoreError.Unauthorized("Token Drive kosong")
