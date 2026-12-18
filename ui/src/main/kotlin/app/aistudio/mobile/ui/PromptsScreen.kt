@@ -54,8 +54,10 @@ private fun AccountPrompts(deps: UiDependencies, accountId: String, appliedSessi
     val models by deps.models.models.collectAsState(emptyList())
     var selectedModel by rememberSaveable { mutableStateOf<String?>(null) }
     var sessionId by rememberSaveable { mutableStateOf<String?>(null) }
+    // A slow creation must not override a more recent explicit navigation choice.
+    var selectionVersion by remember { mutableIntStateOf(0) }
     LaunchedEffect(appliedSession) {
-        if (appliedSession != null) { sessionId = appliedSession; onAppliedSession() }
+        if (appliedSession != null) { selectionVersion++; sessionId = appliedSession; onAppliedSession() }
     }
     var search by rememberSaveable { mutableStateOf("") }
     var picker by rememberSaveable { mutableStateOf(false) }
@@ -102,7 +104,7 @@ private fun AccountPrompts(deps: UiDependencies, accountId: String, appliedSessi
                     }
                     items(entries, key = { "history-session-${it.id}" }) { session ->
                         NavigationDrawerItem(label = { Text(session.title) }, selected = session.id == sessionId,
-                            onClick = { sessionId = session.id; scope.launch { drawer.close() } })
+                            onClick = { selectionVersion++; sessionId = session.id; scope.launch { drawer.close() } })
                     }
                 }
             }
@@ -144,10 +146,12 @@ private fun AccountPrompts(deps: UiDependencies, accountId: String, appliedSessi
                     TextButton(enabled = model != null && !creating, onClick = {
                         val chosen = model ?: return@TextButton
                         creating = true
+                        val requestVersion = ++selectionVersion
                         scope.launch {
                             try {
                                 error = null
-                                sessionId = deps.chats.createSession(chosen.id).id
+                                val created = deps.chats.createSession(chosen.id)
+                                if (selectionVersion == requestVersion) sessionId = created.id
                             } catch (e: CancellationException) {
                                 throw e
                             } catch (e: Exception) {
