@@ -10,9 +10,14 @@ import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.semantics.LiveRegionMode
+import androidx.compose.ui.semantics.liveRegion
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.viewinterop.AndroidView
 import androidx.media3.common.MediaItem
+import androidx.media3.common.PlaybackException
+import androidx.media3.common.Player
 import androidx.media3.exoplayer.ExoPlayer
 import androidx.media3.ui.PlayerView
 import app.aistudio.mobile.contract.*
@@ -113,7 +118,7 @@ internal fun GenerateMediaScreen(deps: UiDependencies, onBack: () -> Unit) {
             }
             generation?.start()
         }) { Text(stringResource(R.string.media_generate)) }
-        notice?.let { Text(stringResource(it)) }
+        notice?.let { Text(stringResource(it), Modifier.semantics { liveRegion = LiveRegionMode.Polite }) }
         results.forEachIndexed { index, result -> key(result) {
             MediaPreview(result)
             Button(enabled = !saving, onClick = {
@@ -166,14 +171,24 @@ private fun PlaybackPreview(result: MediaEvent.Result) {
         finally { withContext(NonCancellable + Dispatchers.IO) { temp?.delete() } }
     }
     file?.let { source ->
+        val errorListener = remember(source) { playbackFailureListener { failed = true } }
         val player = remember(source) {
-            ExoPlayer.Builder(context).build().apply { setMediaItem(MediaItem.fromUri(Uri.fromFile(source))); prepare() }
+            ExoPlayer.Builder(context).build().apply {
+                addListener(errorListener)
+                setMediaItem(MediaItem.fromUri(Uri.fromFile(source)))
+                prepare()
+            }
         }
-        DisposableEffect(player) { onDispose { player.release() } }
+        DisposableEffect(player) { onDispose { player.removeListener(errorListener); player.release() } }
         AndroidView(factory = { PlayerView(it) }, update = { it.player = player },
             modifier = Modifier.fillMaxWidth().height(if (result.mimeType.startsWith("video/")) 240.dp else 100.dp))
     }
-    if (failed) Text(stringResource(R.string.media_preview_failure))
+    if (failed) Text(stringResource(R.string.media_preview_failure), Modifier.semantics { liveRegion = LiveRegionMode.Polite })
+}
+
+/** Media3 reports decoder and source failures asynchronously, after prepare() returns. */
+internal fun playbackFailureListener(onFailure: () -> Unit): Player.Listener = object : Player.Listener {
+    override fun onPlayerError(error: PlaybackException) { onFailure() }
 }
 
 internal fun buildMediaRequest(mode: MediaMode, model: String?, prompt: String, aspectRatio: String, multiSpeaker: Boolean,
