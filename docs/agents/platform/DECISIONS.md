@@ -262,3 +262,41 @@ terpasang (ditemukan pada audit ulang 18 Des 2026):
   Repository tidak menerima `LifecycleOwner` aktivitas (kontrak B.5 hanya
   memakainya untuk preview kamera), sehingga owner selevel proses adalah
   titik yang benar. Observer dicabut pada `closeSession()`.
+
+## D24 — Deklarasi FileProvider di manifest; smoke-check R8 di CI
+
+Temuan awal audit B.8.4 sesi lanjutan (Des 2026) mengira provider
+FileProvider belum terdeklarasi karena manifest `:app` tidak
+memuatnya. Verifikasi merger membuktikan sebaliknya: provider sudah
+dideklarasikan di manifest **library `:platform`** dengan authority
+`${applicationId}.fileprovider` dan `res/xml/file_paths.xml` yang
+hanya mengekspos `cacheDir/artifacts/` + `cacheDir/web/` — persis
+dua direktori yang ditulis `ArtifactRepositoryImpl` — sehingga APK
+`:app` mewarisinya lewat manifest merger dan tidak ada crash
+runtime. Upaya pertama "memperbaiki" dengan deklarasi kedua di
+`:app` justru gagal deterministik di CI (`processDebugMainManifest`:
+meta-data `FILE_PROVIDER_PATHS` ganda), dibuktikan pada run PR ini.
+
+Keputusan akhir (satu PR platform):
+
+- **Satu deklarasi dipertahankan di `:platform`** (tempat
+  `ArtifactRepositoryImpl` tinggal; juga membuat tes unit library
+  Robolectric menemukan provider) — deklarasi duplikat di `:app`
+  dibatalkan. C.6 terpenuhi secara runtime melalui merger.
+- Tes regresi Robolectric `FileProviderManifestTest` (`:app`, SDK 34
+  offline) mengunci **hasil merged-manifest**: provider terdaftar +
+  meta-data `FILE_PROVIDER_PATHS` + `getUriForFile` berhasil untuk
+  berkas di `cacheDir/artifacts`. Sebelumnya tidak ada satu pun tes
+  yang menyentuh jalur ini, sehingga penghapusan deklarasi di
+  `:platform` akan lolos CI dan baru crash di perangkat.
+- Proguard: keep eksplisit `AiStudioDatabase_Impl` — Room memuatnya
+  lewat refleksi nama kelas, sehingga nama wajib dipertahankan pada
+  release ter-R8 (rule lama hanya menjaga kelas database abstrak).
+- CI `android-build.yml`: langkah verifikasi APK kini juga melakukan
+  smoke-check dex (marker `uniffi/aistudio_core/` +
+  `AiStudioDatabase_Impl`) sesuai mandat C.4 "pemeriksaan keberadaan
+  kelas kunci", dan mencatatnya di ringkasan job; langkah diagnostik
+  "Diagnose assemble output" dibatasi `failure()` saja (sebelumnya
+  `always()`: dua invokasi Gradle + anotasi `::error::` pada run
+  hijau) demi hemat kuota sesuai audit C.8.3 — log `/tmp/diag-*.log`
+  tetap tersedia bagi langkah komentar diagnostik saat gagal.
