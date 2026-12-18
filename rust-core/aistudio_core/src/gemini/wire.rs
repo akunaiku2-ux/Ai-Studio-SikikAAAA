@@ -41,6 +41,7 @@ pub fn require_model_id(model: &str) -> CoreResult<&str> {
         || id.contains('?')
         || id.contains('#')
         || id.contains(':')
+        || id.contains('%')
         || id.contains("..")
         || id.chars().any(|c| c.is_whitespace() || c.is_control())
     {
@@ -65,6 +66,7 @@ pub fn validate_resource_name(name: &str) -> CoreResult<&str> {
         || trimmed.contains('\\')
         || trimmed.contains('?')
         || trimmed.contains('#')
+        || trimmed.contains('%')
         || trimmed.chars().any(|c| c.is_whitespace() || c.is_control())
         || trimmed.split('/').any(|seg| seg.is_empty() || seg == ".")
     {
@@ -1379,6 +1381,14 @@ mod tests {
             require_model_path("gemini 3:foo"),
             Err(CoreError::BadRequest { .. })
         ));
+        assert!(matches!(
+            require_model_path("..%2Fsecret"),
+            Err(CoreError::BadRequest { .. })
+        ));
+        assert!(matches!(
+            require_model_path("gemini%3a1"),
+            Err(CoreError::BadRequest { .. })
+        ));
         assert_eq!(
             validate_resource_name("files/abc-123").unwrap(),
             "files/abc-123"
@@ -1387,6 +1397,8 @@ mod tests {
         assert!(validate_resource_name("files/.").is_err());
         assert!(validate_resource_name(".").is_err());
         assert!(validate_resource_name("files/a?b=1").is_err());
+        assert!(validate_resource_name("files/a%2Fb").is_err());
+        assert!(validate_resource_name("files/%2e%2e/x").is_err());
         assert!(validate_resource_name("").is_err());
     }
 

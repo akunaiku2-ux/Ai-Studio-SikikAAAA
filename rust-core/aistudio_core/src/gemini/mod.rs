@@ -107,6 +107,7 @@ impl GeminiClient {
         let mut seen_citations = HashSet::new();
         let mut partial_text = String::new();
         let mut finished = false;
+        let mut saw_done = false;
 
         let chunk_timeout = self
             .cfg
@@ -136,7 +137,11 @@ impl GeminiClient {
                     return Err(CoreError::Cancelled { partial_text });
                 }
                 let data = sse.data.trim();
-                if data.is_empty() || data == "[DONE]" {
+                if data.is_empty() {
+                    continue;
+                }
+                if data == "[DONE]" {
+                    saw_done = true;
                     continue;
                 }
                 let val: Value = serde_json::from_str(data).map_err(|e| CoreError::Parse {
@@ -163,10 +168,17 @@ impl GeminiClient {
                 }
             }
         }
+        let truncated_frame = parser.has_incomplete_frame();
         let _ = parser.finish()?;
+        if !finished && truncated_frame {
+            return Err(CoreError::Network {
+                detail: "Gemini SSE stream ended with an incomplete event".to_owned(),
+            });
+        }
         if !finished {
+            let reason = if saw_done { "STOP" } else { "INCOMPLETE" };
             on_event(FfiStreamEvent::Finished {
-                reason: "STOP".to_owned(),
+                reason: reason.to_owned(),
             });
         }
         Ok(())
@@ -718,6 +730,61 @@ mod tests {
             events.as_slice(),
             [FfiStreamEvent::Finished { reason }] if reason == "STOP"
         ));
+    }
+
+    #[tokio::test]
+    async fn stream_generate_distinguishes_clean_eof_and_truncated_frame() {
+        let req = FfiGenerateRequest {
+            model: "gemini-3.8-flash".to_owned(),
+            ..Default::default()
+        };
+        let cases = [
+            (
+                "data: {\"candidates\":[{\"content\":{\"parts\":[{\"text\":\"hi\"}]}}]}\n\n",
+                Some("INCOMPLETE"),
+            ),
+            (
+                concat!(
+                    "data: {\"candidates\":[{\"content\":{\"parts\":[{\"text\":\"hi\"}]}}]}\n\n",
+                    "data: [DONE]\n\n",
+                ),
+                Some("STOP"),
+            ),
+            ("data: {\"candidates\":[", None),
+        ];
+        for (body, expected_reason) in cases {
+            let server = MockServer::start().await;
+            Mock::given(method("POST"))
+                .and(path(
+                    "/v1beta/models/gemini-3.8-flash:streamGenerateContent",
+                ))
+                .and(query_param("alt", "sse"))
+                .respond_with(
+                    ResponseTemplate::new(200)
+                        .insert_header("content-type", "text/event-stream")
+                        .set_body_string(body),
+                )
+                .mount(&server)
+                .await;
+            let client = mock_gemini(&server.uri());
+            let mut events = Vec::new();
+            let res = client
+                .stream_generate(&auth(), &req, &CancelToken::new(), |ev| events.push(ev))
+                .await;
+            match expected_reason {
+                Some(want) => {
+                    res.unwrap();
+                    let got = events.iter().find_map(|e| match e {
+                        FfiStreamEvent::Finished { reason } => Some(reason.as_str()),
+                        _ => None,
+                    });
+                    assert_eq!(got, Some(want), "body={body:?}");
+                }
+                None => {
+                    assert!(matches!(res, Err(CoreError::Network { .. })), "res={res:?}");
+                }
+            }
+        }
     }
 
     #[tokio::test]
