@@ -9,6 +9,7 @@ import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.assertIsOff
 import androidx.compose.ui.test.assertIsOn
 import androidx.compose.ui.test.junit4.createComposeRule
+import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.hasText
@@ -18,6 +19,11 @@ import androidx.compose.ui.test.onAllNodesWithText
 import androidx.compose.ui.test.performScrollToNode
 import androidx.compose.ui.unit.Density
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.semantics.SemanticsProperties
+import app.aistudio.mobile.contract.LiveRepository
+import app.aistudio.mobile.contract.UiDependencies
+import kotlinx.coroutines.flow.MutableStateFlow
+import org.junit.Assert.assertEquals
 import org.junit.Rule
 import org.junit.Test
 import org.junit.runner.RunWith
@@ -72,6 +78,32 @@ class LiveScreenAccessibilityTest {
         }
         compose.onNodeWithText(message).assertIsDisplayed()
         compose.onNodeWithText(start).assertIsDisplayed()
+    }
+
+    @Test fun microphoneMeterExposesItsLabelAndBoundedProgress() {
+        shadowOf(RuntimeEnvironment.getApplication()).grantPermissions(Manifest.permission.RECORD_AUDIO)
+        val base = FakeUiDependencies(CatalogScenario.NORMAL)
+        val levels = MutableStateFlow(0.4f)
+        val deps = object : UiDependencies by base {
+            override val live = object : LiveRepository by base.live {
+                override fun micLevel() = levels
+            }
+        }
+        val resources = RuntimeEnvironment.getApplication()
+        compose.setContent { LiveStreamScreen(deps, onBack = {}) }
+        compose.onNodeWithText(resources.getString(R.string.pick_model)).performClick()
+        compose.onNodeWithText("Model Demo").performClick()
+        val start = resources.getString(R.string.live_start)
+        compose.waitUntil(10_000) { compose.onAllNodesWithText(start).fetchSemanticsNodes().isNotEmpty() }
+        compose.onNodeWithText(start).performClick()
+        val meter = compose.onNodeWithContentDescription(resources.getString(R.string.live_mic_level))
+        assertEquals(0.4f, meter.fetchSemanticsNode().config[SemanticsProperties.ProgressBarRangeInfo].current, 0.001f)
+        compose.runOnIdle { levels.value = 1.5f }
+        compose.waitForIdle()
+        assertEquals(1f, meter.fetchSemanticsNode().config[SemanticsProperties.ProgressBarRangeInfo].current, 0.001f)
+        compose.runOnIdle { levels.value = Float.NaN }
+        compose.waitForIdle()
+        assertEquals(0f, meter.fetchSemanticsNode().config[SemanticsProperties.ProgressBarRangeInfo].current, 0.001f)
     }
 
 }
