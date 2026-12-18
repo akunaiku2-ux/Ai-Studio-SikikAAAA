@@ -2,8 +2,8 @@
 
 Kotak dicentang hanya bila kriteria butir terbukti. `Parsial` berarti kode/dokumen tersedia, bukan kelulusan. Pemetaan bukti dan batas audit baseline PR #134 ada di [AUDIT_MASTER_PROMPT_KODE.md](AUDIT_MASTER_PROMPT_KODE.md).
 
-- [ ] Audit: tangani dan uji `SecurityException` saat peluncuran picker JSON; periksa pemetaan galat spesifik dan aman untuk operasi media, akun, template dan lampiran.
-- [ ] Audit: lengkapi katalog untuk aksi fake yang masih unsupported; bedakan simulasi dari verifikasi perangkat/produksi. Perluas galeri komponen, label multi-hasil media, dan pembuktian warna celah grup pada berbagai latar.
+- [ ] Audit: `SecurityException` saat peluncuran picker JSON ditangani dan helper diuji di PR #138; uji picker SAF dan pemulihan kontrol pada perangkat masih terbuka. Periksa pemetaan galat spesifik dan aman untuk operasi media, akun, template dan lampiran.
+- [ ] Audit: lengkapi katalog untuk aksi fake yang masih unsupported; bedakan simulasi dari verifikasi perangkat/produksi. Perluas galeri komponen dan pembuktian warna celah grup pada berbagai latar. Label multi-hasil media diuji pada PR #139; TalkBack dan integrasi perangkat tetap terbuka.
 - [ ] Audit: tinjau ViewModel/SavedStateHandle dan predictive/shared back, status header drawer, pemilihan segmented pada model/akun, interupsi Live manual, serta dampak dynamic color terhadap pilihan aksen. Jangan menandai sesuai hanya berdasarkan keberadaan layar.
 
 - [ ] C.1/C.9: konsolidasi scaffold dengan PLATFORM; SDK dan resolver bisa build; UI checks hijau di PR dan `main`. Scaffold di main sudah diadopsi; run PR 50087383679 lulus unit dan lint. UI checks main lulus; perbaikan guard pada main mengenali judul [ui], dan guard PR #45 lulus.
