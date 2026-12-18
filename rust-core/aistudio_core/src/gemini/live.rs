@@ -991,6 +991,7 @@ mod tests {
         let handle = LiveSessionHandle {
             tx,
             cancel: Arc::clone(&cancel),
+            manual_activity_detection: false,
         };
         tokio::time::timeout(Duration::from_millis(200), handle.close())
             .await
@@ -1005,6 +1006,7 @@ mod tests {
         let handle2 = LiveSessionHandle {
             tx: tx2,
             cancel: Arc::clone(&cancel2),
+            manual_activity_detection: false,
         };
         drop(handle2);
         assert!(cancel2.is_cancelled());
