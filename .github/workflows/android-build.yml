@@ -309,6 +309,13 @@ jobs:
               hits = [l for l in p.read_text(errors="replace").splitlines() if needle in l]
               return "\n".join(hits[:limit]) if hits else "(tidak ditemukan)"
 
+          def tail_grep(path, needle, limit=10):
+              p = pathlib.Path(path)
+              if not p.exists():
+                  return f"(tidak ada: {path})"
+              hits = [l for l in p.read_text(errors="replace").splitlines() if needle in l]
+              return "\n".join(hits[-limit:]) if hits else "(tidak ditemukan)"
+
           def around(path, needle="What went wrong", after=18):
               p = pathlib.Path(path)
               if not p.exists():
@@ -368,6 +375,11 @@ jobs:
               "#### Baris error kompilasi (assemble log)",
               "```",
               grep_lines("/tmp/gradle-assemble.log", "e: file://", 80),
+              "```",
+              "",
+              "#### Tes terakhir yang STARTED (test log)",
+              "```",
+              tail_grep("/tmp/gradle-test.log", "STARTED", 10),
               "```",
               "",
               "#### Ekor test log (80 baris)",

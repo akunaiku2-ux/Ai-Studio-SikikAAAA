@@ -413,3 +413,49 @@ Keputusan (satu PR platform, tanpa perubahan kontrak):
   `templateDelete_scopedToActiveAccount`,
   `deleteSession_otherAccountSessionUntouched`,
   `preferencesCorruptFile_fallsBackToDefaults`.
+
+## D28 — Aliran events Live selesai dari server menutup sesi lokal
+
+Audit sesi ini membaca internal `LiveSession` dan menemukan
+lubang siklus hidup: pengumpul `coreChannel.events` di `begin()`
+tidak berbuat apa-apa saat aliran inti **selesai tanpa**
+`LiveEvent.Failed` (server mengakhiri sesi, mis. kedaluwarsa
+sesi Live). Sesi lokal tetap dianggap terbuka: loop perekam terus
+menangkap mikrofon dan mengirim audio ke kanal yang sudah mati,
+aksesori kamera terus berjalan, dan UI tidak pernah diberi tahu —
+bertentangan dengan semangat C.5.8 "siklus hidup aman" dan
+penanganan interupsi.
+
+Keputusan (satu PR platform, tanpa perubahan kontrak):
+
+- Pengumpul events dibungkus `try/finally`: bila aliran selesai
+  dan sesi belum ditutup oleh jalur lain (manual/latar/gagal),
+  sesi memberi tahu UI lewat `LiveEvent.Failed("Sesi Live
+  berakhir.")` lalu `close()` — mikrofon, efek AEC/NS, playback,
+  kamera, observer latar, dan kanal inti dilepas lewat jalur
+  penutupan yang sudah ada dan teruji. Penjaga `closed`
+  mencegah Failed ganda setelah jalur Failed eksplisit.
+- Fake diselaraskan dengan semantik nyata: `FakeLiveChannel`
+  kini beraliran terbuka (`awaitCancellation` setelah dua event
+  awal — seperti kanal inti sungguhan) dengan mode opt-in
+  `liveEventsCompleteImmediately` pada `FakeCoreGateway` untuk
+  meniru akhir sesi dari server. Sebelumnya aliran fake yang
+  selalu selesai-segera menyembunyikan lubang ini dari seluruh
+  tes Live.
+- Tes regresi `liveSession_closesWhenCoreStreamCompletes`:
+  UI menerima Failed, kanal fake tertutup tanpa close manual.
+  Tes dibentengi `finally`-cancel pada langganan async-nya agar
+  kegagalan tiba sebagai timeout 5 detik, bukan hang tanpa batas
+  pada `runBlocking`.
+- Infrastruktur tes: timeout 5 menit per task tes Gradle (+
+  failFast, logging started/failed) diterapkan lewat
+  `subprojects` di build root — konfigurasi di proyek root saja
+  tidak menjangkau task tes modul. Dipicu hang CI berulang
+  60 menit tanpa jejak pada PR ini.
+- Penyebab hang yang ditemukan timeout itu: `FakeCoreGatewayTest`
+  mengumpulkan `channel.events.toList()` tanpa batas — dengan
+  aliran fake lama yang selesai-segera ia pulang, dengan aliran
+  terbuka D28 ia menggantung selamanya. Diubah ke `take(2)`.
+  Diagnostik workflow CI kini juga menyertakan baris STARTED
+  terakhir dari log tes agar tes penghangat berikutnya langsung
+  terlihat.

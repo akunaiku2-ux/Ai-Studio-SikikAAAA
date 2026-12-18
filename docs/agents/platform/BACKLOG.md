@@ -238,3 +238,18 @@ uji 7 hari), AGP 9.5 treaty (Issue #29), instrumentasi emulator (B-7).
   menangani semua bentuk kegagalan Credential Manager dengan
   pesan Indonesia; `paths:` ui-checks lengkap (termasuk
   `contract/**`), tak perlu issue for:ui.
+
+## Lanjutan sesi berikutnya — aliran Live selesai dari server menutup sesi (C.5.8)
+
+- [x] `LiveSession.begin()` kini menutup sesi lokal (Failed ke
+      UI + `close()`) bila aliran events inti selesai tanpa
+      Failed — mikrofon/kamera tidak lagi terus berjalan ke
+      kanal yang sudah berakhir. Fake diselaraskan (aliran
+      terbuka default + mode selesai-segera opt-in). Tes
+      `liveSession_closesWhenCoreStreamCompletes` (D28).
+- Terverifikasi tetap bersih: CODEOWNERS cocok persis tabel B.2
+  (plus `.gitignore`/`gradle.properties` milik platform);
+  `MarkdownServiceImpl` delegasi murni per C.5.13; `generate`
+  media memakai auth akun aktif; loop rekam/putar LiveSession
+  terikat flag `closed` + scope yang dibatalkan saat `close()`;
+  master prompt terlampir pemilik identik dengan salinan repo.

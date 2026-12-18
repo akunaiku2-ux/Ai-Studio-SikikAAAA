@@ -229,23 +229,35 @@ class LiveRepositoryImpl(
             startPlayback()
             startRecording()
             scope.launch {
-                coreChannel.events.collect { event ->
-                    when (event) {
-                        is LiveEvent.AudioChunk -> {
-                            val player = track
-                            if (player != null && !closed) {
-                                runCatching { player.write(event.pcm24k, 0, event.pcm24k.size) }
+                try {
+                    coreChannel.events.collect { event ->
+                        when (event) {
+                            is LiveEvent.AudioChunk -> {
+                                val player = track
+                                if (player != null && !closed) {
+                                    runCatching { player.write(event.pcm24k, 0, event.pcm24k.size) }
+                                }
                             }
+                            is LiveEvent.Interrupted -> {
+                                runCatching { track?.flush() }
+                                downstream.emit(event)
+                            }
+                            is LiveEvent.Failed -> {
+                                downstream.emit(event)
+                                close()
+                            }
+                            else -> downstream.emit(event)
                         }
-                        is LiveEvent.Interrupted -> {
-                            runCatching { track?.flush() }
-                            downstream.emit(event)
+                    }
+                } finally {
+                    // Aliran inti selesai tanpa Failed (server mengakhiri sesi):
+                    // beri tahu UI lalu lepas perangkat keras lokal — mikrofon
+                    // tidak boleh terus menangkap audio ke kanal yang sudah mati.
+                    if (!closed) {
+                        runCatching {
+                            downstream.emit(LiveEvent.Failed(CoreError.Internal("Sesi Live berakhir.")))
                         }
-                        is LiveEvent.Failed -> {
-                            downstream.emit(event)
-                            close()
-                        }
-                        else -> downstream.emit(event)
+                        close()
                     }
                 }
             }
