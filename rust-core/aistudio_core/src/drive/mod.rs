@@ -804,7 +804,13 @@ mod tests {
             .mount(&server)
             .await;
         let updated = client
-            .write_prompt(&auth(), Some("f-existing"), "folder-1", "Idem.json", &prompt)
+            .write_prompt(
+                &auth(),
+                Some("f-existing"),
+                "folder-1",
+                "Idem.json",
+                &prompt,
+            )
             .await
             .unwrap();
         assert_eq!(updated.id, "f-existing");
