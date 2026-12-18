@@ -1,5 +1,6 @@
 package app.aistudio.mobile.ui
 
+import app.aistudio.mobile.contract.Part
 import org.junit.Assert.*
 import org.junit.Test
 
@@ -17,6 +18,12 @@ class ChatContentTest {
         assertFalse(isWebCitation("intent://example.com/"))
         assertFalse(isWebCitation("https:///path"))
         assertFalse(isWebCitation("/relative"))
+    }
+
+    @Test fun attachmentDescriptionsDoNotExposeDataOrUris() {
+        val parts = listOf(Part.Text("question"), Part.FileData("application/pdf", "https://private.example/file"),
+            Part.InlineData("image/png", "sensitive-base64"), Part.FileData("", "another-uri"))
+        assertEquals(listOf("application/pdf", "image/png", "application/octet-stream"), attachmentMimeTypes(parts))
     }
 
     @Test fun highlighterIgnoresKeywordsInsideStringsCommentsAndIdentifiers() {
