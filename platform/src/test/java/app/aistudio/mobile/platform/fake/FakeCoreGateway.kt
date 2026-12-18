@@ -86,6 +86,10 @@ class FakeCoreGateway : CoreGateway {
     private var writeCounter = 0
 
     var driveFolderId: String? = "fake-folder-id"
+
+    /** Hitungan panggilan Drive (asersi tes mode drive.file tidak memanggil remote). */
+    var driveFindFolderCalls = 0
+    var driveListCalls = 0
     var requireDriveToken: Boolean = true
 
     fun driveFiles(): List<DriveFileMeta> = driveEntries.values.map { it.meta }
@@ -222,6 +226,7 @@ class FakeCoreGateway : CoreGateway {
     }
 
     override suspend fun driveFindStudioFolder(auth: AuthContext): String? {
+        driveFindFolderCalls++
         requireDriveToken(auth)
         return driveFolderId
     }
@@ -231,6 +236,7 @@ class FakeCoreGateway : CoreGateway {
         folderId: String,
         pageToken: String?,
     ): Pair<List<DriveFileMeta>, String?> {
+        driveListCalls++
         requireDriveToken(auth)
         val all = driveEntries.values.map { it.meta }.sortedBy { it.name }
         val start = pageToken?.toIntOrNull() ?: 0
