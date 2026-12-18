@@ -19,6 +19,7 @@ public fun <T> SegmentedGroup(
     label: @Composable (T) -> String,
     onSelect: (T) -> Unit,
     modifier: Modifier = Modifier,
+    enabled: Boolean = true,
 ) {
     Column(modifier.selectableGroup(), verticalArrangement = Arrangement.spacedBy(2.dp)) {
         values.forEachIndexed { index, value ->
@@ -29,11 +30,12 @@ public fun <T> SegmentedGroup(
             Surface(
                 shape = RoundedCornerShape(topStart = top, topEnd = top, bottomStart = bottom, bottomEnd = bottom),
                 color = if (active) colors.primaryContainer else colors.surfaceContainer,
-                contentColor = if (active) colors.onPrimaryContainer else colors.onSurface,
+                contentColor = (if (active) colors.onPrimaryContainer else colors.onSurface)
+                    .let { if (enabled) it else it.copy(alpha = 0.38f) },
             ) {
                 Box(
                     Modifier.fillMaxWidth().heightIn(min = 48.dp)
-                        .selectable(active, role = Role.RadioButton, onClick = { onSelect(value) })
+                        .selectable(active, enabled = enabled, role = Role.RadioButton, onClick = { onSelect(value) })
                         .padding(horizontal = 16.dp, vertical = 12.dp),
                 ) { Text(label(value), style = MaterialTheme.typography.labelLarge) }
             }

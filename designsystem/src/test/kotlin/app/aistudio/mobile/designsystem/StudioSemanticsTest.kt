@@ -10,6 +10,7 @@ import androidx.compose.ui.semantics.SemanticsProperties
 import androidx.compose.ui.test.SemanticsMatcher
 import androidx.compose.ui.test.assert
 import androidx.compose.ui.test.assertIsNotSelected
+import androidx.compose.ui.test.assertIsNotEnabled
 import androidx.compose.ui.test.assertIsSelected
 import androidx.compose.ui.test.junit4.createComposeRule
 import androidx.compose.ui.test.onNodeWithTag
@@ -36,6 +37,18 @@ class StudioSemanticsTest {
         compose.onNodeWithText("Terang").assertIsSelected()
         compose.onNodeWithText("Gelap").assertIsNotSelected().performClick().assertIsSelected()
         compose.onNodeWithText("Terang").assertIsNotSelected()
+    }
+
+    @Test fun disabledSegmentedGroupExposesDisabledStateAndDoesNotSelect() {
+        val selected = mutableStateOf("Terang")
+        compose.setContent {
+            AiStudioTheme(dynamicColor = false, reduceAnimations = true) {
+                SegmentedGroup(listOf("Terang", "Gelap"), selected.value, { it }, { selected.value = it }, enabled = false)
+            }
+        }
+        compose.onNodeWithText("Terang").assertIsNotEnabled().assertIsSelected()
+        compose.onNodeWithText("Gelap").assertIsNotEnabled().assertIsNotSelected()
+        compose.runOnIdle { org.junit.Assert.assertEquals("Terang", selected.value) }
     }
 
     @Test fun reducedMotionKeepsDeterminateAndIndeterminateProgressAccessible() {
