@@ -7,9 +7,15 @@ import androidx.compose.ui.test.junit4.createComposeRule
 import androidx.compose.ui.test.onAllNodesWithText
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
+import app.aistudio.mobile.contract.ChatRepository
+import app.aistudio.mobile.contract.UiDependencies
 import app.aistudio.mobile.contract.PromptTemplate
 import app.aistudio.mobile.contract.RunSettings
+import kotlinx.coroutines.CompletableDeferred
+import kotlinx.coroutines.NonCancellable
+import kotlinx.coroutines.withContext
 import kotlinx.coroutines.runBlocking
+import org.junit.Assert.assertNull
 import org.junit.Rule
 import org.junit.Test
 import org.junit.runner.RunWith
@@ -42,4 +48,35 @@ class TemplateAccountSwitchTest {
         compose.onNode(hasText(text(R.string.templates_edit)) and hasClickAction()).performClick()
         compose.onNodeWithText("Second prompt").assertExists()
     }
+    @Test fun switchingAccountPreventsLateTemplateApplyFromOpeningChat() {
+        val base = FakeUiDependencies(CatalogScenario.NORMAL)
+        runBlocking { base.templates.save(PromptTemplate("id", "First template", "", null, "Draft", RunSettings())) }
+        val entered = CompletableDeferred<Unit>()
+        val release = CompletableDeferred<Unit>()
+        val cleanup = CompletableDeferred<Unit>()
+        var opened: String? = null
+        val deps = object : UiDependencies by base {
+            override val chats = object : ChatRepository by base.chats {
+                override suspend fun saveDraft(sessionId: String, draft: String) {
+                    entered.complete(Unit)
+                    withContext(NonCancellable) { release.await() }
+                }
+                override suspend fun deleteSession(sessionId: String) {
+                    cleanup.complete(Unit)
+                    base.chats.deleteSession(sessionId)
+                }
+            }
+        }
+        compose.setContent { PromptTemplatesScreen(deps, onBack = {}, openChat = { opened = it }) }
+        compose.waitUntil(10_000) { compose.onAllNodesWithText("First template").fetchSemanticsNodes().isNotEmpty() }
+        compose.onNode(hasText(text(R.string.templates_apply)) and hasClickAction()).performClick()
+        compose.waitUntil(10_000) { entered.isCompleted }
+        compose.runOnIdle { runBlocking { base.accounts.switchTo("secondary") } }
+        compose.waitUntil(10_000) { compose.onAllNodesWithText(text(R.string.templates_empty)).fetchSemanticsNodes().isNotEmpty() }
+        compose.runOnIdle { release.complete(Unit) }
+        compose.waitUntil(10_000) { cleanup.isCompleted }
+        compose.waitForIdle()
+        assertNull(opened)
+    }
+
 }
