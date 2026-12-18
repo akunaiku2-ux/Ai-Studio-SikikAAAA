@@ -1,6 +1,5 @@
 package app.aistudio.mobile.ui
 
-import androidx.compose.ui.test.assertDoesNotExist
 import androidx.compose.ui.test.assertIsEnabled
 import androidx.compose.ui.test.assertIsNotEnabled
 import androidx.compose.ui.test.junit4.createComposeRule
@@ -58,7 +57,7 @@ class LiveModelSelectionTest {
         val base = FakeUiDependencies(CatalogScenario.NORMAL)
         val deps = object : UiDependencies by base {
             override val models = object : ModelRepository {
-                override val models = MutableStateFlow(listOf(chat, media, live))
+                override val models = MutableStateFlow(listOf(chat, this@LiveModelSelectionTest.media, this@LiveModelSelectionTest.live))
                 override suspend fun refresh() = Unit
             }
         }
