@@ -149,6 +149,7 @@ class AccountRepositoryImpl(
         db.messageDao().deleteForAccount(accountId)
         db.artifactDao().deleteForAccount(accountId)
         db.templateDao().deleteForAccount(accountId)
+        db.templateDao().deleteTombstonesForAccount(accountId)
         db.syncDao().deleteForAccount(accountId)
         db.modelDao().deleteForAccount(accountId)
         db.accountDao().deleteById(accountId)

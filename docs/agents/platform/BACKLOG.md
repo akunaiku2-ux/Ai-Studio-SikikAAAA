@@ -278,6 +278,14 @@ uji 7 hari), AGP 9.5 treaty (Issue #29), instrumentasi emulator (B-7).
       (persiapan/penangan/keamanan) tanpa path/konten di pesan;
       jalur sukses existing + tes tanpa penangan baru (D31).
 
+## Lanjutan — Issue #147: semantik templat bawaan (C.5.1/C.5.3/C.5.7)
+
+- [x] Edit bawaan menjadi override per akun (tampak, bukan
+      tersembunyi); hapus bawaan bertahan via tombstone per akun;
+      `save` membangkitkan id yang dihapus; PK komposit
+      `(id, accountId)` (skema v4 + `MIGRATION_3_4`) menutup
+      penimpaan lintas akun. 6 tes repository + 1 tes migrasi (D33).
+
 ## Lanjutan — Issue #130: cleanup MediaStore (C.5.9)
 
 - [x] Baris pending dihapus pada kegagalan stream/tulis/

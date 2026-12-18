@@ -72,18 +72,41 @@ data class ChatMessageEntity(
     val isStreaming: Boolean = false,
 )
 
+/**
+ * Kunci utama komposit (id, accountId) sejak skema v4 (Issue #147/D33):
+ * dua akun boleh memiliki templat ber-id sama tanpa saling menimpa
+ * (sebelumnya PK global `id` + REPLACE membuat upsert akun lain
+ * menimpa baris akun ini — pelanggaran isolasi C.5.1).
+ */
 @Entity(
     tableName = "templates",
+    primaryKeys = ["id", "accountId"],
     indices = [Index(value = ["accountId"])],
 )
 data class TemplateEntity(
-    @PrimaryKey val id: String,
+    val id: String,
     val accountId: String,
     val title: String,
     val category: String,
     val systemInstruction: String?,
     val userPrompt: String,
     val settings: RunSettings,
+)
+
+/**
+ * Penanda "templat bawaan ini dihapus oleh akun ini" (Issue #147/D33).
+ * Templat bawaan tidak punya baris Room, jadi penghapusannya dicatat
+ * eksplisit per akun; menyimpan ulang id yang sama menghapus penanda
+ * (kebangkitan sebagai override pengguna).
+ */
+@Entity(
+    tableName = "template_tombstones",
+    primaryKeys = ["accountId", "templateId"],
+    indices = [Index(value = ["accountId"])],
+)
+data class TemplateTombstoneEntity(
+    val accountId: String,
+    val templateId: String,
 )
 
 @Entity(

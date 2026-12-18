@@ -59,7 +59,39 @@ object Migrations {
         }
     }
 
-    val ALL: Array<Migration> = arrayOf(MIGRATION_1_2, MIGRATION_2_3)
+    /**
+     * v3 -> v4 (Issue #147/D33): PK templat dari global `id` menjadi komposit
+     * (id, accountId) agar upsert antar-akun tidak saling menimpa, plus tabel
+     * tombstone untuk penghapusan templat bawaan per akun. SQLite tidak bisa
+     * mengubah PK in-place — tabel dibuat ulang dengan salinan baris utuh.
+     */
+    val MIGRATION_3_4 = object : Migration(3, 4) {
+        override fun migrate(db: SupportSQLiteDatabase) {
+            db.execSQL(
+                "CREATE TABLE IF NOT EXISTS `templates_new` (`id` TEXT NOT NULL, `accountId` TEXT NOT NULL, " +
+                    "`title` TEXT NOT NULL, `category` TEXT NOT NULL, `systemInstruction` TEXT, " +
+                    "`userPrompt` TEXT NOT NULL, `settings` TEXT NOT NULL, PRIMARY KEY(`id`, `accountId`))",
+            )
+            db.execSQL(
+                "INSERT INTO `templates_new` (`id`, `accountId`, `title`, `category`, `systemInstruction`, " +
+                    "`userPrompt`, `settings`) SELECT `id`, `accountId`, `title`, `category`, " +
+                    "`systemInstruction`, `userPrompt`, `settings` FROM `templates`",
+            )
+            db.execSQL("DROP TABLE `templates`")
+            db.execSQL("ALTER TABLE `templates_new` RENAME TO `templates`")
+            db.execSQL("CREATE INDEX IF NOT EXISTS `index_templates_accountId` ON `templates` (`accountId`)")
+            db.execSQL(
+                "CREATE TABLE IF NOT EXISTS `template_tombstones` (`accountId` TEXT NOT NULL, " +
+                    "`templateId` TEXT NOT NULL, PRIMARY KEY(`accountId`, `templateId`))",
+            )
+            db.execSQL(
+                "CREATE INDEX IF NOT EXISTS `index_template_tombstones_accountId` " +
+                    "ON `template_tombstones` (`accountId`)",
+            )
+        }
+    }
+
+    val ALL: Array<Migration> = arrayOf(MIGRATION_1_2, MIGRATION_2_3, MIGRATION_3_4)
 }
 
 @Database(
@@ -68,11 +100,12 @@ object Migrations {
         ChatSessionEntity::class,
         ChatMessageEntity::class,
         TemplateEntity::class,
+        TemplateTombstoneEntity::class,
         SyncOpEntity::class,
         ModelEntity::class,
         ArtifactEntity::class,
     ],
-    version = 3,
+    version = 4,
     exportSchema = true,
 )
 @TypeConverters(Converters::class)

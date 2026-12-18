@@ -560,3 +560,38 @@ update=0 — masing-masing memverifikasi delete tercatat; plus
 tes helper berkas untuk jalur eksternal. Kegagalan `close()`
 stream jatuh pada catch yang sama dengan kegagalan tulis
 (tested via jalur tulis). Tanpa perubahan kontrak.
+
+## D33 — Semantik templat bawaan: override + tombstone per akun; PK komposit (Issue #147, C.5.1/C.5.3/C.5.7)
+
+Issue #147 menunjukkan dua cacat pada `TemplateRepositoryImpl`:
+daftar memancarkan `(BUILTINS + user).distinctBy { id }` sehingga
+edit templat bawaan (UI mempertahankan id) tersembunyi di balik
+versi bawaan, dan hapus bawaan tidak bertahan; serta
+`TemplateEntity` ber-PK global `id` dengan upsert REPLACE sehingga
+dua akun yang menyimpan id sama saling menimpa baris (pelanggaran
+isolasi C.5.1/C.5.3).
+
+Keputusan (wilayah platform saja, tanpa perubahan kontrak — UI
+tidak perlu berubah karena mempertahankan id saat edit adalah
+persis perilaku override ini):
+
+- **Override per akun**: baris pengguna ber-id sama dengan bawaan
+  menaungi bawaan tersebut di daftar akun itu; `save` juga
+  menghapus tombstone id tersebut (kebangkitan sebagai override).
+- **Tombstone per akun**: tabel baru `template_tombstones`
+  `(accountId, templateId)` mencatat penghapusan bawaan; daftar
+  menyembunyikan bawaan yang ter-tombstone. `delete` menghapus
+  baris override bila ada lalu mencatat tombstone untuk id bawaan.
+  `signOut` ikut membersihkan tombstone akun.
+- **PK komposit** `(id, accountId)` pada `templates` (skema v4,
+  `MIGRATION_3_4` membuat ulang tabel dengan salinan baris utuh)
+  menutup penimpaan lintas akun secara struktural.
+
+Tes: `templateEdit_shadowsBuiltinForAccount`,
+`templateDelete_hidesBuiltinOnlyForAccount`,
+`templateDeleteAfterEdit_removesBuiltinCompletely`,
+`templateSaveAfterDelete_resurrectsBuiltinAsOverride`,
+`templateSameIdAcrossAccounts_doesNotOverwrite`,
+`signOut_clearsTemplateTombstones`, dan
+`migration3to4_compositePkPreservesRowsAndAllowsSameIdAcrossAccounts`
+di `RoomMigrationTest`.
