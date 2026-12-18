@@ -59,9 +59,44 @@ class RunSettingsFormTest {
         assertTrue(result.safety.contains(SafetySetting("HARM_CATEGORY_HARASSMENT", "BLOCK_NONE")))
     }
 
+    @Test fun interactionsToggleIsStoredWithoutChangingOtherFields() {
+        val form = RunSettingsForm(session).apply { useInteractions = true }
+        assertTrue(requireNotNull(form.applyTo(session)).useInteractionsApi)
+        form.useInteractions = false
+        assertFalse(requireNotNull(form.applyTo(session.copy(useInteractionsApi = true))).useInteractionsApi)
+    }
+
+    @Test fun unsupportedControlsKeepOriginalValuesAndCannotBlockUnrelatedSave() {
+        val old = session.copy(settings = session.settings.copy(thinking = ThinkingConfig(budgetTokens = 2048),
+            safety = listOf(SafetySetting("HARM_CATEGORY_HARASSMENT", "BLOCK_NONE"))),
+            tools = ToolsConfig(googleSearch = true, functionDeclarationsJson = "legacy malformed"))
+        val form = RunSettingsForm(old).apply {
+            functions = "not valid"; search = false; resolution = MediaResolution.LOW
+            chooseThinkingMode(ThinkingMode.BUDGET); budget = "invalid"
+            safety = emptyList(); temperature = "0.5"
+        }
+        val saved = requireNotNull(form.applyTo(old, toolsEditable = false, mediaEditable = false,
+            safetyEditable = false, thinkingEditable = false))
+        assertEquals(old.tools, saved.tools)
+        assertEquals(old.settings.thinking, saved.settings.thinking)
+        assertEquals(old.settings.safety, saved.settings.safety)
+        assertEquals(old.settings.mediaResolution, saved.settings.mediaResolution)
+        assertEquals(0.5, requireNotNull(saved.settings.temperature), 0.0)
+    }
+
+    @Test fun uneditedImportedSchemaIsNotSilentlyClearedOrValidated() {
+        val legacy = session.copy(settings = session.settings.copy(responseMimeType = null, responseSchemaJson = "legacy schema"))
+        val form = RunSettingsForm(legacy).apply { temperature = "0.3" }
+        val saved = requireNotNull(form.applyTo(legacy))
+        assertEquals("legacy schema", saved.settings.responseSchemaJson)
+        assertNull(saved.settings.responseMimeType)
+        val malformedJson = legacy.copy(settings = legacy.settings.copy(responseMimeType = "application/json"))
+        assertEquals("legacy schema", requireNotNull(RunSettingsForm(malformedJson).applyTo(malformedJson)).settings.responseSchemaJson)
+    }
+
     @Test fun structuredOutputAndFunctionDeclarationsMustHaveExpectedJsonShape() {
         val form = RunSettingsForm(session)
-        form.responseFormat = ResponseFormat.JSON
+        form.chooseResponseFormat(ResponseFormat.JSON)
         form.schema = "[]"
         assertFalse(form.valid())
         form.schema = """{"type":"object"}"""
