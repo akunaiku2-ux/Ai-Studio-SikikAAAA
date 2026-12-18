@@ -18,6 +18,9 @@ import app.aistudio.mobile.contract.UiDependencies
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.flow.catch
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.NonCancellable
+import kotlinx.coroutines.withContext
+import kotlinx.coroutines.withTimeout
 import java.util.UUID
 
 @Composable
@@ -99,10 +102,11 @@ private fun TemplateEditor(template: PromptTemplate?, busy: Boolean, failed: Boo
         title = { Text(stringResource(if (template == null) R.string.templates_new else R.string.templates_edit)) },
         text = {
             Column(Modifier.verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                OutlinedTextField(title, { title = it }, label = { Text(stringResource(R.string.templates_name)) }, singleLine = true)
-                OutlinedTextField(category, { category = it }, label = { Text(stringResource(R.string.templates_category)) }, singleLine = true)
-                OutlinedTextField(system, { system = it }, label = { Text(stringResource(R.string.run_system_instruction)) }, maxLines = 4)
-                OutlinedTextField(prompt, { prompt = it }, label = { Text(stringResource(R.string.composer_hint)) }, maxLines = 5)
+                OutlinedTextField(title, { title = it }, enabled = !busy, label = { Text(stringResource(R.string.templates_name)) }, singleLine = true)
+                OutlinedTextField(category, { category = it }, enabled = !busy, label = { Text(stringResource(R.string.templates_category)) }, singleLine = true)
+                OutlinedTextField(system, { system = it }, enabled = !busy, label = { Text(stringResource(R.string.run_system_instruction)) }, maxLines = 4)
+                OutlinedTextField(prompt, { prompt = it }, enabled = !busy, label = { Text(stringResource(R.string.composer_hint)) }, maxLines = 5)
+                if (busy) app.aistudio.mobile.designsystem.StudioProgress(Modifier.fillMaxWidth())
                 if (failed) Text(stringResource(R.string.templates_failure), color = MaterialTheme.colorScheme.error)
             }
         },
@@ -120,11 +124,13 @@ internal suspend fun applyPromptTemplate(chats: ChatRepository, model: String, t
         chats.updateSession(created.copy(title = template.title, systemInstruction = template.systemInstruction,
             settings = template.settings))
         chats.saveDraft(created.id, template.userPrompt)
-    } catch (e: CancellationException) {
-        throw e
     } catch (e: Exception) {
-        try { chats.deleteSession(created.id) } catch (cancelled: CancellationException) { throw cancelled }
-        catch (cleanup: Exception) { e.addSuppressed(cleanup) }
+        // The newly created session is not exposed to the user until setup succeeds.
+        // Clean it up even when navigation or account changes cancel this coroutine.
+        withContext(NonCancellable) {
+            try { withTimeout(5_000) { chats.deleteSession(created.id) } }
+            catch (cleanup: Exception) { e.addSuppressed(cleanup) }
+        }
         throw e
     }
     return created.id
