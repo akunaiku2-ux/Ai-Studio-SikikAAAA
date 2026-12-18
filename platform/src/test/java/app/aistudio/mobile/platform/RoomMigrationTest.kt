@@ -27,6 +27,12 @@ class RoomMigrationTest {
             cursor.getInt(0)
         }
 
+    private fun queryString(db: SupportSQLiteDatabase, sql: String): String =
+        db.query(sql).use { cursor ->
+            check(cursor.moveToFirst()) { "baris tidak ditemukan: $sql" }
+            cursor.getString(0)
+        }
+
     @Test
     fun migration1to2_preservesRowsSetsToggleAndDefaultsCapabilities() {
         val context = ApplicationProvider.getApplicationContext<Context>()
@@ -117,10 +123,74 @@ class RoomMigrationTest {
         }
     }
 
+    /**
+     * Migrasi Room v3 -> v4 (Issue #147/D33): PK templat menjadi komposit
+     * (id, accountId) — baris lama utuh, id yang sama kini boleh ada di akun
+     * berbeda tetapi tetap unik per akun; tabel tombstone untuk hapus
+     * templat bawaan per akun ikut dibuat.
+     */
+    @Test
+    fun migration3to4_compositePkPreservesRowsAndAllowsSameIdAcrossAccounts() {
+        val context = ApplicationProvider.getApplicationContext<Context>()
+        context.deleteDatabase(DB_NAME)
+        val helper = FrameworkSQLiteOpenHelperFactory().create(
+            SupportSQLiteOpenHelper.Configuration.builder(context)
+                .name(DB_NAME)
+                .callback(object : SupportSQLiteOpenHelper.Callback(SCHEMA_V3) {
+                    override fun onCreate(db: SupportSQLiteDatabase) {
+                        db.execSQL(V3_TEMPLATES)
+                        db.execSQL(V3_TEMPLATES_INDEX)
+                    }
+
+                    override fun onUpgrade(db: SupportSQLiteDatabase, oldVersion: Int, newVersion: Int) = Unit
+                })
+                .build(),
+        )
+        try {
+            val db = helper.writableDatabase
+            db.execSQL(
+                "INSERT INTO templates (id, accountId, title, category, systemInstruction, userPrompt, settings) " +
+                    "VALUES ('t1','a1','Judul Satu','Umum',NULL,'Prompt satu','{}')",
+            )
+
+            Migrations.MIGRATION_3_4.migrate(db)
+
+            // Baris lama utuh setelah tabel dibuat ulang.
+            assertEquals(
+                "Judul Satu",
+                queryString(db, "SELECT title FROM templates WHERE id='t1' AND accountId='a1'"),
+            )
+            // Id yang sama di akun lain kini sah (sebelumnya PK global menolak).
+            db.execSQL(
+                "INSERT INTO templates (id, accountId, title, category, systemInstruction, userPrompt, settings) " +
+                    "VALUES ('t1','a2','Judul Dua','Umum',NULL,'Prompt dua','{}')",
+            )
+            assertEquals(2, queryInt(db, "SELECT COUNT(*) FROM templates WHERE id='t1'"))
+            // Duplikat (id, accountId) tetap ditolak PK komposit.
+            var duplicateRejected = false
+            try {
+                db.execSQL(
+                    "INSERT INTO templates (id, accountId, title, category, systemInstruction, userPrompt, settings) " +
+                        "VALUES ('t1','a1','Duplikat','Umum',NULL,'X','{}')",
+                )
+            } catch (e: android.database.sqlite.SQLiteConstraintException) {
+                duplicateRejected = true
+            }
+            assertEquals(true, duplicateRejected)
+            // Tabel tombstone tersedia untuk penanda hapus bawaan per akun.
+            db.execSQL("INSERT INTO template_tombstones (accountId, templateId) VALUES ('a1','builtin-ringkas')")
+            assertEquals(1, queryInt(db, "SELECT COUNT(*) FROM template_tombstones WHERE accountId='a1'"))
+        } finally {
+            helper.close()
+            context.deleteDatabase(DB_NAME)
+        }
+    }
+
     private companion object {
         const val DB_NAME = "migration-test.db"
         const val SCHEMA_V1 = 1
         const val SCHEMA_V2 = 2
+        const val SCHEMA_V3 = 3
 
         // DDL v1 persis dari skema terekspor 1.json.
         const val V1_CHAT_SESSIONS =
@@ -136,6 +206,14 @@ class RoomMigrationTest {
                 "`inputTokenLimit` INTEGER, `outputTokenLimit` INTEGER, `supportsThinking` INTEGER NOT NULL, " +
                 "`supportsMultimodal` INTEGER NOT NULL, `isMedia` INTEGER NOT NULL, `isFast` INTEGER NOT NULL, " +
                 "PRIMARY KEY(`cacheKey`))"
+
+        // DDL v3 persis dari skema terekspor 3.json (createSql, ${TABLE_NAME}=templates).
+        const val V3_TEMPLATES =
+            "CREATE TABLE IF NOT EXISTS `templates` (`id` TEXT NOT NULL, `accountId` TEXT NOT NULL, " +
+                "`title` TEXT NOT NULL, `category` TEXT NOT NULL, `systemInstruction` TEXT, " +
+                "`userPrompt` TEXT NOT NULL, `settings` TEXT NOT NULL, PRIMARY KEY(`id`))"
+        const val V3_TEMPLATES_INDEX =
+            "CREATE INDEX IF NOT EXISTS `index_templates_accountId` ON `templates` (`accountId`)"
 
         // DDL v2 persis dari skema terekspor 2.json (createSql, ${TABLE_NAME}=model_cache).
         const val V2_MODEL_CACHE =

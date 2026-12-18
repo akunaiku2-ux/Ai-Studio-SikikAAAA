@@ -481,3 +481,35 @@ sukses (pending → terbit, tanpa delete), buka stream gagal
 memverifikasi baris terhapus; kegagalan `close()` stream jatuh
 pada catch yang sama dengan kegagalan tulis. Tanpa perubahan
 kontrak.
+
+## Addendum-12 — Issue #147: semantik templat bawaan (D33)
+
+Audit sesi ini atas issue terbuka platform menemukan cacat
+semantik templat bawaan yang masih hidup di `main`: daftar
+templat memancarkan `(BUILTINS + user).distinctBy { id }`
+sehingga edit atas templat bawaan (UI mempertahankan id asli)
+tersembunyi di balik versi bawaan yang tak berubah, dan
+penghapusan bawaan tidak bertahan karena bawaan tidak punya
+baris Room untuk dihapus. Selain itu `TemplateEntity`
+berkunci utama global `id` dengan upsert REPLACE — dua akun
+yang menyimpan templat ber-id sama saling menimpa baris,
+melanggar isolasi per akun (C.5.1/C.5.3).
+
+Perbaikan (platform saja, tanpa perubahan kontrak; UI tidak
+perlu berubah): semantik **override per akun** — baris pengguna
+ber-id sama dengan bawaan menaungi bawaan di akun itu, dan
+`save` menghapus penanda hapusnya; **tombstone per akun** pada
+tabel baru `template_tombstones` membuat hapus bawaan bertahan;
+dan **PK komposit `(id, accountId)`** (Room v4, `MIGRATION_3_4`
+membuat ulang tabel `templates` dengan salinan baris utuh)
+menutup penimpaan lintas akun secara struktural. `signOut`
+ikut membersihkan tombstone akun. Enam tes repository baru
+(edit menaungi, hapus per akun, edit-lalu-hapus, bangkit
+setelah hapus, id sama lintas akun, signOut bersih) plus tes
+migrasi v3→v4 di `RoomMigrationTest`.
+
+Pada putaran yang sama terverifikasi treaty amandemen 0002
+(`ModelInfo.supportsLive`, D29) sudah terpasang penuh di
+`main` — kontrak, inti Rust, pemetaan rustbridge, cache Room
+v3, mapping platform, fake, dan konsumsi UI — sehingga sesi
+ini tidak mengubahnya.
