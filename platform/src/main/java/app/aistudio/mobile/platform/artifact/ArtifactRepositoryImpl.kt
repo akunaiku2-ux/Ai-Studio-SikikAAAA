@@ -1,10 +1,12 @@
 package app.aistudio.mobile.platform.artifact
 
+import android.content.ActivityNotFoundException
 import android.content.Context
 import android.content.Intent
 import androidx.core.content.FileProvider
 import app.aistudio.mobile.contract.ArtifactFile
 import app.aistudio.mobile.contract.ArtifactRepository
+import app.aistudio.mobile.contract.CoreError
 import app.aistudio.mobile.platform.data.db.AiStudioDatabase
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.Flow
@@ -49,20 +51,34 @@ class ArtifactRepositoryImpl(
         FileProvider.getUriForFile(appContext, authority(), zipFile).toString()
     }
 
-    /** Buka HTML lewat browser eksternal; hanya dipanggil saat pengguna meminta. */
+    /**
+     * Buka HTML lewat browser eksternal; hanya dipanggil saat pengguna meminta.
+     * Kegagalan dipropagasi sebagai [CoreError] aman (Issue #93) agar UI dapat
+     * memberi umpan balik — pesan generik, tanpa path berkas atau konten HTML.
+     */
+    @Suppress("DEPRECATION")
     override fun openInExternalBrowser(html: String) {
-        try {
+        val uri = try {
             val dir = File(appContext.cacheDir, "web").apply { mkdirs() }
             val file = File(dir, "pratinjau.html")
             file.writeText(html, Charsets.UTF_8)
-            val uri = FileProvider.getUriForFile(appContext, authority(), file)
-            val intent = Intent(Intent.ACTION_VIEW).apply {
-                setDataAndType(uri, "text/html")
-                addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_GRANT_READ_URI_PERMISSION)
-            }
-            appContext.startActivity(intent)
+            FileProvider.getUriForFile(appContext, authority(), file)
         } catch (e: Exception) {
-            // Tidak ada browser yang menangani: diam adalah perilaku yang dapat diterima UI.
+            throw CoreError.Internal("Pratinjau artefak tidak dapat disiapkan.")
+        }
+        val intent = Intent(Intent.ACTION_VIEW).apply {
+            setDataAndType(uri, "text/html")
+            addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_GRANT_READ_URI_PERMISSION)
+        }
+        if (appContext.packageManager.resolveActivity(intent, 0) == null) {
+            throw CoreError.Internal("Tidak ada aplikasi yang dapat membuka pranala ini.")
+        }
+        try {
+            appContext.startActivity(intent)
+        } catch (e: ActivityNotFoundException) {
+            throw CoreError.Internal("Tidak ada aplikasi yang dapat membuka pranala ini.")
+        } catch (e: SecurityException) {
+            throw CoreError.Internal("Pranala tidak dapat dibuka di aplikasi lain.")
         }
     }
 

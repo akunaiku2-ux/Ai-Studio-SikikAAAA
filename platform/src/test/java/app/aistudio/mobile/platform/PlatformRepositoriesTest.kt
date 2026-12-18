@@ -3,6 +3,10 @@ package app.aistudio.mobile.platform
 import android.Manifest
 import android.app.Application
 import android.content.Context
+import android.content.Intent
+import android.content.pm.ActivityInfo
+import android.content.pm.ResolveInfo
+import androidx.core.content.FileProvider
 import androidx.room.Room
 import androidx.test.core.app.ApplicationProvider
 import app.aistudio.mobile.contract.AuthContext
@@ -76,6 +80,21 @@ class PlatformRepositoriesTest {
     @After
     fun tearDown() {
         db.close()
+        clearFileProviderCache()
+    }
+
+    /**
+     * FileProvider meng-cache PathStrategy secara statis per-authority; di
+     * Robolectric cacheDir berbeda per metode tes, jadi strategi dari metode
+     * sebelumnya akan menolak berkas metode berikutnya ("Failed to find
+     * configured root"). Bersihkan antar-tes (test-only, refleksi).
+     */
+    private fun clearFileProviderCache() {
+        runCatching {
+            val field = FileProvider::class.java.getDeclaredField("sCache")
+            field.isAccessible = true
+            (field.get(null) as MutableMap<*, *>).clear()
+        }
     }
 
     private fun deps(): UiDependencies =
@@ -456,7 +475,40 @@ class PlatformRepositoriesTest {
         assertEquals("Contoh.kt", artifacts[0].path)
         val zipUri = deps.artifacts.export(session.id)
         assertTrue(zipUri.startsWith("content://"))
+        // Daftarkan penangan VIEW tiruan agar resolusi intent berhasil
+        // (perilaku pemeriksaan platform untuk Issue #93 deterministik).
+        // Intent pendaftar dibangun sama persis dengan intent platform
+        // (action+data+type) karena pencocokan Robolectric membutuhkannya.
+        val resolveInfo = ResolveInfo().apply {
+            activityInfo = ActivityInfo().apply {
+                packageName = context.packageName
+                name = "BrowserStubActivity"
+            }
+        }
+        val previewDir = File(context.cacheDir, "web").apply { mkdirs() }
+        val previewUri = FileProvider.getUriForFile(
+            context,
+            "${context.packageName}.fileprovider",
+            File(previewDir, "pratinjau.html"),
+        )
+        val viewIntent = Intent(Intent.ACTION_VIEW).apply { setDataAndType(previewUri, "text/html") }
+        shadowOf(context.packageManager).addResolveInfoForIntent(viewIntent, resolveInfo)
         deps.artifacts.openInExternalBrowser("<html><body>halo</body></html>")
+    }
+
+    // Issue #93: tanpa aplikasi penangan, kegagalan dibuka ke UI sebagai
+    // CoreError aman — pesan generik tanpa konten HTML/path berkas.
+    @Test
+    fun openInExternalBrowser_withoutHandler_throwsSafeError() {
+        val deps = deps()
+        try {
+            deps.artifacts.openInExternalBrowser("<html>rahasia-lokal</html>")
+            fail("membuka pranala tanpa penangan harus melempar CoreError")
+        } catch (e: CoreError.Internal) {
+            assertTrue(e.detail.isNotBlank())
+            assertEquals(false, e.detail.contains("rahasia-lokal"))
+            assertEquals(false, e.detail.contains("pratinjau"))
+        }
     }
 
     @Test
