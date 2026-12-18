@@ -54,6 +54,8 @@ private fun AccountPrompts(deps: UiDependencies, accountId: String, appliedSessi
     val models by deps.models.models.collectAsState(emptyList())
     var selectedModel by rememberSaveable { mutableStateOf<String?>(null) }
     var sessionId by rememberSaveable { mutableStateOf<String?>(null) }
+    // Scoped to the selected chat, so a previous session cannot lock a newly selected one.
+    var chatBusy by remember(sessionId) { mutableStateOf(false) }
     // A slow creation must not override a more recent explicit navigation choice.
     var selectionVersion by remember { mutableIntStateOf(0) }
     LaunchedEffect(appliedSession) {
@@ -129,7 +131,7 @@ private fun AccountPrompts(deps: UiDependencies, accountId: String, appliedSessi
         Scaffold(topBar = {
             TopAppBar(
                 title = {
-                    TextButton(enabled = !changingModel, onClick = { picker = true }) {
+                    TextButton(enabled = !changingModel && !chatBusy, onClick = { picker = true }) {
                         val label = if (activeSession != null) {
                             models.firstOrNull { it.id == activeSession.model }?.displayName ?: activeSession.model
                         } else model?.displayName ?: stringResource(R.string.pick_model)
@@ -140,7 +142,7 @@ private fun AccountPrompts(deps: UiDependencies, accountId: String, appliedSessi
                     TextButton(onClick = { scope.launch { drawer.open() } }) { Text(stringResource(R.string.history)) }
                 },
                 actions = {
-                    if (activeSession != null) TextButton(enabled = !changingModel, onClick = { settingsOpen = true }) {
+                    if (activeSession != null) TextButton(enabled = !changingModel && !chatBusy, onClick = { settingsOpen = true }) {
                         Text(stringResource(R.string.run_settings_short))
                     }
                     TextButton(enabled = model != null && !creating, onClick = {
@@ -172,7 +174,8 @@ private fun AccountPrompts(deps: UiDependencies, accountId: String, appliedSessi
                         Modifier.padding(24.dp))
                 } else key(id) {
                     ActiveChat(deps, id, activeSession?.tools, openLive = { navigate(StudioDestination.LIVE) },
-                        canOpenRunSettings = !changingModel, openRunSettings = { settingsOpen = true })
+                        modelChanging = changingModel, canOpenRunSettings = !changingModel && !chatBusy,
+                        onBusyChanged = { chatBusy = it }, openRunSettings = { settingsOpen = true })
                 }
             }
         }
@@ -247,7 +250,8 @@ private fun AccountPrompts(deps: UiDependencies, accountId: String, appliedSessi
 @Composable
 private fun ColumnScope.ActiveChat(
     deps: UiDependencies, sessionId: String, tools: ToolsConfig?, openLive: () -> Unit,
-    canOpenRunSettings: Boolean, openRunSettings: () -> Unit,
+    modelChanging: Boolean, canOpenRunSettings: Boolean, onBusyChanged: (Boolean) -> Unit,
+    openRunSettings: () -> Unit,
 ) {
     val chats = deps.chats
     val preferences by deps.preferences.ui.collectAsState(UiPreferences())
@@ -262,6 +266,8 @@ private fun ColumnScope.ActiveChat(
     var attachments by remember { mutableStateOf(emptyList<PendingAttachment>()) }
     var uploading by remember { mutableStateOf(false) }
     var awaitingSend by remember { mutableStateOf<SubmittedDraft?>(null) }
+    LaunchedEffect(operation, stopping) { onBusyChanged(operation != null || stopping) }
+    DisposableEffect(sessionId) { onDispose { onBusyChanged(false) } }
     fun acknowledge(message: ChatMessage) {
         val submitted = awaitingSend ?: return
         if (submitted.matches(message)) {
@@ -331,7 +337,7 @@ private fun ColumnScope.ActiveChat(
     }
 
     fun run(sentDraft: String? = null, sentFiles: List<PendingAttachment> = emptyList(), events: () -> Flow<ChatUiEvent>) {
-        if (operation != null || stopping) return
+        if (operation != null || stopping || modelChanging) return
         fault = null
         timeline = timeline.copy(error = null)
         if (sentDraft != null) {
@@ -360,7 +366,7 @@ private fun ColumnScope.ActiveChat(
         contentPadding = PaddingValues(16.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
         items(visible, key = { it.id }) { message ->
             ChatMessageContent(message, deps.markdown, preferences.wrapCode)
-            if (!message.isStreaming) MessageActions(message, operation == null && !stopping,
+            if (!message.isStreaming) MessageActions(message, operation == null && !stopping && !modelChanging,
                 onRegenerate = { run { chats.regenerate(sessionId, message.id) } },
                 onEdit = { newText -> run { kotlinx.coroutines.flow.flow {
                     emitAll(chats.editAndRerun(sessionId, message.id, newText))
@@ -421,7 +427,7 @@ private fun ColumnScope.ActiveChat(
                 }
             }) { Text(stringResource(R.string.stop_chat)) }
         } else {
-            Button(enabled = historyReady && !uploading && (!draft.isNullOrBlank() || attachments.isNotEmpty()), onClick = {
+            Button(enabled = historyReady && !uploading && !modelChanging && (!draft.isNullOrBlank() || attachments.isNotEmpty()), onClick = {
                 val text = draft.orEmpty()
                 val files = attachments
                 run(text, files) { chats.send(sessionId, text, files.map { it.part }) }
