@@ -96,8 +96,8 @@ interface TemplateDao {
     @Insert(onConflict = OnConflictStrategy.REPLACE)
     suspend fun upsert(template: TemplateEntity)
 
-    @Query("DELETE FROM templates WHERE id = :id")
-    suspend fun deleteById(id: String)
+    @Query("DELETE FROM templates WHERE id = :id AND accountId = :accountId")
+    suspend fun deleteForAccountAndId(accountId: String, id: String)
 
     @Query("DELETE FROM templates WHERE accountId = :accountId")
     suspend fun deleteForAccount(accountId: String)
