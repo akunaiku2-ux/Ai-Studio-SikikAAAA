@@ -10,7 +10,7 @@ use base64::engine::general_purpose::STANDARD as BASE64;
 use base64::Engine;
 use serde_json::{json, Map, Value};
 
-use crate::error::{CoreError, CoreResult};
+use crate::error::{sanitize_error_text, CoreError, CoreResult};
 use crate::gemini::wire::{
     require_model_path, strip_model_prefix, supports_per_part_media_resolution,
     validate_resource_name,
@@ -466,7 +466,7 @@ async fn generate_music<F: FnMut(FfiMediaEvent)>(
     let short = strip_model_prefix(model).to_ascii_lowercase();
     if short.contains("realtime") {
         return Err(CoreError::BadRequest {
-            detail: "Lyria RealTime (lyria-realtime-exp) was shut down on 2026-12-15; use lyria-3.5 or lyria-3-clip-preview.".to_owned(),
+            detail: "Lyria RealTime (lyria-realtime-exp) was shut down on 2026-12-15; use lyria-4, lyria-3.5, or lyria-3-clip-preview.".to_owned(),
         });
     }
     on_event(FfiMediaEvent::Progress { fraction: None });
@@ -571,11 +571,80 @@ fn emit_inline_media_from_generate<F: FnMut(FfiMediaEvent)>(
         }
     }
     if !emitted {
-        return Err(CoreError::Parse {
-            detail: "response contained no inline media payload".to_owned(),
-        });
+        return Err(missing_inline_media_error(val));
     }
     Ok(())
+}
+
+fn is_media_block_reason(reason: &str) -> bool {
+    matches!(
+        reason,
+        "SAFETY"
+            | "PROHIBITED_CONTENT"
+            | "RECITATION"
+            | "BLOCKLIST"
+            | "SPII"
+            | "LANGUAGE"
+            | "IMAGE_SAFETY"
+            | "IMAGE_PROHIBITED_CONTENT"
+            | "IMAGE_RECITATION"
+            | "IMAGE_OTHER"
+            | "NO_IMAGE"
+            | "IMAGE_NO_IMAGE"
+    )
+}
+
+fn missing_inline_media_error(val: &Value) -> CoreError {
+    if let Some(err_val) = val.get("error").filter(|v| !v.is_null()) {
+        return CoreError::from_api_error_value(err_val, "media generation failed");
+    }
+    if let Some(pf) = val.get("promptFeedback").and_then(Value::as_object) {
+        if let Some(reason) = pf
+            .get("blockReason")
+            .and_then(Value::as_str)
+            .map(str::trim)
+            .filter(|s| !s.is_empty())
+        {
+            let msg = pf
+                .get("blockReasonMessage")
+                .and_then(Value::as_str)
+                .map(str::trim)
+                .filter(|s| !s.is_empty());
+            let raw = match msg {
+                Some(m) => format!("media prompt blocked ({reason}): {m}"),
+                None => format!("media prompt blocked ({reason})"),
+            };
+            return CoreError::BadRequest {
+                detail: sanitize_error_text(&raw),
+            };
+        }
+    }
+    if let Some(candidates) = val.get("candidates").and_then(Value::as_array) {
+        for cand in candidates {
+            if let Some(reason) = cand
+                .get("finishReason")
+                .and_then(Value::as_str)
+                .map(str::trim)
+                .filter(|s| is_media_block_reason(s))
+            {
+                let msg = cand
+                    .get("finishMessage")
+                    .and_then(Value::as_str)
+                    .map(str::trim)
+                    .filter(|s| !s.is_empty());
+                let raw = match msg {
+                    Some(m) => format!("media generation blocked ({reason}): {m}"),
+                    None => format!("media generation blocked ({reason})"),
+                };
+                return CoreError::BadRequest {
+                    detail: sanitize_error_text(&raw),
+                };
+            }
+        }
+    }
+    CoreError::Parse {
+        detail: "response contained no inline media payload".to_owned(),
+    }
 }
 
 /// Strips optional `;param=...` suffixes and lowercases the MIME essence so Android `MediaStore`
@@ -936,5 +1005,38 @@ mod tests {
             !cdn_reqs[0].headers.contains_key("x-goog-api-key"),
             "x-goog-api-key leaked to cross-origin redirect target"
         );
+    }
+
+    #[test]
+    fn missing_inline_media_maps_safety_and_block_reasons() {
+        let mut emit = |_| {};
+        let pf = json!({
+            "promptFeedback": {
+                "blockReason": "SAFETY",
+                "blockReasonMessage": "blocked key=secret123"
+            }
+        });
+        assert!(matches!(
+            emit_inline_media_from_generate(&pf, "image/png", &mut emit),
+            Err(CoreError::BadRequest { detail })
+                if detail.contains("SAFETY") && !detail.contains("secret123")
+        ));
+
+        let cand = json!({
+            "candidates": [{
+                "finishReason": "IMAGE_SAFETY",
+                "finishMessage": "policy"
+            }]
+        });
+        assert!(matches!(
+            emit_inline_media_from_generate(&cand, "image/png", &mut emit),
+            Err(CoreError::BadRequest { detail }) if detail.contains("IMAGE_SAFETY")
+        ));
+
+        let empty = json!({"candidates": [{"finishReason": "STOP"}]});
+        assert!(matches!(
+            emit_inline_media_from_generate(&empty, "image/png", &mut emit),
+            Err(CoreError::Parse { .. })
+        ));
     }
 }

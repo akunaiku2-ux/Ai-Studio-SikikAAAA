@@ -108,7 +108,7 @@ impl MarkdownLexer {
                     if starts_multiline_html(line) {
                         self.saw_multiline_html = true;
                     }
-                    if looks_like_link_ref_def(line) {
+                    if looks_like_link_ref_def(line, true) {
                         self.pending_has_link_def = true;
                         candidate_splits.clear();
                         if self.committed_has_bracket && !self.committed_text.is_empty() {
@@ -128,7 +128,7 @@ impl MarkdownLexer {
                 if starts_multiline_html(line) {
                     self.saw_multiline_html = true;
                 }
-                if looks_like_link_ref_def(line) {
+                if looks_like_link_ref_def(line, self.pending_has_container) {
                     self.pending_has_link_def = true;
                     candidate_splits.clear();
                     if self.committed_has_bracket && !self.committed_text.is_empty() {
@@ -152,7 +152,7 @@ impl MarkdownLexer {
             }
 
             // A retroactive link reference definition can alter earlier `[label]` blocks.
-            if looks_like_link_ref_def(line) {
+            if looks_like_link_ref_def(line, self.pending_has_container) {
                 self.pending_has_link_def = true;
                 candidate_splits.clear();
                 if self.committed_has_bracket && !self.committed_text.is_empty() {
@@ -176,7 +176,7 @@ impl MarkdownLexer {
             }
             if !self.pending_has_container {
                 let (_, qd, li) = strip_opening_container(line);
-                if qd > 0 || li > 0 {
+                if qd > 0 || li > 0 || starts_tab_list_marker(line) {
                     self.pending_has_container = true;
                 }
             }
@@ -199,7 +199,7 @@ impl MarkdownLexer {
             let tail_line = self.pending[pos..]
                 .strip_suffix('\r')
                 .unwrap_or(&self.pending[pos..]);
-            if looks_like_link_ref_def(tail_line) {
+            if looks_like_link_ref_def(tail_line, self.pending_has_container) {
                 self.pending_has_link_def = true;
                 candidate_splits.clear();
                 if self.committed_has_bracket && !self.committed_text.is_empty() {
@@ -357,12 +357,31 @@ fn count_double_dollar(line: &str) -> usize {
     count
 }
 
-fn looks_like_link_ref_def(line: &str) -> bool {
-    let (inner, _, _) = strip_opening_container(line);
-    let Some(rest) = strip_up_to_three_spaces(inner) else {
+fn starts_tab_list_marker(line: &str) -> bool {
+    let trimmed = line.trim_start_matches(' ');
+    if trimmed.starts_with("-\t") || trimmed.starts_with("*\t") || trimmed.starts_with("+\t") {
+        return true;
+    }
+    let digits = trimmed.bytes().take_while(u8::is_ascii_digit).count();
+    if digits > 0 {
+        let rest = &trimmed[digits..];
+        return rest.starts_with(".\t") || rest.starts_with(")\t");
+    }
+    false
+}
+
+fn looks_like_link_ref_def(line: &str, in_container: bool) -> bool {
+    if !line.contains("]:") {
         return false;
-    };
-    rest.contains("]:")
+    }
+    if in_container || starts_tab_list_marker(line) {
+        return true;
+    }
+    let (inner, qd, li) = strip_opening_container(line);
+    if qd > 0 || li > 0 {
+        return true;
+    }
+    strip_up_to_three_spaces(inner).is_some()
 }
 
 fn starts_multiline_html(line: &str) -> bool {
@@ -975,6 +994,10 @@ mod tests {
             "See [ref]\n\nMiddle.\n\n<!--\n$$\n-->\n\n[ref]: https://example.com\n",
             "See [ref]\n\nMiddle.\n\n- item\n  ```\n  x\n\n[ref]: https://example.com",
             "See [ref]\n\nMiddle.\n\n$$\nx = 1\n\n[ref]: https://example.com",
+            "See [ref]\n\nMiddle.\n\n10. first\n\n    [ref]: https://example.com\n",
+            "See [ref]\n\nMiddle.\n\n- a\n  - b\n\n      [ref]: https://example.com\n",
+            "See [ref]\n\nMiddle.\n\n10. first\n\n\t[ref]: https://example.com\n",
+            "See [ref]\n\nMiddle.\n\n-\t[ref]: https://example.com\n",
         ];
         for doc in edge_cases {
             let mut l = MarkdownLexer::new();
@@ -982,6 +1005,7 @@ mod tests {
             l.append(&doc["See [ref]\n\nMiddle.\n\n".len()..]);
             assert_eq!(l.finish(), parse_markdown(doc), "doc={doc:?}");
         }
+        assert!(!looks_like_link_ref_def("    let x = a[0]: b;", false));
 
         // Link ref def between two unclosed list-contained fences before `[ref]` is used.
         let fwd = concat!(
@@ -1015,6 +1039,7 @@ mod tests {
             Just("Line with\r\nCRLF break.\r\n\r\n".to_owned()),
             Just("<!-- html\n\ncomment -->\n\n".to_owned()),
             Just("<!--\n```\n-->\n\n".to_owned()),
+            Just("10. first\n\n    [ref]: https://example.com\n\n".to_owned()),
         ]
     }
 

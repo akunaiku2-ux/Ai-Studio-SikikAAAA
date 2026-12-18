@@ -85,22 +85,27 @@ pub(crate) fn supports_per_part_media_resolution(model: &str) -> bool {
     parse_gemini_version(&id).is_some_and(|v| v >= (3, 0))
 }
 
-/// Returns `true` for Nano Banana image generation models that do not support `maxOutputTokens`
-/// (HTTP 400 on `gemini-nano-banana-3`; incomplete outputs on `gemini-3.1-flash-image`).
+/// Returns `true` for Nano Banana / Gemini 3 image generation models that do not support
+/// `maxOutputTokens` (`gemini-nano-banana-*`, `gemini-3.1-flash-image*`,
+/// `gemini-3.1-flash-lite-image*`, `gemini-3-pro-image*`; setting it can cause HTTP 400 or
+/// incomplete outputs).
 pub(crate) fn rejects_max_output_tokens(model: &str) -> bool {
     let id = strip_model_prefix(model).to_ascii_lowercase();
-    id.contains("nano-banana") || id.starts_with("gemini-3.1-flash-image")
+    id.contains("nano-banana")
+        || id.starts_with("gemini-3.1-flash-image")
+        || id.starts_with("gemini-3.1-flash-lite-image")
+        || id.starts_with("gemini-3-pro-image")
 }
 
 /// Normalizes a requested thinking level to the nearest supported level for models with
-/// restricted level sets (per Gemini thinking docs, Oct 2026):
+/// restricted level sets (per Gemini thinking & image-generation docs, Oct 2026):
 /// - `gemini-3-pro*`: `low`, `high`
-/// - `gemini-3.1-flash-lite-image*`: `minimal`, `high`
+/// - `gemini-3.1-flash-image*` / `gemini-3.1-flash-lite-image*`: `minimal`, `high`
 /// - `nano-banana-3*` / `nano-banana-2.1*`: `minimal`, `medium`, `high`
 /// - `gemini-4-*` (non-Live), `gemini-3.8-*`, `gemini-3.1-pro*`, `gemini-2.5-*`: `low`+
 pub(crate) fn normalize_thinking_level(model: &str, lvl: FfiThinkingLevel) -> FfiThinkingLevel {
     let id = strip_model_prefix(model).to_ascii_lowercase();
-    if id.starts_with("gemini-3.1-flash-lite-image") {
+    if id.starts_with("gemini-3.1-flash-lite-image") || id.starts_with("gemini-3.1-flash-image") {
         return match lvl {
             FfiThinkingLevel::Low | FfiThinkingLevel::Medium => FfiThinkingLevel::High,
             other => other,
@@ -1470,5 +1475,23 @@ mod tests {
         req.model = "gemini-3.1-flash-image-preview".to_owned();
         let fi = build_generate_content_body(&req).unwrap();
         assert!(fi.get("generationConfig").is_none());
+        req.model = "gemini-3.1-flash-lite-image".to_owned();
+        let fli = build_generate_content_body(&req).unwrap();
+        assert!(fli.get("generationConfig").is_none());
+        req.model = "gemini-3-pro-image".to_owned();
+        let pi = build_generate_content_body(&req).unwrap();
+        assert!(pi.get("generationConfig").is_none());
+        assert_eq!(
+            normalize_thinking_level("gemini-3.1-flash-image", FfiThinkingLevel::Low),
+            FfiThinkingLevel::High
+        );
+        assert_eq!(
+            normalize_thinking_level("gemini-3.1-flash-image", FfiThinkingLevel::Medium),
+            FfiThinkingLevel::High
+        );
+        assert_eq!(
+            normalize_thinking_level("gemini-3.1-flash-image", FfiThinkingLevel::Minimal),
+            FfiThinkingLevel::Minimal
+        );
     }
 }
