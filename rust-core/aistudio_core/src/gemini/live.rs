@@ -29,12 +29,16 @@ use crate::types::{CancelToken, FfiAuthContext, FfiLiveConfig, FfiLiveEvent};
 const OUTBOUND_CHANNEL_CAPACITY: usize = 64;
 const LIVE_WS_PATH: &str =
     "/ws/google.ai.generativelanguage.v1beta.GenerativeService.BidiGenerateContent";
+const ACTIVITY_START_JSON: &str = r#"{"realtimeInput":{"activityStart":{}}}"#;
+const ACTIVITY_END_JSON: &str = r#"{"realtimeInput":{"activityEnd":{}}}"#;
 
 type WsStream = WebSocketStream<MaybeTlsStream<TcpStream>>;
 
 #[derive(Debug)]
 enum LiveCommand {
     Json(String),
+    BeginActivity,
+    EndActivity,
     Close,
 }
 
@@ -42,6 +46,7 @@ enum LiveCommand {
 pub struct LiveSessionHandle {
     tx: mpsc::Sender<LiveCommand>,
     cancel: Arc<CancelToken>,
+    manual_activity_detection: bool,
 }
 
 impl Drop for LiveSessionHandle {
@@ -80,6 +85,18 @@ impl LiveSessionHandle {
         self.send_json(msg).await
     }
 
+    pub fn supports_manual_activity(&self) -> bool {
+        self.manual_activity_detection
+    }
+
+    pub async fn begin_activity(&self) -> CoreResult<()> {
+        self.send_activity_command(LiveCommand::BeginActivity).await
+    }
+
+    pub async fn end_activity(&self) -> CoreResult<()> {
+        self.send_activity_command(LiveCommand::EndActivity).await
+    }
+
     /// Signals the session loop to close synchronously without waiting on the network.
     pub fn close_now(&self) {
         self.cancel.cancel();
@@ -91,6 +108,24 @@ impl LiveSessionHandle {
         Ok(())
     }
 
+    async fn send_activity_command(&self, cmd: LiveCommand) -> CoreResult<()> {
+        if self.cancel.is_cancelled() {
+            return Err(CoreError::Network {
+                detail: "live session is closed".to_owned(),
+            });
+        }
+        if !self.manual_activity_detection {
+            return Err(CoreError::BadRequest {
+                detail: concat!(
+                    "manual activity signaling requires ",
+                    "manual_activity_detection = true",
+                )
+                .to_owned(),
+            });
+        }
+        self.enqueue(cmd).await
+    }
+
     async fn send_json(&self, val: Value) -> CoreResult<()> {
         if self.cancel.is_cancelled() {
             return Err(CoreError::Network {
@@ -100,12 +135,16 @@ impl LiveSessionHandle {
         let text = serde_json::to_string(&val).map_err(|e| CoreError::Parse {
             detail: format!("failed to encode live message: {e}"),
         })?;
+        self.enqueue(LiveCommand::Json(text)).await
+    }
+
+    async fn enqueue(&self, cmd: LiveCommand) -> CoreResult<()> {
         tokio::select! {
             biased;
             () = self.cancel.cancelled() => Err(CoreError::Network {
                 detail: "live session is closed".to_owned(),
             }),
-            res = self.tx.send(LiveCommand::Json(text)) => res.map_err(|_| CoreError::Network {
+            res = self.tx.send(cmd) => res.map_err(|_| CoreError::Network {
                 detail: "live session channel closed".to_owned(),
             }),
         }
@@ -146,6 +185,7 @@ where
     C: FnOnce() + Send + 'static,
 {
     let api_key = Zeroizing::new(GeminiClient::require_api_key(auth)?.to_owned());
+    let manual_activity_detection = live_cfg.manual_activity_detection;
     let ws = dial_and_setup(&cfg, &api_key, &live_cfg, None).await?;
     let (tx, rx) = mpsc::channel(OUTBOUND_CHANNEL_CAPACITY);
     let cancel = CancelToken::new();
@@ -156,7 +196,11 @@ where
         run_session_loop(ws, cfg, api_key, live_cfg, rx, cancel_loop, on_event).await;
     });
 
-    Ok(LiveSessionHandle { tx, cancel })
+    Ok(LiveSessionHandle {
+        tx,
+        cancel,
+        manual_activity_detection,
+    })
 }
 
 async fn dial_and_setup(
@@ -305,6 +349,15 @@ fn build_setup_message(cfg: &FfiLiveConfig, resume_handle: Option<&str>) -> Valu
     if cfg.proactive_audio && supports_legacy_live_flags {
         setup.insert("proactivity".to_owned(), json!({ "proactiveAudio": true }));
     }
+    if cfg.manual_activity_detection {
+        setup.insert(
+            "realtimeInputConfig".to_owned(),
+            json!({
+                "automaticActivityDetection": { "disabled": true },
+                "activityHandling": "START_OF_ACTIVITY_INTERRUPTS",
+            }),
+        );
+    }
     let mut resumption = Map::new();
     if let Some(handle) = resume_handle {
         resumption.insert("handle".to_owned(), json!(handle));
@@ -367,6 +420,7 @@ async fn run_session_loop<F>(
         let mut wants_reconnect = false;
         let mut last_error: Option<CoreError>;
         let mut close_code: Option<u16> = None;
+        let mut activity_active = false;
 
         loop {
             tokio::select! {
@@ -390,6 +444,29 @@ async fn run_session_loop<F>(
                                 wants_reconnect = true;
                                 break;
                             }
+                        }
+                        Some(LiveCommand::BeginActivity) if activity_active => {}
+                        Some(LiveCommand::EndActivity) if !activity_active => {}
+                        Some(LiveCommand::BeginActivity | LiveCommand::EndActivity) => {
+                            let starting = !activity_active;
+                            let payload = if starting {
+                                ACTIVITY_START_JSON
+                            } else {
+                                ACTIVITY_END_JSON
+                            };
+                            if let Err(e) = send_ws_with_timeout(
+                                &mut ws,
+                                Message::Text(payload.into()),
+                                cfg.connect_timeout,
+                                &cancel,
+                            )
+                            .await
+                            {
+                                last_error = Some(e);
+                                wants_reconnect = true;
+                                break;
+                            }
+                            activity_active = starting;
                         }
                         Some(LiveCommand::Close) | None => {
                             cancel.cancel();
@@ -868,6 +945,7 @@ mod tests {
             affective_dialog: true,
             proactive_audio: true,
             with_video: false,
+            manual_activity_detection: false,
         };
 
         let events = Arc::new(Mutex::new(Vec::<FfiLiveEvent>::new()));
@@ -966,6 +1044,7 @@ mod tests {
                 affective_dialog: false,
                 proactive_audio: false,
                 with_video: false,
+                manual_activity_detection: false,
             },
             |_| {},
         )
@@ -990,6 +1069,7 @@ mod tests {
             affective_dialog: true,
             proactive_audio: true,
             with_video: false,
+            manual_activity_detection: false,
         };
         let legacy = build_setup_message(&base, None);
         assert_eq!(
@@ -1009,7 +1089,20 @@ mod tests {
             .get("enableAffectiveDialog")
             .is_none());
         assert!(modern["setup"].get("proactivity").is_none());
+        assert!(modern["setup"].get("realtimeInputConfig").is_none());
         assert!(modern["setup"].get("outputAudioTranscription").is_some());
+
+        let manual = build_setup_message(
+            &FfiLiveConfig {
+                model: "gemini-4-live".to_owned(),
+                manual_activity_detection: true,
+                ..base.clone()
+            },
+            None,
+        );
+        let rt_cfg = &manual["setup"]["realtimeInputConfig"];
+        assert_eq!(rt_cfg["automaticActivityDetection"]["disabled"], true);
+        assert_eq!(rt_cfg["activityHandling"], "START_OF_ACTIVITY_INTERRUPTS");
 
         let text_only = build_setup_message(
             &FfiLiveConfig {
@@ -1100,6 +1193,7 @@ mod tests {
                 affective_dialog: false,
                 proactive_audio: false,
                 with_video: false,
+                manual_activity_detection: false,
             },
             move |ev| {
                 if let FfiLiveEvent::Failed { error } = ev {
@@ -1146,6 +1240,7 @@ mod tests {
             affective_dialog: false,
             proactive_audio: false,
             with_video: false,
+            manual_activity_detection: false,
         };
 
         // Case 1: Close 1007 mid-session -> BadRequest, no reconnect.
@@ -1261,6 +1356,7 @@ mod tests {
             affective_dialog: false,
             proactive_audio: false,
             with_video: false,
+            manual_activity_detection: false,
         };
         let events = std::sync::Mutex::new(Vec::new());
         let raw = json!({
@@ -1319,6 +1415,7 @@ mod tests {
             affective_dialog: false,
             proactive_audio: false,
             with_video: false,
+            manual_activity_detection: false,
         };
         let closed = Arc::new(tokio::sync::Notify::new());
         let closed_c = Arc::clone(&closed);
@@ -1362,6 +1459,7 @@ mod tests {
             affective_dialog: false,
             proactive_audio: false,
             with_video: false,
+            manual_activity_detection: false,
         };
         let auth = FfiAuthContext {
             api_key: Some("k".to_owned()),
@@ -1481,6 +1579,7 @@ mod tests {
             affective_dialog: false,
             proactive_audio: false,
             with_video: false,
+            manual_activity_detection: false,
         };
         let auth = FfiAuthContext {
             api_key: Some("test-key".to_owned()),
@@ -1629,6 +1728,7 @@ mod tests {
             affective_dialog: false,
             proactive_audio: false,
             with_video: false,
+            manual_activity_detection: false,
         };
         let events = std::sync::Mutex::new(Vec::new());
         let raw = json!({
@@ -1676,5 +1776,188 @@ mod tests {
             server_frame_stop(retryable),
             Some((CoreError::Network { .. }, true))
         ));
+    }
+
+    #[tokio::test]
+    async fn manual_activity_signaling_covers_idempotence_reconnect_and_errors() {
+        let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
+        let addr = listener.local_addr().unwrap();
+        let seen_frames = Arc::new(Mutex::new(Vec::<Value>::new()));
+        let seen_srv = Arc::clone(&seen_frames);
+        let reconnected = Arc::new(tokio::sync::Notify::new());
+        let reconnected_srv = Arc::clone(&reconnected);
+
+        tokio::spawn(async move {
+            async fn next_json(ws: &mut tokio_tungstenite::WebSocketStream<TcpStream>) -> Value {
+                let msg = ws.next().await.unwrap().unwrap();
+                serde_json::from_str(msg.to_text().unwrap()).unwrap()
+            }
+
+            // 1. Default AAD session: must receive no activityStart/activityEnd frames.
+            let (s0, _) = listener.accept().await.unwrap();
+            let mut ws0 = accept_async(s0).await.unwrap();
+            let setup0 = next_json(&mut ws0).await;
+            assert!(setup0["setup"].get("realtimeInputConfig").is_none());
+            ws0.send(Message::Text(r#"{"setupComplete":{}}"#.into()))
+                .await
+                .unwrap();
+            while let Some(Ok(Message::Text(txt))) = ws0.next().await {
+                let val: Value = serde_json::from_str(txt.as_str()).unwrap();
+                seen_srv.lock().unwrap().push(val);
+            }
+
+            // 2. Manual VAD session (conn 1): setup -> start -> audio -> end -> start -> goAway.
+            let (s1, _) = listener.accept().await.unwrap();
+            let mut ws1 = accept_async(s1).await.unwrap();
+            let setup1 = next_json(&mut ws1).await;
+            let rt1 = &setup1["setup"]["realtimeInputConfig"];
+            assert_eq!(rt1["automaticActivityDetection"]["disabled"], true);
+            ws1.send(Message::Text(r#"{"setupComplete":{}}"#.into()))
+                .await
+                .unwrap();
+
+            for idx in 0..4 {
+                let val = next_json(&mut ws1).await;
+                seen_srv.lock().unwrap().push(val);
+                if idx == 0 {
+                    ws1.send(Message::Text(
+                        r#"{"serverContent":{"interrupted":true,"turnComplete":true}}"#.into(),
+                    ))
+                    .await
+                    .unwrap();
+                }
+            }
+            ws1.send(Message::Text(r#"{"goAway":{}}"#.into()))
+                .await
+                .unwrap();
+            let _ = ws1.close(None).await;
+
+            // 3. Reconnected conn 2: activity_active reset -> accepts fresh activityStart.
+            let (s2, _) = listener.accept().await.unwrap();
+            let mut ws2 = accept_async(s2).await.unwrap();
+            let setup2 = next_json(&mut ws2).await;
+            let rt2 = &setup2["setup"]["realtimeInputConfig"];
+            assert_eq!(rt2["automaticActivityDetection"]["disabled"], true);
+            ws2.send(Message::Text(r#"{"setupComplete":{}}"#.into()))
+                .await
+                .unwrap();
+            reconnected_srv.notify_one();
+            let val = next_json(&mut ws2).await;
+            seen_srv.lock().unwrap().push(val);
+            ws2.send(Message::Text(
+                r#"{"serverContent":{"turnComplete":true}}"#.into(),
+            ))
+            .await
+            .unwrap();
+            let _ = ws2.next().await;
+        });
+
+        let cfg = Arc::new(RuntimeConfig {
+            gemini_ws_base_url: format!("ws://{addr}"),
+            retry_base_delay: Duration::from_millis(5),
+            ws_ping_interval: Duration::from_secs(60),
+            ws_max_reconnects: 2,
+            ..Default::default()
+        });
+        let auth = FfiAuthContext {
+            api_key: Some("k".to_owned()),
+            drive_access_token: None,
+        };
+        let auto_cfg = FfiLiveConfig {
+            model: "gemini-4-live".to_owned(),
+            voice_name: "Puck".to_owned(),
+            response_audio: true,
+            system_instruction: None,
+            affective_dialog: false,
+            proactive_audio: false,
+            with_video: false,
+            manual_activity_detection: false,
+        };
+        let auto_handle = connect(Arc::clone(&cfg), &auth, auto_cfg.clone(), |_| {})
+            .await
+            .unwrap();
+        assert!(!auto_handle.supports_manual_activity());
+        assert!(matches!(
+            auto_handle.begin_activity().await,
+            Err(CoreError::BadRequest { .. })
+        ));
+        assert!(matches!(
+            auto_handle.end_activity().await,
+            Err(CoreError::BadRequest { .. })
+        ));
+        auto_handle.close().await.unwrap();
+        assert!(matches!(
+            auto_handle.begin_activity().await,
+            Err(CoreError::Network { .. })
+        ));
+
+        let events = Arc::new(Mutex::new(Vec::<FfiLiveEvent>::new()));
+        let ev_c = Arc::clone(&events);
+        let manual_cfg = FfiLiveConfig {
+            manual_activity_detection: true,
+            ..auto_cfg
+        };
+        let h = connect(cfg, &auth, manual_cfg, move |ev| {
+            ev_c.lock().unwrap().push(ev);
+        })
+        .await
+        .unwrap();
+        assert!(h.supports_manual_activity());
+        // Orphan end_activity is a no-op; duplicate begin_activity sends only one frame.
+        h.end_activity().await.unwrap();
+        h.begin_activity().await.unwrap();
+        h.begin_activity().await.unwrap();
+        h.send_audio(vec![1, 2]).await.unwrap();
+        h.end_activity().await.unwrap();
+        h.end_activity().await.unwrap();
+        // Start again right before server goAway; reconnect resets activity_active.
+        h.begin_activity().await.unwrap();
+
+        tokio::time::timeout(Duration::from_secs(3), async {
+            loop {
+                if seen_frames.lock().unwrap().len() >= 4 {
+                    break;
+                }
+                tokio::time::sleep(Duration::from_millis(10)).await;
+            }
+        })
+        .await
+        .unwrap();
+        tokio::time::timeout(Duration::from_secs(3), reconnected.notified())
+            .await
+            .unwrap();
+        h.begin_activity().await.unwrap();
+
+        tokio::time::timeout(Duration::from_secs(3), async {
+            loop {
+                if events.lock().unwrap().len() >= 3 {
+                    break;
+                }
+                tokio::time::sleep(Duration::from_millis(10)).await;
+            }
+        })
+        .await
+        .unwrap();
+        h.close().await.unwrap();
+        assert!(matches!(
+            h.begin_activity().await,
+            Err(CoreError::Network { .. })
+        ));
+        assert!(matches!(
+            h.end_activity().await,
+            Err(CoreError::Network { .. })
+        ));
+
+        let frames = seen_frames.lock().unwrap().clone();
+        assert_eq!(frames.len(), 5);
+        assert!(frames[0]["realtimeInput"].get("activityStart").is_some());
+        assert!(frames[1]["realtimeInput"].get("audio").is_some());
+        assert!(frames[2]["realtimeInput"].get("activityEnd").is_some());
+        assert!(frames[3]["realtimeInput"].get("activityStart").is_some());
+        assert!(frames[4]["realtimeInput"].get("activityStart").is_some());
+        let evs = events.lock().unwrap().clone();
+        assert_eq!(evs[0], FfiLiveEvent::Interrupted);
+        assert_eq!(evs[1], FfiLiveEvent::TurnComplete);
+        assert_eq!(evs[2], FfiLiveEvent::TurnComplete);
     }
 }

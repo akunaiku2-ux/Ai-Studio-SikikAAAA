@@ -102,6 +102,20 @@ impl FfiLiveChannel {
         runtime::run_on_runtime(async move { inner.send_text(text).await }).await
     }
 
+    pub fn supports_manual_activity(&self) -> bool {
+        self.inner.supports_manual_activity()
+    }
+
+    pub async fn begin_activity(&self) -> CoreResult<()> {
+        let inner = Arc::clone(&self.inner);
+        runtime::run_on_runtime(async move { inner.begin_activity().await }).await
+    }
+
+    pub async fn end_activity(&self) -> CoreResult<()> {
+        let inner = Arc::clone(&self.inner);
+        runtime::run_on_runtime(async move { inner.end_activity().await }).await
+    }
+
     pub fn close_session(&self) {
         self.inner.close_now();
     }

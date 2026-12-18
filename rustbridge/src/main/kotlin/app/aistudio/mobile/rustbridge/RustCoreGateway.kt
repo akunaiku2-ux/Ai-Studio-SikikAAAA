@@ -175,6 +175,15 @@ internal class RustCoreGateway(private val bridge: NativeBridge) : CoreGateway {
             override suspend fun sendText(text: String) =
                 mapErrors { native.sendText(text) }
 
+            override val supportsManualActivity: Boolean
+                get() = native.supportsManualActivity
+
+            override suspend fun beginActivity() =
+                mapErrors { native.beginActivity() }
+
+            override suspend fun endActivity() =
+                mapErrors { native.endActivity() }
+
             override suspend fun close() = withContext(NonCancellable) {
                 try {
                     mapErrors { native.close() }

@@ -463,6 +463,67 @@ class RustCoreGatewayTest {
     }
 
     @Test
+    fun forwardsManualActivityDetectionAndSignals() = runTest {
+        var seenManual = false
+        val calls = mutableListOf<String>()
+        var failClosed = false
+        val fake = FakeBridge(
+            onLiveConnect = { _, cfg, _, _ ->
+                seenManual = cfg.manualActivityDetection
+                object : NativeLiveChannel {
+                    override val supportsManualActivity: Boolean = cfg.manualActivityDetection
+                    override suspend fun sendAudio(pcm16k: ByteArray) {}
+                    override suspend fun sendVideoFrame(jpeg: ByteArray) {}
+                    override suspend fun sendText(text: String) {}
+                    override suspend fun beginActivity() {
+                        if (failClosed) throw CoreException.Network("live session is closed")
+                        if (!cfg.manualActivityDetection) {
+                            throw CoreException.BadRequest("manual disabled")
+                        }
+                        calls += "begin"
+                    }
+                    override suspend fun endActivity() {
+                        if (failClosed) throw CoreException.Network("live session is closed")
+                        if (!cfg.manualActivityDetection) {
+                            throw CoreException.BadRequest("manual disabled")
+                        }
+                        calls += "end"
+                    }
+                    override suspend fun close() {
+                        failClosed = true
+                    }
+                }
+            },
+        )
+        val gw = RustCoreGateway(fake)
+        val autoCh = gw.liveConnect(AuthContext(apiKey = "k"), LiveConfig("gemini-4-live"))
+        assertFalse(seenManual)
+        assertFalse(autoCh.supportsManualActivity)
+        try {
+            autoCh.beginActivity()
+            fail("expected BadRequest")
+        } catch (_: CoreError.BadRequest) {
+        }
+
+        val manualCh = gw.liveConnect(
+            AuthContext(apiKey = "k"),
+            LiveConfig("gemini-4-live", manualActivityDetection = true),
+        )
+        assertTrue(seenManual)
+        assertTrue(manualCh.supportsManualActivity)
+        manualCh.beginActivity()
+        manualCh.endActivity()
+        assertEquals(listOf("begin", "end"), calls)
+
+        manualCh.close()
+        try {
+            manualCh.beginActivity()
+            fail("expected Network after close")
+        } catch (_: CoreError.Network) {
+        }
+    }
+
+    @Test
     fun mapsAllEnumVariantsAndMarkdownNodes() {
         for (lvl in ThinkingLevel.entries) {
             assertEquals(lvl, lvl.toFfi().toContract())
