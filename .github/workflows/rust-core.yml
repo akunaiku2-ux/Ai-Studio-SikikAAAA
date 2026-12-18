@@ -131,11 +131,15 @@ jobs:
             echo "OK: rustfmt clean"
           fi
 
-          echo "=== cargo clippy (--lib, no dev-dep unification) ==="
+          echo "=== cargo clippy (--locked, --lib, no dev-dep unification) ==="
+          if ! test -f rust-core/Cargo.lock; then
+            FAILED=1
+            echo "::error title=LOCKFILE_CHECK::rust-core/Cargo.lock is missing"
+          fi
           if ! (
-            cargo clippy --manifest-path rust-core/Cargo.toml --lib --message-format=short -- -D warnings &&
-            cargo clippy --manifest-path rust-core/Cargo.toml --features bindgen-cli --bin uniffi-bindgen --message-format=short -- -D warnings &&
-            cargo clippy --manifest-path rust-core/Cargo.toml --all-targets --message-format=short -- -D warnings
+            cargo clippy --locked --manifest-path rust-core/Cargo.toml --lib --message-format=short -- -D warnings &&
+            cargo clippy --locked --manifest-path rust-core/Cargo.toml --features bindgen-cli --bin uniffi-bindgen --message-format=short -- -D warnings &&
+            cargo clippy --locked --manifest-path rust-core/Cargo.toml --all-targets --message-format=short -- -D warnings
           ) >/tmp/clippy.log 2>&1; then
             FAILED=1
             cat /tmp/clippy.log
@@ -145,8 +149,8 @@ jobs:
             echo "OK: clippy clean"
           fi
 
-          echo "=== cargo test ==="
-          if ! cargo test --manifest-path rust-core/Cargo.toml -- --nocapture >/tmp/test.log 2>&1; then
+          echo "=== cargo test (--locked) ==="
+          if ! cargo test --locked --manifest-path rust-core/Cargo.toml -- --nocapture >/tmp/test.log 2>&1; then
             FAILED=1
             cat /tmp/test.log
             tail -c 24000 /tmp/test.log > /tmp/test_tail.log
@@ -212,8 +216,7 @@ jobs:
           cat /tmp/tree_diag.log
           emit_gz notice TREE_DIAG /tmp/tree_diag.log
 
-          echo "=== cargo audit (RustSec) ==="
-          test -f rust-core/Cargo.lock || cargo generate-lockfile --manifest-path rust-core/Cargo.toml
+          echo "=== cargo audit (RustSec, pinned rust-core/Cargo.lock) ==="
           if cargo audit --file rust-core/Cargo.lock --color never >/tmp/audit.log 2>&1; then
             echo "OK: cargo audit clean (0 vulnerabilities)"
             tail -c 4000 /tmp/audit.log > /tmp/audit_tail.log
@@ -238,7 +241,7 @@ jobs:
             echo "::notice title=LiveGeminiCheck::skipped (GEMINI_API_KEY secret not configured)"
             exit 0
           fi
-          if cargo test --manifest-path rust-core/Cargo.toml -- --nocapture \
+          if cargo test --locked --manifest-path rust-core/Cargo.toml -- --nocapture \
             live_gemini_smoke_optional live_count_tokens_calibration_optional >/tmp/live_test.log 2>&1; then
             echo "::notice title=LiveGeminiCheck::passed"
             grep '^CALIBRATION:' /tmp/live_test.log | head -n 9 | while IFS= read -r line; do
