@@ -169,6 +169,14 @@ ditulis di `FINAL_REPORT.md` setelah CI memberi bukti.
   (`supportsLive`) terverifikasi sudah terpasang penuh di `main`
   (D29) — sesi ini tidak mengubahnya.
 
+## Lanjutan — Issue #165 (D34)
+
+- Observasi & ekspor artefak kini ter-scope akun aktif di
+  repository (bukan hanya guard UI): mengikuti pergantian akun,
+  menolak sesi akun lain/tak dikenal tanpa membocorkan
+  keberadaannya, dan ZIP ditulis atomik (tmp→rename) dengan
+  validasi ulang akun sebelum URI diserahkan.
+
 ## Lanjutan — Issue #130 (D32)
 
 - Simpan galeri bersih saat gagal: baris MediaStore pending

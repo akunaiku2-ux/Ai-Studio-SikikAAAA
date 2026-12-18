@@ -286,6 +286,13 @@ uji 7 hari), AGP 9.5 treaty (Issue #29), instrumentasi emulator (B-7).
       `(id, accountId)` (skema v4 + `MIGRATION_3_4`) menutup
       penimpaan lintas akun. 6 tes repository + 1 tes migrasi (D33).
 
+## Lanjutan — Issue #165: artefak ter-scope akun (C.5.1/C.5.3/C.5.10)
+
+- [x] `artifactsOf` mengikuti akun aktif (`flatMapLatest`), query
+      DAO session-only diganti session+akun; `export` tervalidasi
+      kepemilikan sesi (pola D30), ZIP atomik tmp→rename, aman
+      terhadap pergantian akun di tengah jalan. 7 tes baru (D34).
+
 ## Lanjutan — Issue #130: cleanup MediaStore (C.5.9)
 
 - [x] Baris pending dihapus pada kegagalan stream/tulis/

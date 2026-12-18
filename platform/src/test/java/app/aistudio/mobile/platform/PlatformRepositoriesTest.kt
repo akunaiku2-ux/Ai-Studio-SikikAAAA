@@ -41,6 +41,7 @@ import app.aistudio.mobile.contract.PromptTemplate
 import app.aistudio.mobile.contract.ToolsConfig
 import app.aistudio.mobile.platform.data.AuthProvider
 import app.aistudio.mobile.platform.data.db.ChatMessageEntity
+import app.aistudio.mobile.platform.data.db.ArtifactEntity
 import app.aistudio.mobile.platform.data.db.ChatSessionEntity
 import app.aistudio.mobile.platform.diagnostics.DiagnosticsRepositoryImpl
 import app.aistudio.mobile.platform.media.normalizeMimeType
@@ -1007,6 +1008,112 @@ class PlatformRepositoriesTest {
         deps.accounts.signOut("acc-1")
         insertAccount("acc-1", "satu@contoh.id", active = true)
         assertTrue(deps.templates.templates.first().any { it.id == "builtin-belajar" })
+    }
+
+    private suspend fun seedSessionWithArtifact(accountId: String, sessionId: String) {
+        db.sessionDao().upsert(
+            ChatSessionEntity(
+                id = sessionId, accountId = accountId, title = "Sesi Artefak",
+                model = "fake-fast", systemInstruction = null,
+                settings = RunSettings(), tools = ToolsConfig(),
+                updatedAtMillis = 1L, interactionId = null,
+            ),
+        )
+        db.artifactDao().insertAll(
+            listOf(
+                ArtifactEntity(
+                    id = "art-$sessionId", accountId = accountId, sessionId = sessionId,
+                    sourceMessageId = "m-1", path = "Contoh.kt", language = "kotlin",
+                    content = "val x = 1",
+                ),
+            ),
+        )
+    }
+
+    // Issue #165: observasi artefak ter-scope akun aktif dan mengikuti
+    // pergantian akun (aliran yang sama kosong di akun lain, berisi lagi
+    // setelah kembali) — sessionId lama tak lagi membuka artefak akun lain.
+    @Test
+    fun artifactsOf_scopedToActiveAccountAndFollowsSwitch() = runBlocking {
+        seedActiveAccount()
+        insertAccount("acc-2", "dua@contoh.id", active = false)
+        seedSessionWithArtifact("acc-1", "sesi-a1")
+        val deps = deps()
+        val flow = deps.artifacts.artifactsOf("sesi-a1")
+
+        assertEquals(1, flow.first().size)
+        deps.accounts.switchTo("acc-2")
+        assertTrue(flow.first().isEmpty())
+        deps.accounts.switchTo("acc-1")
+        assertEquals(1, flow.first().size)
+    }
+
+    @Test
+    fun artifactsOf_withoutActiveAccount_empty() = runBlocking {
+        val deps = deps()
+        assertTrue(deps.artifacts.artifactsOf("sesi-apa-pun").first().isEmpty())
+    }
+
+    @Test
+    fun artifactsOf_unknownSession_empty() = runBlocking {
+        seedActiveAccount()
+        val deps = deps()
+        assertTrue(deps.artifacts.artifactsOf("tidak-ada").first().isEmpty())
+    }
+
+    // Issue #165: ekspor sesi akun lain ditolak sebagai "tidak ditemukan"
+    // (pesan identik dengan sesi tak dikenal — tanpa kebocoran keberadaan).
+    @Test
+    fun export_otherAccountSession_throwsNotFound() = runBlocking {
+        seedActiveAccount()
+        insertAccount("acc-2", "dua@contoh.id", active = false)
+        seedSessionWithArtifact("acc-1", "sesi-a1")
+        val deps = deps()
+        deps.accounts.switchTo("acc-2")
+        try {
+            deps.artifacts.export("sesi-a1")
+            fail("ekspor sesi akun lain harus ditolak")
+        } catch (e: IllegalStateException) {
+            assertEquals("Sesi tidak ditemukan.", e.message)
+        }
+    }
+
+    @Test
+    fun export_unknownSession_throwsNotFound() = runBlocking {
+        seedActiveAccount()
+        val deps = deps()
+        try {
+            deps.artifacts.export("tidak-ada")
+            fail("ekspor sesi tak dikenal harus ditolak")
+        } catch (e: IllegalStateException) {
+            assertEquals("Sesi tidak ditemukan.", e.message)
+        }
+    }
+
+    @Test
+    fun export_withoutActiveAccount_throws() = runBlocking {
+        val deps = deps()
+        try {
+            deps.artifacts.export("sesi-apa-pun")
+            fail("ekspor tanpa akun aktif harus ditolak")
+        } catch (e: IllegalStateException) {
+            assertEquals("Belum ada akun aktif.", e.message)
+        }
+    }
+
+    // Issue #165: ekspor pemilik berhasil; ZIP final ada dan tak ada sisa
+    // berkas sementara (penulisan atomik tmp -> rename).
+    @Test
+    fun export_ownerSession_succeedsWithoutTmpLeftovers() = runBlocking {
+        seedActiveAccount()
+        seedSessionWithArtifact("acc-1", "sesi-a1")
+        val deps = deps()
+
+        val uri = deps.artifacts.export("sesi-a1")
+        assertTrue(uri.startsWith("content://"))
+        val dir = File(context.cacheDir, "artifacts")
+        assertTrue(File(dir, "artefak-sesi-a1.zip").isFile)
+        assertTrue(dir.listFiles().orEmpty().none { it.name.endsWith(".tmp") })
     }
 
     // Issue #44: ganti mode Interactions (atau model) me-reset interactionId tersimpan;
