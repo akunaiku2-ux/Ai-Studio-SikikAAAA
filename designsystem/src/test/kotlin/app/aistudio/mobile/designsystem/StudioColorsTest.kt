@@ -30,4 +30,32 @@ class StudioColorsTest {
             }
         }
     }
+
+    @Test fun linkAndErrorTextMeetAaOnSupportedTonalSurfaces() {
+        for (palette in StudioPalette.entries) for (accent in listOf("default", "ochre")) {
+            val colors = studioColors(palette, accent)
+            val surfaces = mapOf(
+                "surface" to colors.surface,
+                "surfaceContainer" to colors.surfaceContainer,
+                "surfaceContainerHigh" to colors.surfaceContainerHigh,
+                "surfaceContainerHighest" to colors.surfaceContainerHighest,
+            )
+            for ((surfaceName, background) in surfaces) {
+                for ((role, foreground) in mapOf("primary" to colors.primary, "error" to colors.error,
+                    "onSurface" to colors.onSurface, "onSurfaceVariant" to colors.onSurfaceVariant)) {
+                    val a = foreground.luminance()
+                    val b = background.luminance()
+                    val ratio = (maxOf(a, b) + 0.05) / (minOf(a, b) + 0.05)
+                    assertTrue("$palette / $accent: $role on $surfaceName is $ratio (needs 4.5)", ratio >= 4.5)
+                }
+            }
+            for ((foreground, background) in listOf(colors.onError to colors.error, colors.onErrorContainer to colors.errorContainer)) {
+                val a = foreground.luminance()
+                val b = background.luminance()
+                val ratio = (maxOf(a, b) + 0.05) / (minOf(a, b) + 0.05)
+                assertTrue("$palette / $accent: error pair is $ratio (needs 4.5)", ratio >= 4.5)
+            }
+        }
+    }
+
 }
