@@ -760,3 +760,67 @@ tidak ada emisi yang mengekspos bawaan asli setelah edit/hapus),
 di tengah transaksi tidak dapat dipaksakan dari luar dengan Room
 in-memory (tidak menangguhkan cukup lama) — jendela pasca-tulis pertama
 dicakup konstruksi transaksi + ensureActive di dalamnya, seperti D37.
+
+## D39 — Atomisitas multi-tulis chat/pustaka + isolasi kepemilikan sesi (Audit B.8.4 putaran 1, C.5.3/C.5.4/C.5.6)
+
+Konteks: putaran audit penuh pertama (B.8.4) atas `main` terkini
+(`87a4c59`) menemukan kelas bug yang sama dengan #90/#182 masih hidup di
+`ChatRepositoryImpl` dan `LibraryRepositoryImpl`, ditambah permukaan
+baca/tulis sesi yang belum terisolasi terhadap akun aktif (C.5.3) dan
+satu metode DAO mati. Sapuan bersih pada putaran yang sama: tanpa
+TODO/stub/WebView/println, semua catch generik terverifikasi
+(cleanup+rethrow atau fallback terdokumentasi; `CancellationException`
+selalu dilempar ulang), loop Live terikat flag `closed` + `isActive`,
+indeks Room lengkap, diagnostik lengkap per C.5.12.
+
+Perbaikan (pola transaksi D37/D38: satu `withTransaction` +
+`ensureActive()` terakhir di dalamnya):
+- `deleteSession`: enqueue op delete + hapus pesan/artefak/antrean
+  upsert/baris sesi dalam satu transaksi (sebelumnya lima penulisan
+  terpisah — batal di tengah dapat meninggalkan sesi zombie atau op
+  delete yatim).
+- `regenerate`/`editAndRerun`: pemotongan riwayat (plus suntingan pada
+  editAndRerun) + hapus artefak + reset interactionId dalam satu
+  transaksi (`clearInteractionId` dipanggil di dalam transaksi
+  pemanggilnya).
+- `updateSession`: upsert + enqueue sync dalam satu transaksi —
+  sekaligus mengoreksi catatan D37 yang menyebutnya upsert tunggal.
+- Pustaka: `importPromptAsNewSession`, `overwriteSessionFromPrompt`,
+  dan `saveConflictCopy` masing-masing satu transaksi per sesi
+  (baris sesi + pesannya, plus antrean untuk salinan konflik); jalur
+  push membungkus metadata hasil tulis remote + `clearUpsertsForSession`
+  per sesi. Panggilan jaringan tetap di luar transaksi.
+- `doSync`: `getById` suspend diangkat keluar dari `runCatching`
+  (runCatching menelan `CancellationException` pada jendela sempit itu).
+
+Isolasi kepemilikan sesi (pola D30/D34, perilaku akun lain identik
+dengan "tidak ditemukan" tanpa membocorkan keberadaan):
+- `messages(sessionId)` kini ter-scope akun aktif via `flatMapLatest`
+  atas `observeActive()` — sesi akun lain menghasilkan daftar kosong.
+- `generationFlow` (send/regenerate/editAndRerun) menolak sesi yang
+  bukan milik akun aktif *sebelum* penulisan apa pun; `regenerate`/
+  `editAndRerun` memeriksa kepemilikan sebelum pemotongan.
+- `saveDraft`/`loadDraft`/`countTokens`/`updateSession` memperlakukan
+  sesi akun lain sebagai tidak ada (draf tak tersentuh/tak terekspos;
+  hitung token jatuh ke estimasi lokal; pembaruan diabaikan diam-diam
+  seperti pola guard yang sudah ada).
+
+`MessageDao.deleteFrom` dihapus (nol pemakai di kode maupun tes;
+B.8.7 — penghapusan metode DAO tidak mengubah skema).
+
+Tes: 13 tes baru di `PlatformRepositoriesTest` —
+`deleteSession_preCancelled_leavesSessionMessagesAndQueueIntact`,
+`deleteSession_cancelledMidFlight_leavesEverythingIntact`,
+`updateSession_preCancelled_leavesTitleAndQueueUnchanged`,
+`regenerate_preCancelled_leavesHistoryIntact`,
+`editAndRerun_preCancelled_leavesMessagesIntact`,
+`importJson_preCancelled_createsNothing`,
+`importJson_cancelledMidFlight_createsNothing`,
+`sync_preCancelled_leavesLocalSessionsUnchanged`,
+`messages_otherAccountSession_hiddenUntilSwitch`,
+`send_otherAccountSession_throwsNotFoundAndAppendsNothing`,
+`draft_otherAccountSession_isolated`,
+`countTokens_otherAccountSession_estimatesDraftOnly`,
+`updateSession_otherAccountSession_ignored`. Penyelaan deterministik
+di tengah transaksi Room in-memory tetap dicakup konstruksi transaksi
++ ensureActive (seperti D37/D38).

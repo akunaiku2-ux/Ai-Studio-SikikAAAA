@@ -212,4 +212,18 @@ ditulis di `FINAL_REPORT.md` setelah CI memberi bukti.
   mengekspos keadaan setengah ke pengamat Flow. Penghapusan data akun
   saat `signOut` dan `activateAccount` sekelas ikut ditransaksikan.
   Delapan tes regresi baru (batal, observasi emisi, interleaving
+
+## Lanjutan — Audit B.8.4 putaran 1 (D39)
+
+- Putaran audit penuh pertama atas `main` terkini menemukan dan
+  menutup kelas atomisitas yang sama dengan #90/#182 di chat dan
+  pustaka: `deleteSession`, pemotongan riwayat regenerate/edit,
+  `updateSession`, impor/penimpaan/salinan konflik, dan metadata push —
+  kini masing-masing satu transaksi Room + `ensureActive()`.
+- Isolasi kepemilikan sesi (C.5.3) dilengkapi setara D30/D34:
+  `messages()` ter-scope akun aktif; `send`/`regenerate`/`editAndRerun`
+  menolak sesi akun lain sebagai tidak ditemukan sebelum penulisan;
+  draf, hitung token, dan update mengabaikan sesi akun lain. 13 tes
+  regresi baru; metode DAO mati `deleteFrom` dihapus.
+- Sapuan lain bersih (TODO/catch/loop Live/indeks/diagnostik).
   lintas akun).
