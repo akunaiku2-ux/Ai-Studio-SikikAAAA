@@ -3,8 +3,10 @@
     deny(clippy::unwrap_used, clippy::expect_used, clippy::panic)
 )]
 
-/// Fast, zero-allocation local token estimator calibrated against Gemini SentencePiece/BPE
-/// fixtures (typical error ~±20–25%; see `docs/agents/rust/DECISIONS.md` ADR-010).
+/// Fast, zero-allocation heuristic local token estimator based on published Gemini/Gemma
+/// SentencePiece/BPE tokenization patterns (typical error ~±20–25%; not yet empirically
+/// benchmarked against the live `countTokens` API without `GEMINI_API_KEY`; see
+/// `docs/agents/rust/DECISIONS.md` ADR-010 and ADR-032).
 pub fn estimate_tokens_local(text: &str) -> i32 {
     if text.is_empty() {
         return 0;
@@ -68,8 +70,9 @@ mod tests {
     }
 
     #[test]
-    fn calibrated_against_reference_fixtures() {
-        // Fixtures calibrated against Gemini countTokens reference counts.
+    fn heuristic_matches_reference_ranges() {
+        // Heuristic sanity ranges based on SentencePiece/BPE tokenization rules (not measured
+        // against the live `countTokens` endpoint without `GEMINI_API_KEY`).
         let cases: &[(&str, i32, i32)] = &[
             (
                 "Hello, how are you doing today? I would like to build a Rust library.",

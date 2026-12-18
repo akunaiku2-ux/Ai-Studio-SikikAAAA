@@ -273,23 +273,29 @@ impl DriveClient {
             ),
         };
 
-        let meta: DriveFileWire = self
-            .send_json_with_retry(|| {
-                let req = if is_update {
-                    self.http.patch(&url)
-                } else {
-                    self.http.post(&url)
-                };
-                req.bearer_auth(token)
-                    .timeout(self.cfg.request_timeout)
-                    .query(&[
-                        ("uploadType", "multipart"),
-                        ("fields", "id,name,modifiedTime,mimeType"),
-                    ])
-                    .header(CONTENT_TYPE, &content_type)
-                    .body(multipart_body.clone())
-            })
-            .await?;
+        let build_req = || {
+            let req = if is_update {
+                self.http.patch(&url)
+            } else {
+                self.http.post(&url)
+            };
+            req.bearer_auth(token)
+                .timeout(self.cfg.request_timeout)
+                .query(&[
+                    ("uploadType", "multipart"),
+                    ("fields", "id,name,modifiedTime,mimeType"),
+                ])
+                .header(CONTENT_TYPE, &content_type)
+                .body(multipart_body.clone())
+        };
+
+        // PATCH updates to a specific `file_id` are idempotent; POST creates are not (retrying
+        // after a 5xx/timeout/EOF can create duplicate files in Google Drive).
+        let meta: DriveFileWire = if is_update {
+            self.send_json_with_retry(build_req).await?
+        } else {
+            self.send_json_once(build_req()).await?
+        };
 
         Ok(meta.into())
     }
@@ -348,19 +354,23 @@ impl DriveClient {
         .await
     }
 
+    async fn send_json_once<T>(&self, req: reqwest::RequestBuilder) -> CoreResult<T>
+    where
+        T: for<'de> Deserialize<'de>,
+    {
+        let resp = req.send().await.map_err(CoreError::from_reqwest)?;
+        let text = read_response_text(resp).await?;
+        serde_json::from_str(&text).map_err(|e| CoreError::Parse {
+            detail: format!("failed to parse Drive response JSON: {e}"),
+        })
+    }
+
     async fn send_json_with_retry<T, F>(&self, build: F) -> CoreResult<T>
     where
         T: for<'de> Deserialize<'de>,
         F: Fn() -> reqwest::RequestBuilder,
     {
-        with_retry(&self.cfg, || async {
-            let resp = build().send().await.map_err(CoreError::from_reqwest)?;
-            let text = read_response_text(resp).await?;
-            serde_json::from_str(&text).map_err(|e| CoreError::Parse {
-                detail: format!("failed to parse Drive response JSON: {e}"),
-            })
-        })
-        .await
+        with_retry(&self.cfg, || self.send_json_once(build())).await
     }
 }
 
@@ -743,5 +753,66 @@ mod tests {
             .await;
         let self_err = c4.read_prompt(&auth(), "p4").await.unwrap_err();
         assert!(matches!(self_err, CoreError::Internal { detail } if detail.contains("302")));
+    }
+
+    #[tokio::test]
+    async fn drive_write_prompt_retries_patch_only_not_post_create() {
+        let server = MockServer::start().await;
+        let client = test_client(&server.uri());
+        let prompt = FfiStudioPrompt {
+            title: "Idem".to_owned(),
+            system_instruction: None,
+            settings: FfiRunSettings::default(),
+            model: None,
+            chunks: Vec::new(),
+            extra_json: "{}".to_owned(),
+        };
+
+        // POST create is non-idempotent: must NOT retry on 503.
+        Mock::given(method("POST"))
+            .and(path("/upload/drive/v3/files"))
+            .and(query_param("uploadType", "multipart"))
+            .respond_with(ResponseTemplate::new(503))
+            .expect(1)
+            .mount(&server)
+            .await;
+        let create_err = client
+            .write_prompt(&auth(), None, "folder-1", "Idem.json", &prompt)
+            .await
+            .unwrap_err();
+        assert!(matches!(create_err, CoreError::Network { .. }));
+
+        // PATCH update targets an existing file_id: safe to retry once on 503.
+        Mock::given(method("PATCH"))
+            .and(path("/upload/drive/v3/files/f-existing"))
+            .and(query_param("uploadType", "multipart"))
+            .respond_with(ResponseTemplate::new(503))
+            .up_to_n_times(1)
+            .expect(1)
+            .mount(&server)
+            .await;
+        Mock::given(method("PATCH"))
+            .and(path("/upload/drive/v3/files/f-existing"))
+            .and(query_param("uploadType", "multipart"))
+            .respond_with(ResponseTemplate::new(200).set_body_json(json!({
+                "id": "f-existing",
+                "name": "Idem.json",
+                "modifiedTime": "2026-12-18T00:00:00Z",
+                "mimeType": "application/json"
+            })))
+            .expect(1)
+            .mount(&server)
+            .await;
+        let updated = client
+            .write_prompt(
+                &auth(),
+                Some("f-existing"),
+                "folder-1",
+                "Idem.json",
+                &prompt,
+            )
+            .await
+            .unwrap();
+        assert_eq!(updated.id, "f-existing");
     }
 }

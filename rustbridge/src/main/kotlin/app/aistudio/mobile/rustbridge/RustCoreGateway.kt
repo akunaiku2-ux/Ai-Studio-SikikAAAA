@@ -31,6 +31,15 @@ import kotlinx.coroutines.withContext
 
 internal class RustCoreGateway(private val bridge: NativeBridge) : CoreGateway {
 
+    /**
+     * Streams generation events over a Kotlin [Flow].
+     *
+     * Collector-initiated cancellation cancels the native Rust task via [awaitClose] and propagates
+     * [kotlinx.coroutines.CancellationException] per Kotlin structured concurrency (so operators
+     * such as `take(n)` behave correctly; callers retain their own `partialText` buffer). Server-
+     * or native-side cancellation before the channel closes terminates the flow with
+     * [app.aistudio.mobile.contract.CoreError.Cancelled] carrying `partialText` (see ADR-032).
+     */
     override fun streamGenerate(auth: AuthContext, req: GenerateRequest): Flow<StreamEvent> =
         callbackFlow {
             val handle = try {
