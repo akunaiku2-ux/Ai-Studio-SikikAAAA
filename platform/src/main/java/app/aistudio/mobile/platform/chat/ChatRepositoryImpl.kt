@@ -134,6 +134,7 @@ class ChatRepositoryImpl(
             ?: ""
         all.drop(index).forEach { db.messageDao().deleteById(it.id) }
         db.artifactDao().deleteForSession(sessionId)
+        clearInteractionId(sessionId)
         emitAll(
             generationFlow(
                 sessionId = sessionId,
@@ -163,12 +164,26 @@ class ChatRepositoryImpl(
         db.messageDao().upsert(target.copy(parts = finalParts))
         all.drop(index + 1).forEach { db.messageDao().deleteById(it.id) }
         db.artifactDao().deleteForSession(sessionId)
+        clearInteractionId(sessionId)
         return generationFlow(
             sessionId = sessionId,
             appendUserMessage = false,
             userText = newText,
             attachments = emptyList(),
         )
+    }
+
+    /**
+     * Cabang ulang (regenerate/editAndRerun) menghapus riwayat setelah titik cabang,
+     * sehingga interactionId server lama tidak boleh diteruskan (Issue #16.1).
+     * generationFlow membaca sesi dari Room saat koleksi, jadi pembersihan di sini
+     * membuat request berikutnya mulai dari interaction baru (previous=null).
+     */
+    private suspend fun clearInteractionId(sessionId: String) {
+        val current = db.sessionDao().getById(sessionId) ?: return
+        if (current.interactionId != null) {
+            db.sessionDao().upsert(current.copy(interactionId = null))
+        }
     }
 
     override suspend fun stop(sessionId: String) {
