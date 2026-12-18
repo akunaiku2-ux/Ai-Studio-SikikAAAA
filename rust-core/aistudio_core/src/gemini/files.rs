@@ -131,6 +131,8 @@ where
             .get("x-goog-upload-url")
             .or_else(|| headers.get(LOCATION))
             .and_then(|v| v.to_str().ok())
+            .map(str::trim)
+            .filter(|s| !s.is_empty())
             .ok_or_else(|| CoreError::Parse {
                 detail: "missing X-Goog-Upload-URL header in upload session response".to_owned(),
             })?;
@@ -1075,5 +1077,27 @@ mod tests {
         .await
         .unwrap_err();
         assert!(matches!(err, CoreError::BadRequest { .. }));
+
+        // Blank X-Goog-Upload-URL must be rejected as Parse rather than resolving to start_url.
+        let s2 = MockServer::start().await;
+        let c2 = mock_gemini(&s2.uri());
+        Mock::given(method("POST"))
+            .and(path("/upload/v1beta/files"))
+            .respond_with(ResponseTemplate::new(200).insert_header("x-goog-upload-url", "   "))
+            .expect(1)
+            .mount(&s2)
+            .await;
+        let blank_err = upload_file(
+            &c2,
+            &auth(),
+            tmp.path().to_str().unwrap(),
+            "text/plain",
+            "f.txt",
+            &CancelToken::new(),
+            |_| {},
+        )
+        .await
+        .unwrap_err();
+        assert!(matches!(blank_err, CoreError::Parse { .. }));
     }
 }

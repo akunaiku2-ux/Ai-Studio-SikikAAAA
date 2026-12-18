@@ -164,6 +164,8 @@ impl DriveClient {
                     let Some(loc) = headers
                         .get(reqwest::header::LOCATION)
                         .and_then(|v| v.to_str().ok())
+                        .map(str::trim)
+                        .filter(|s| !s.is_empty())
                     else {
                         return Err(CoreError::from_http(status, &headers, ""));
                     };
@@ -700,6 +702,27 @@ mod tests {
         assert!(matches!(
             &err,
             CoreError::Unauthorized { detail } if !detail.contains("tok-secret")
+        ));
+
+        // Blank Location header on redirect fails immediately instead of looping 6 times.
+        let s3 = MockServer::start().await;
+        let cfg3 = Arc::new(crate::runtime::RuntimeConfig {
+            drive_base_url: s3.uri(),
+            max_retries: 0,
+            ..Default::default()
+        });
+        let c3 = DriveClient::new(build_http_client(&cfg3).unwrap(), cfg3);
+        Mock::given(method("GET"))
+            .and(path("/drive/v3/files/p3"))
+            .and(query_param("alt", "media"))
+            .respond_with(ResponseTemplate::new(302).insert_header("location", "   "))
+            .expect(1)
+            .mount(&s3)
+            .await;
+        let redir_err = c3.read_prompt(&auth(), "p3").await.unwrap_err();
+        assert!(matches!(
+            redir_err,
+            CoreError::Network { detail } if detail.contains("302")
         ));
     }
 }

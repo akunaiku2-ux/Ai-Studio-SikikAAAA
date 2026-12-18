@@ -316,13 +316,22 @@ async fn generate_video<F: FnMut(FfiMediaEvent)>(
     for sample in samples {
         let video = sample.get("video").unwrap_or(sample);
         let mime = non_empty_mime(video.get("mimeType"), "video/mp4");
-        if let Some(b64) = video.get("bytesBase64Encoded").and_then(Value::as_str) {
+        if let Some(b64) = video
+            .get("bytesBase64Encoded")
+            .and_then(Value::as_str)
+            .filter(|s| !s.trim().is_empty())
+        {
             on_event(FfiMediaEvent::Result {
                 mime_type: mime,
                 bytes: decode_base64(b64)?,
             });
             emitted = true;
-        } else if let Some(uri) = video.get("uri").and_then(Value::as_str) {
+        } else if let Some(uri) = video
+            .get("uri")
+            .and_then(Value::as_str)
+            .map(str::trim)
+            .filter(|s| !s.is_empty())
+        {
             let bytes = download_video_safely(client, api_key, uri).await?;
             on_event(FfiMediaEvent::Result {
                 mime_type: mime,
@@ -364,6 +373,8 @@ async fn download_video_safely(
                 let Some(loc) = headers
                     .get(reqwest::header::LOCATION)
                     .and_then(|v| v.to_str().ok())
+                    .map(str::trim)
+                    .filter(|s| !s.is_empty())
                 else {
                     return Err(CoreError::from_http(status, &headers, ""));
                 };
@@ -541,17 +552,37 @@ async fn generate_music<F: FnMut(FfiMediaEvent)>(
             .ok_or_else(|| CoreError::Parse {
                 detail: "missing predictions in Lyria response".to_owned(),
             })?;
+        let mut emitted = false;
+        let mut filtered_reasons: Vec<String> = Vec::new();
         for pred in preds {
-            let b64 = pred
+            let Some(b64) = pred
                 .get("audioContent")
                 .or_else(|| pred.get("bytesBase64Encoded"))
                 .and_then(Value::as_str)
-                .ok_or_else(|| CoreError::Parse {
+                .filter(|s| !s.trim().is_empty())
+            else {
+                if let Some(reason) = pred
+                    .get("raiFilteredReason")
+                    .and_then(Value::as_str)
+                    .map(str::trim)
+                    .filter(|s| !s.is_empty())
+                {
+                    filtered_reasons.push(sanitize_error_text(reason));
+                    continue;
+                }
+                return Err(CoreError::Parse {
                     detail: "missing audioContent in Lyria prediction".to_owned(),
-                })?;
+                });
+            };
             let mime = non_empty_mime(pred.get("mimeType"), "audio/wav");
             let (mime_type, bytes) = wrap_raw_pcm_as_wav(mime, decode_base64(b64)?);
             on_event(FfiMediaEvent::Result { mime_type, bytes });
+            emitted = true;
+        }
+        if !emitted && !filtered_reasons.is_empty() {
+            return Err(CoreError::BadRequest {
+                detail: filtered_reasons.join("; "),
+            });
         }
         return Ok(());
     }
@@ -607,7 +638,11 @@ fn emit_inline_media_from_generate<F: FnMut(FfiMediaEvent)>(
                         continue;
                     }
                     if let Some(inline) = part.get("inlineData").and_then(Value::as_object) {
-                        if let Some(b64) = inline.get("data").and_then(Value::as_str) {
+                        if let Some(b64) = inline
+                            .get("data")
+                            .and_then(Value::as_str)
+                            .filter(|s| !s.trim().is_empty())
+                        {
                             let mime = non_empty_mime(inline.get("mimeType"), default_mime);
                             on_event(FfiMediaEvent::Result {
                                 mime_type: mime,
@@ -1363,5 +1398,88 @@ mod tests {
         .await
         .unwrap_err();
         assert!(matches!(err, CoreError::Forbidden { .. }));
+
+        // Empty bytesBase64Encoded falls through to video.uri; blank inlineData.data is ignored;
+        // Lyria 002 raiFilteredReason maps to BadRequest.
+        let s2 = MockServer::start().await;
+        let c2 = mock_gemini(&s2.uri());
+        let dl = format!("{}/video.mp4", s2.uri());
+        Mock::given(method("POST"))
+            .and(path("/v1beta/models/veo-3:predictLongRunning"))
+            .respond_with(ResponseTemplate::new(200).set_body_json(json!({
+                "done": true,
+                "response": {
+                    "generateVideoResponse": {
+                        "generatedSamples": [{
+                            "video": {
+                                "bytesBase64Encoded": "  ",
+                                "uri": dl,
+                                "mimeType": "video/mp4"
+                            }
+                        }]
+                    }
+                }
+            })))
+            .mount(&s2)
+            .await;
+        Mock::given(method("GET"))
+            .and(path("/video.mp4"))
+            .respond_with(ResponseTemplate::new(200).set_body_bytes(b"MP4DATA".as_slice()))
+            .mount(&s2)
+            .await;
+        let mut got = Vec::new();
+        generate_media(
+            &c2,
+            &auth(),
+            &FfiMediaRequest::Video {
+                model: "veo-3".to_owned(),
+                prompt: "wave".to_owned(),
+                aspect_ratio: String::new(),
+                image_base64: None,
+            },
+            &CancelToken::new(),
+            |ev| {
+                if let FfiMediaEvent::Result { bytes, .. } = ev {
+                    got.push(bytes);
+                }
+            },
+        )
+        .await
+        .unwrap();
+        assert_eq!(got, vec![b"MP4DATA".to_vec()]);
+
+        Mock::given(method("POST"))
+            .and(path("/v1beta/models/lyria-002:predict"))
+            .respond_with(ResponseTemplate::new(200).set_body_json(json!({
+                "predictions": [{"raiFilteredReason": "copyright"}]
+            })))
+            .mount(&s2)
+            .await;
+        let music_err = generate_media(
+            &c2,
+            &auth(),
+            &FfiMediaRequest::Music {
+                model: "lyria-002".to_owned(),
+                prompt: "song".to_owned(),
+            },
+            &CancelToken::new(),
+            |_| {},
+        )
+        .await
+        .unwrap_err();
+        assert!(matches!(
+            music_err,
+            CoreError::BadRequest { detail } if detail.contains("copyright")
+        ));
+
+        let empty_inline = json!({
+            "candidates": [{
+                "finishReason": "SAFETY",
+                "content": {"parts": [{"inlineData": {"mimeType": "image/png", "data": " "}}]}
+            }]
+        });
+        let inline_err = emit_inline_media_from_generate(&empty_inline, "image/png", |_| {})
+            .unwrap_err();
+        assert!(matches!(inline_err, CoreError::BadRequest { .. }));
     }
 }

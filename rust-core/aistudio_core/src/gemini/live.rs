@@ -23,7 +23,7 @@ use zeroize::Zeroizing;
 use crate::error::{parse_retry_after_str, sanitize_error_text, CoreError, CoreResult};
 use crate::gemini::wire::{normalize_model_path, require_model_path, strip_model_prefix};
 use crate::gemini::{sleep_or_cancel, GeminiClient, API_KEY_HEADER};
-use crate::runtime::{install_crypto_provider, RuntimeConfig};
+use crate::runtime::{compute_retry_delay, install_crypto_provider, RuntimeConfig};
 use crate::types::{CancelToken, FfiAuthContext, FfiLiveConfig, FfiLiveEvent};
 
 const OUTBOUND_CHANNEL_CAPACITY: usize = 64;
@@ -478,8 +478,9 @@ async fn run_session_loop<F>(
                             break;
                         }
                         Some(Err(e)) => {
-                            last_error = Some(map_ws_error(e));
-                            wants_reconnect = true;
+                            let mapped = map_ws_error(e);
+                            wants_reconnect = mapped.is_retryable();
+                            last_error = Some(mapped);
                             break;
                         }
                         None => {
@@ -526,7 +527,10 @@ async fn run_session_loop<F>(
                 break None;
             }
             reconnects += 1;
-            let backoff = cfg.retry_base_delay.saturating_mul(reconnects as u32);
+            let backoff = match &last_error {
+                Some(err) => compute_retry_delay(&cfg, reconnects - 1, err),
+                None => cfg.retry_base_delay.min(cfg.retry_max_delay),
+            };
             if sleep_or_cancel(backoff, &cancel).await.is_err() {
                 return;
             }
@@ -704,9 +708,6 @@ fn map_ws_error(err: WsError) -> CoreError {
         WsError::Http(resp) => {
             let code = resp.status().as_u16();
             match code {
-                400 | 404 | 422 => CoreError::BadRequest {
-                    detail: format!("live WebSocket HTTP {code}"),
-                },
                 401 => CoreError::Unauthorized {
                     detail: "live WebSocket HTTP 401".to_owned(),
                 },
@@ -724,6 +725,9 @@ fn map_ws_error(err: WsError) -> CoreError {
                         retry_after_seconds,
                     }
                 }
+                400..=499 => CoreError::BadRequest {
+                    detail: format!("live WebSocket HTTP {code}"),
+                },
                 _ => CoreError::Network {
                     detail: format!("live WebSocket HTTP {code}"),
                 },
@@ -1425,5 +1429,143 @@ mod tests {
                 error: CoreError::Network { detail },
             } if detail.contains("1008")
         )));
+    }
+
+    #[tokio::test]
+    async fn live_reconnect_stops_on_410_and_honors_retry_after() {
+        use std::sync::atomic::{AtomicU64, AtomicUsize, Ordering};
+        use std::time::Instant;
+        use tokio::io::{AsyncReadExt, AsyncWriteExt};
+
+        let auth = FfiAuthContext {
+            api_key: Some("test-key".to_owned()),
+            drive_access_token: None,
+        };
+
+        // Case 1: HTTP 410 during reconnect maps to BadRequest and stops immediately.
+        let l1 = TcpListener::bind("127.0.0.1:0").await.unwrap();
+        let a1 = l1.local_addr().unwrap();
+        let hits1 = Arc::new(AtomicUsize::new(0));
+        let hits1_c = Arc::clone(&hits1);
+        tokio::spawn(async move {
+            let (s1, _) = l1.accept().await.unwrap();
+            hits1_c.fetch_add(1, Ordering::SeqCst);
+            let mut ws1 = accept_async(s1).await.unwrap();
+            let _ = ws1.next().await;
+            let _ = ws1
+                .send(Message::Text(r#"{"setupComplete":{}}"#.into()))
+                .await;
+            let _ = ws1.send(Message::Text(r#"{"goAway":{}}"#.into())).await;
+            while let Ok((mut sock, _)) = l1.accept().await {
+                hits1_c.fetch_add(1, Ordering::SeqCst);
+                let mut buf = [0u8; 1024];
+                let _ = sock.read(&mut buf).await;
+                let _ = sock
+                    .write_all(b"HTTP/1.1 410 Gone\r\nContent-Length: 0\r\n\r\n")
+                    .await;
+                let _ = sock.shutdown().await;
+            }
+        });
+        let cfg1 = Arc::new(RuntimeConfig {
+            gemini_ws_base_url: format!("ws://{a1}"),
+            retry_base_delay: Duration::from_millis(1),
+            retry_max_delay: Duration::from_millis(50),
+            ws_ping_interval: Duration::from_secs(60),
+            ws_max_reconnects: 3,
+            ..Default::default()
+        });
+        let closed1 = Arc::new(tokio::sync::Notify::new());
+        let closed1_c = Arc::clone(&closed1);
+        let ev1 = Arc::new(Mutex::new(Vec::<FfiLiveEvent>::new()));
+        let ev1_c = Arc::clone(&ev1);
+        let _s1 = connect_with_close(
+            cfg1,
+            &auth,
+            make_live_cfg(),
+            move |ev| ev1_c.lock().unwrap().push(ev),
+            move || closed1_c.notify_one(),
+        )
+        .await
+        .unwrap();
+        tokio::time::timeout(Duration::from_secs(2), closed1.notified())
+            .await
+            .expect("on_closed must fire after HTTP 410");
+        assert_eq!(hits1.load(Ordering::SeqCst), 2);
+        assert!(ev1.lock().unwrap().iter().any(|ev| matches!(
+            ev,
+            FfiLiveEvent::Failed {
+                error: CoreError::BadRequest { detail },
+            } if detail.contains("410")
+        )));
+
+        // Case 2: HTTP 429 Retry-After delays reconnect (capped by retry_max_delay).
+        let l2 = TcpListener::bind("127.0.0.1:0").await.unwrap();
+        let a2 = l2.local_addr().unwrap();
+        let hits2 = Arc::new(AtomicUsize::new(0));
+        let hits2_c = Arc::clone(&hits2);
+        let wait_ms = Arc::new(AtomicU64::new(0));
+        let wait_ms_c = Arc::clone(&wait_ms);
+        tokio::spawn(async move {
+            let (s1, _) = l2.accept().await.unwrap();
+            hits2_c.fetch_add(1, Ordering::SeqCst);
+            let mut ws1 = accept_async(s1).await.unwrap();
+            let _ = ws1.next().await;
+            let _ = ws1
+                .send(Message::Text(r#"{"setupComplete":{}}"#.into()))
+                .await;
+            let _ = ws1.send(Message::Text(r#"{"goAway":{}}"#.into())).await;
+
+            let (mut s2, _) = l2.accept().await.unwrap();
+            hits2_c.fetch_add(1, Ordering::SeqCst);
+            let mut buf = [0u8; 1024];
+            let _ = s2.read(&mut buf).await;
+            let _ = s2
+                .write_all(b"HTTP/1.1 429 Too Many Requests\r\nRetry-After: 1\r\n")
+                .await;
+            let _ = s2.write_all(b"Content-Length: 0\r\n\r\n").await;
+            let _ = s2.shutdown().await;
+            let t_429 = Instant::now();
+
+            let (s3, _) = l2.accept().await.unwrap();
+            let elapsed = u64::try_from(t_429.elapsed().as_millis()).unwrap_or(u64::MAX);
+            wait_ms_c.store(elapsed, Ordering::SeqCst);
+            hits2_c.fetch_add(1, Ordering::SeqCst);
+            let mut ws3 = accept_async(s3).await.unwrap();
+            let _ = ws3.next().await;
+            let _ = ws3
+                .send(Message::Text(r#"{"setupComplete":{}}"#.into()))
+                .await;
+            let _ = ws3
+                .send(Message::Close(Some(CloseFrame {
+                    code: CloseCode::Normal,
+                    reason: "done".into(),
+                })))
+                .await;
+        });
+        let cfg2 = Arc::new(RuntimeConfig {
+            gemini_ws_base_url: format!("ws://{a2}"),
+            retry_base_delay: Duration::from_millis(1),
+            retry_max_delay: Duration::from_millis(80),
+            ws_ping_interval: Duration::from_secs(60),
+            ws_max_reconnects: 3,
+            ..Default::default()
+        });
+        let closed2 = Arc::new(tokio::sync::Notify::new());
+        let closed2_c = Arc::clone(&closed2);
+        let _s2 = connect_with_close(
+            cfg2,
+            &auth,
+            make_live_cfg(),
+            |_| {},
+            move || closed2_c.notify_one(),
+        )
+        .await
+        .unwrap();
+        tokio::time::timeout(Duration::from_secs(2), closed2.notified())
+            .await
+            .expect("on_closed must fire after 429 recovery");
+        assert_eq!(hits2.load(Ordering::SeqCst), 3);
+        let waited = wait_ms.load(Ordering::SeqCst);
+        assert!(waited >= 55, "expected Retry-After delay, got {waited}ms");
     }
 }

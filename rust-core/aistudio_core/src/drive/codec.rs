@@ -698,7 +698,11 @@ pub fn parse_part(val: &Value) -> Option<FfiPart> {
             response_json,
         });
     }
-    if obj.contains_key("text") || obj.contains_key("thoughtSignature") {
+    let is_signature_only_text = obj.contains_key("thoughtSignature")
+        && obj
+            .keys()
+            .all(|k| matches!(k.as_str(), "thought" | "isThought" | "thoughtSignature"));
+    if obj.contains_key("text") || is_signature_only_text {
         let text = obj
             .get("text")
             .and_then(Value::as_str)
@@ -1222,5 +1226,42 @@ mod tests {
         let v: Value = serde_json::from_str(&out).unwrap();
         assert_eq!(v["model"], serde_json::json!({"id": "x"}));
         assert_eq!(v["runSettings"]["model"], serde_json::json!(42));
+    }
+
+    #[test]
+    fn preserves_unknown_parts_carrying_thought_signature() {
+        let exec = serde_json::json!({
+            "executableCode": {"language": "PYTHON", "code": "print(1)"},
+            "thoughtSignature": "sig-exec"
+        });
+        assert!(parse_part(&exec).is_none());
+        let tool = serde_json::json!({
+            "toolCall": {"id": "tc-1", "name": "google_search"},
+            "thoughtSignature": "sig-tool"
+        });
+        assert!(parse_part(&tool).is_none());
+        let sig_only = serde_json::json!({"thought": true, "thoughtSignature": "sig-only"});
+        assert_eq!(
+            parse_part(&sig_only),
+            Some(FfiPart::Text {
+                text: String::new(),
+                is_thought: true,
+                thought_signature: Some("sig-only".to_owned()),
+            })
+        );
+
+        let raw = serde_json::json!({
+            "chunkedPrompt": {
+                "chunks": [{"role": "model", "parts": [exec, sig_only]}]
+            }
+        })
+        .to_string();
+        let parsed = parse_prompt_json(&raw).unwrap();
+        let out = serialize_prompt_json(&parsed).unwrap();
+        let v: Value = serde_json::from_str(&out).unwrap();
+        let parts = v["chunkedPrompt"]["chunks"][0]["parts"].as_array().unwrap();
+        assert_eq!(parts[0]["executableCode"]["code"], "print(1)");
+        assert_eq!(parts[0]["thoughtSignature"], "sig-exec");
+        assert_eq!(parts[1]["thoughtSignature"], "sig-only");
     }
 }
