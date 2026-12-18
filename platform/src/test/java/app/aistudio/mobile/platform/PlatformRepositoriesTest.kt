@@ -47,12 +47,14 @@ import app.aistudio.mobile.platform.diagnostics.DiagnosticsRepositoryImpl
 import app.aistudio.mobile.platform.media.normalizeMimeType
 import app.aistudio.mobile.platform.media.writeBytesDeletingOnFailure
 import app.aistudio.mobile.platform.secure.SecureStore
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.async
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.CoroutineStart
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.toList
 import kotlinx.coroutines.runBlocking
+import kotlinx.coroutines.withContext
 import kotlinx.coroutines.withTimeout
 import org.junit.After
 import org.junit.Assert.assertEquals
@@ -858,6 +860,40 @@ class PlatformRepositoriesTest {
         val channel = deps.live.start(LiveConfig(model = "fake-smart"))
         channel.close()
         assertEquals(true, fake.lastLiveChannel?.closed)
+    }
+
+    // Issue #90: pembuatan sesi atomik terhadap pembatalan — batal di tengah
+    // createSession tidak meninggalkan sesi yatim maupun antrean sync
+    // (transaksi sesi+sync digugurkan utuh).
+    @Test
+    fun createSession_cancelledMidFlight_leavesNoOrphan() = runBlocking {
+        seedActiveAccount()
+        val deps = deps()
+
+        val createJob = async(start = CoroutineStart.UNDISPATCHED) {
+            deps.chats.createSession("fake-fast")
+        }
+        createJob.cancel()
+        withTimeout(5_000) { createJob.join() }
+
+        assertTrue(createJob.isCancelled)
+        assertTrue(deps.chats.sessions().first().isEmpty())
+        assertTrue(db.syncDao().pendingForAccount("acc-1").isEmpty())
+    }
+
+    @Test
+    fun createSession_preCancelled_throwsAndCreatesNothing() = runBlocking {
+        seedActiveAccount()
+        val deps = deps()
+        val cancelledJob = Job().apply { cancel() }
+        try {
+            withContext(cancelledJob) { deps.chats.createSession("fake-fast") }
+            fail("createSession pada coroutine yang sudah batal harus gagal")
+        } catch (e: CancellationException) {
+            // Diharapkan: pembatalan diteruskan apa adanya, tanpa sesi tercipta.
+        }
+        assertTrue(deps.chats.sessions().first().isEmpty())
+        assertTrue(db.syncDao().pendingForAccount("acc-1").isEmpty())
     }
 
     // Amandemen 0001 / Issue #32: opt-in Interactions memulai sesi stateful baru

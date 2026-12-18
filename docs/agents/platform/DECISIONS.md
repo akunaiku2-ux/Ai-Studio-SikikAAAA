@@ -685,3 +685,30 @@ Tes: `liveManualActivity_delegatesToCoreChannel`,
 `liveManualActivity_withoutConfigFlag_throwsBadRequest`
 (repository), `liveChannel_manualActivity_recordsWhenEnabled`,
 `liveChannel_manualActivity_throwsBadRequestWhenDisabled` (fake).
+
+## D37 — createSession atomik terhadap pembatalan (Issue #90, C.5.4)
+
+Urutan UI menerapkan templat (createSession → updateSession →
+saveDraft) memiliki jendela tak terbersihkan: pembatalan setelah
+repository menulis baris sesi tetapi sebelum ID kembali membuat
+sesi yatim yang tak dapat diidentifikasi UI untuk dihapus.
+`createSession` lama memang melakukan upsert sesi dan
+enqueue sync sebagai dua suspend terpisah tanpa penjaga.
+
+Evaluasi opsi issue: operasi atomik create-with-template/draft
+atau id-supplied pemanggil sama-sama menuntut perubahan kontrak
+(treaty) — tidak proporsional untuk satu jendela ini, karena UI
+sudah membersihkan secara terbatas (PR #88) untuk kegagalan
+setelah ID diterima. Dipilih **jaminan atomisitas di repository**
+tanpa perubahan kontrak: upsert sesi + enqueue sync kini dalam
+satu `withTransaction`, dengan `ensureActive()` di dalamnya
+setelah penulisan terakhir — pembatalan pada titik mana pun di
+dalam transaksi (termasuk jendela pasca-upsert) menggugurkan
+transaksi (rollback Room), sehingga tidak ada sesi maupun op
+sync yang tertinggal, dan pembatalan diteruskan apa adanya.
+Tidak ada sesi ter-scope lain yang disentuh; updateSession/
+saveDraft sesudahnya tetap satu upsert tunggal per panggilan.
+
+Tes: `createSession_cancelledMidFlight_leavesNoOrphan`
+(UNDISPATCHED + cancel: tanpa sesi/antrean yatim),
+`createSession_preCancelled_throwsAndCreatesNothing`.

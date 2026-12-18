@@ -190,6 +190,13 @@ ditulis di `FINAL_REPORT.md` setelah CI memberi bukti.
   (kapabilitas + begin/end) ke kanal inti sesuai amandemen 0003;
   fake merekam panggilan dan menolak tanpa opt-in config.
 
+## Lanjutan — Issue #90 (D37)
+
+- `createSession` kini atomik terhadap pembatalan: baris sesi +
+  antrean sync dalam satu transaksi Room dengan `ensureActive()`
+  di dalamnya — batal sebelum ID kembali menggugurkan keduanya,
+  tak ada sesi yatim yang tak teridentifikasi UI.
+
 ## Lanjutan — Issue #130 (D32)
 
 - Simpan galeri bersih saat gagal: baris MediaStore pending
