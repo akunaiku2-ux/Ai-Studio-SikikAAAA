@@ -220,4 +220,5 @@
     <string name="run_interactions_note">Mode stateful menyimpan konteks di server. Gunakan chat baru saat ingin berpindah mode.</string>
     <string name="run_interactions_new_chat">Untuk menjaga konteks, aktifkan Interactions hanya pada chat baru yang belum berisi pesan.</string>
     <string name="run_capability_unknown">Dukungan model belum terkonfirmasi. Nilai tersimpan dipertahankan.</string>
+    <string name="run_interactions_model_locked">Saat Interactions aktif, gunakan chat baru untuk mengganti model agar konteks tetap konsisten.</string>
 </resources>

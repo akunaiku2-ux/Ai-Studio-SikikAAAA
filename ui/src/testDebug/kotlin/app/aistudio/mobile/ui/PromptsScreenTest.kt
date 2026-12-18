@@ -121,6 +121,10 @@ class PromptsScreenTest {
         compose.waitUntil(timeoutMillis = 10_000) {
             runBlocking { deps.chats.sessions().first().firstOrNull()?.useInteractionsApi == true }
         }
+        compose.waitUntil(timeoutMillis = 10_000) {
+            compose.onAllNodesWithText(label(R.string.run_interactions_model_locked)).fetchSemanticsNodes().isNotEmpty()
+        }
+        compose.onNodeWithText("Model Demo").assertIsNotEnabled()
     }
 
     @Test fun interactionsCannotBeEnabledAfterChatHasMessages() {

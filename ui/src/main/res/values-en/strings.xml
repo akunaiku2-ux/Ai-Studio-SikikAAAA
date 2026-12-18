@@ -220,4 +220,5 @@
     <string name="run_interactions_note">Stateful mode stores context on the server. Start a new chat when changing modes.</string>
     <string name="run_interactions_new_chat">To preserve context, enable Interactions only in a new chat without messages.</string>
     <string name="run_capability_unknown">Model support is not confirmed. Saved values are preserved.</string>
+    <string name="run_interactions_model_locked">While Interactions is active, start a new chat to change models and keep context consistent.</string>
 </resources>
