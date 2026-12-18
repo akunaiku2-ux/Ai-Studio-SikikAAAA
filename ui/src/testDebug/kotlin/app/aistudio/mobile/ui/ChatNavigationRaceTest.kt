@@ -2,6 +2,7 @@ package app.aistudio.mobile.ui
 
 import androidx.compose.ui.semantics.SemanticsProperties
 import androidx.compose.ui.test.junit4.createComposeRule
+import androidx.compose.ui.test.onAllNodesWithText
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
 import app.aistudio.mobile.contract.ChatRepository
@@ -18,7 +19,7 @@ import org.robolectric.RuntimeEnvironment
 import org.robolectric.annotation.Config
 
 @RunWith(RobolectricTestRunner::class)
-@Config(sdk = [34])
+@Config(sdk = [34], qualifiers = "w480dp-h1000dp")
 class ChatNavigationRaceTest {
     @get:Rule val compose = createComposeRule()
     private fun text(id: Int) = RuntimeEnvironment.getApplication().getString(id)
@@ -40,6 +41,7 @@ class ChatNavigationRaceTest {
         compose.setContent { AiStudioAppRoot(deps) }
         compose.onNodeWithText(text(R.string.new_chat)).performClick()
         compose.onNodeWithText(text(R.string.history)).performClick()
+        compose.waitUntil(10_000) { compose.onAllNodesWithText(existing.title).fetchSemanticsNodes().isNotEmpty() }
         compose.onNodeWithText(existing.title).performClick()
         val input = compose.onNodeWithText(text(R.string.composer_hint))
         compose.waitUntil(10_000) { input.fetchSemanticsNode().config[SemanticsProperties.EditableText].text == "History draft" }
