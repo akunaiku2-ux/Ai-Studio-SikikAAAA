@@ -1,5 +1,6 @@
 package app.aistudio.mobile.ui
 
+import android.content.ActivityNotFoundException
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.layout.*
@@ -72,16 +73,18 @@ internal fun DriveJsonTransfers(library: LibraryRepository, activeSession: Strin
     Column {
         TextButton(enabled = enabled, onClick = {
             importing = true
-            try { importPicker.launch(arrayOf("application/json", "text/plain")) }
-            catch (_: android.content.ActivityNotFoundException) {
+            failed = false
+            message = null
+            if (!launchJsonPicker { importPicker.launch(arrayOf("application/json", "text/plain")) }) {
                 importing = false; failed = true; message = R.string.settings_json_failure
             }
         }) { Text(stringResource(R.string.settings_json_import)) }
         TextButton(enabled = enabled && activeSession != null, onClick = {
             val session = activeSession ?: return@TextButton
             exportSession = session
-            try { exportPicker.launch("ai-studio-prompt.json") }
-            catch (_: android.content.ActivityNotFoundException) {
+            failed = false
+            message = null
+            if (!launchJsonPicker { exportPicker.launch("ai-studio-prompt.json") }) {
                 exportSession = null; failed = true; message = R.string.settings_json_failure
             }
         }) { Text(stringResource(R.string.settings_json_export)) }
@@ -89,6 +92,16 @@ internal fun DriveJsonTransfers(library: LibraryRepository, activeSession: Strin
     if (activeSession == null) Text(stringResource(R.string.settings_json_no_session))
     if (busy) LinearProgressIndicator(Modifier.fillMaxWidth().padding(vertical = 4.dp))
     message?.let { Text(stringResource(it), color = if (failed) MaterialTheme.colorScheme.error else MaterialTheme.colorScheme.onSurface) }
+}
+
+/** Only expected picker-availability errors become user-facing failures. */
+internal fun launchJsonPicker(launch: () -> Unit): Boolean = try {
+    launch()
+    true
+} catch (_: ActivityNotFoundException) {
+    false
+} catch (_: SecurityException) {
+    false
 }
 
 internal class JsonSizeLimit : Exception()
