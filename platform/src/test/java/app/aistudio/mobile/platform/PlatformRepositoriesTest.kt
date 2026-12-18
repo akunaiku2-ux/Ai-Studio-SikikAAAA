@@ -736,6 +736,15 @@ class PlatformRepositoriesTest {
 
     private fun installFakeMediaProvider(): FakeMediaProviderForTest {
         val provider = FakeMediaProviderForTest()
+        // attachInfo eksplisit ber-authority: registerProviderInternal versi
+        // Robolectric ini tidak mengisi authority pada ProviderInfo sehingga
+        // transport menolak dengan SecurityException.
+        val info = android.content.pm.ProviderInfo().apply {
+            authority = "media"
+            packageName = context.packageName
+            name = FakeMediaProviderForTest::class.java.name
+        }
+        provider.attachInfo(context, info)
         ShadowContentResolver.registerProviderInternal("media", provider)
         return provider
     }
