@@ -378,12 +378,13 @@ async fn download_video_safely(
                 else {
                     return Err(CoreError::from_http(status, &headers, ""));
                 };
-                let base = url::Url::parse(&current).map_err(|e| CoreError::Network {
-                    detail: format!("invalid redirect base URL: {e}"),
-                })?;
-                let next = base.join(loc).map_err(|e| CoreError::Network {
+                let resp_url = resp.url().clone();
+                let next = resp_url.join(loc).map_err(|e| CoreError::Network {
                     detail: format!("invalid redirect Location URL: {e}"),
                 })?;
+                if next == resp_url {
+                    return Err(CoreError::from_http(status, &headers, ""));
+                }
                 current = next.into();
                 continue;
             }
@@ -549,17 +550,34 @@ async fn generate_music<F: FnMut(FfiMediaEvent)>(
             .get("predictions")
             .and_then(Value::as_array)
             .filter(|a| !a.is_empty())
-            .ok_or_else(|| CoreError::Parse {
-                detail: "missing predictions in Lyria response".to_owned(),
+            .ok_or_else(|| {
+                if let Some(reason) = val
+                    .get("raiFilteredReason")
+                    .and_then(Value::as_str)
+                    .map(str::trim)
+                    .filter(|s| !s.is_empty())
+                {
+                    CoreError::BadRequest {
+                        detail: sanitize_error_text(reason),
+                    }
+                } else {
+                    CoreError::Parse {
+                        detail: "missing predictions in Lyria response".to_owned(),
+                    }
+                }
             })?;
         let mut emitted = false;
         let mut filtered_reasons: Vec<String> = Vec::new();
         for pred in preds {
             let Some(b64) = pred
                 .get("audioContent")
-                .or_else(|| pred.get("bytesBase64Encoded"))
                 .and_then(Value::as_str)
                 .filter(|s| !s.trim().is_empty())
+                .or_else(|| {
+                    pred.get("bytesBase64Encoded")
+                        .and_then(Value::as_str)
+                        .filter(|s| !s.trim().is_empty())
+                })
             else {
                 if let Some(reason) = pred
                     .get("raiFilteredReason")
@@ -1482,5 +1500,73 @@ mod tests {
         let mut noop = |_| {};
         let inline_res = emit_inline_media_from_generate(&empty_inline, "image/png", &mut noop);
         assert!(matches!(inline_res, Err(CoreError::BadRequest { .. })));
+
+        // Lyria 002 top-level raiFilteredReason and blank audioContent fallback.
+        let s3 = MockServer::start().await;
+        let c3 = mock_gemini(&s3.uri());
+        Mock::given(method("POST"))
+            .and(path("/v1beta/models/lyria-002:predict"))
+            .respond_with(
+                ResponseTemplate::new(200).set_body_json(json!({"raiFilteredReason": "policy"})),
+            )
+            .up_to_n_times(1)
+            .mount(&s3)
+            .await;
+        let top_err = generate_media(
+            &c3,
+            &auth(),
+            &FfiMediaRequest::Music {
+                model: "lyria-002".to_owned(),
+                prompt: "x".to_owned(),
+            },
+            &CancelToken::new(),
+            |_| {},
+        )
+        .await
+        .unwrap_err();
+        assert!(matches!(top_err, CoreError::BadRequest { detail } if detail.contains("policy")));
+
+        Mock::given(method("POST"))
+            .and(path("/v1beta/models/lyria-002:predict"))
+            .respond_with(ResponseTemplate::new(200).set_body_json(json!({
+                "predictions": [{
+                    "audioContent": "   ",
+                    "bytesBase64Encoded": "AQID",
+                    "mimeType": "audio/mpeg"
+                }]
+            })))
+            .mount(&s3)
+            .await;
+        let mut music_bytes = Vec::new();
+        generate_media(
+            &c3,
+            &auth(),
+            &FfiMediaRequest::Music {
+                model: "lyria-002".to_owned(),
+                prompt: "y".to_owned(),
+            },
+            &CancelToken::new(),
+            |ev| {
+                if let FfiMediaEvent::Result { bytes, .. } = ev {
+                    music_bytes.push(bytes);
+                }
+            },
+        )
+        .await
+        .unwrap();
+        assert_eq!(music_bytes, vec![vec![1, 2, 3]]);
+
+        // Explicit same-URL redirect in video download fails on hop 1 without retrying.
+        let loop_uri = format!("{}/vid/loop.mp4", s3.uri());
+        Mock::given(method("GET"))
+            .and(path("/vid/loop.mp4"))
+            .respond_with(
+                ResponseTemplate::new(302).insert_header("location", "/vid/loop.mp4"),
+            )
+            .expect(1)
+            .mount(&s3)
+            .await;
+        let dl_err = download_video_safely(&c3, "k", &loop_uri).await.unwrap_err();
+        assert!(matches!(dl_err, CoreError::Internal { detail } if detail.contains("302")));
     }
 }

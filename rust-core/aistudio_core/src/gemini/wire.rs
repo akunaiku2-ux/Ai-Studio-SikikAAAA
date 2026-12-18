@@ -413,8 +413,10 @@ fn build_tools(tools: &FfiToolsConfig) -> CoreResult<Vec<Value>> {
                 }
             }
             Value::Object(obj) => {
-                if obj.contains_key("functionDeclarations") {
-                    out.push(Value::Object(obj));
+                if let Some(decls) = obj.get("functionDeclarations") {
+                    if !(obj.len() == 1 && decls.as_array().is_some_and(Vec::is_empty)) {
+                        out.push(Value::Object(obj));
+                    }
                 } else {
                     out.push(json!({ "functionDeclarations": [Value::Object(obj)] }));
                 }
@@ -1582,5 +1584,13 @@ mod tests {
         let mut seen = HashSet::new();
         let evs = parse_stream_chunk(&signed_exec, &mut seen);
         assert_eq!(evs.len(), 2);
+
+        let mut req = FfiGenerateRequest {
+            model: "gemini-3.8-flash".to_owned(),
+            ..FfiGenerateRequest::default()
+        };
+        req.tools.function_declarations_json = Some(r#"{"functionDeclarations":[]}"#.to_owned());
+        let body = build_generate_content_body(&req).unwrap();
+        assert!(body.get("tools").is_none());
     }
 }

@@ -105,7 +105,8 @@ impl CoreError {
         let status_str = obj
             .and_then(|m| m.get("status"))
             .and_then(Value::as_str)
-            .filter(|s| !s.trim().is_empty());
+            .map(str::trim)
+            .filter(|s| !s.is_empty());
         let code_str = obj
             .and_then(|m| m.get("code"))
             .and_then(Value::as_str)
@@ -124,9 +125,6 @@ impl CoreError {
                     partial_text: String::new(),
                 };
             }
-            Some(3 | 5 | 6 | 9 | 11 | 400 | 404 | 409 | 413 | 422) => {
-                return Self::BadRequest { detail };
-            }
             Some(16 | 401) => return Self::Unauthorized { detail },
             Some(7 | 403) => return Self::Forbidden { detail },
             Some(4 | 408 | 504) => return Self::Timeout,
@@ -135,6 +133,7 @@ impl CoreError {
                     retry_after_seconds: None,
                 };
             }
+            Some(3 | 5 | 6 | 9 | 11 | 400..=499) => return Self::BadRequest { detail },
             Some(14 | 500..=599) => return Self::Network { detail },
             _ => {}
         }
@@ -756,5 +755,24 @@ mod tests {
         let mapped = CoreError::from_reqwest(err);
         assert!(matches!(mapped, CoreError::BadRequest { .. }), "{mapped:?}");
         assert!(!mapped.is_retryable());
+    }
+
+    #[test]
+    fn api_error_trims_status_and_maps_other_4xx() {
+        let padded = serde_json::json!({"status": " RESOURCE_EXHAUSTED ", "message": "slow"});
+        assert!(matches!(
+            CoreError::from_api_error_value(&padded, "fb"),
+            CoreError::RateLimited { .. }
+        ));
+        let gone = serde_json::json!({"code": 410, "message": "gone"});
+        assert!(matches!(
+            CoreError::from_api_error_value(&gone, "fb"),
+            CoreError::BadRequest { .. }
+        ));
+        let unauth = serde_json::json!({"code": 401, "message": "no"});
+        assert!(matches!(
+            CoreError::from_api_error_value(&unauth, "fb"),
+            CoreError::Unauthorized { .. }
+        ));
     }
 }
