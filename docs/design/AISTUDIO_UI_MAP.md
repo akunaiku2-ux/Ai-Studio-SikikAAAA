@@ -12,4 +12,4 @@
 | Templates & Artifacts | CRUD templat, file tree, kode, ZIP/Share, preview eksternal opsional. |
 | Pengaturan | Akun, key, scope Drive, sinkronisasi, tema, aksen, animasi, wrap, diagnostik dan bantuan. |
 
-Kontrak `ModelInfo` tidak membedakan dukungan thinking level/budget atau dukungan tiap tool. Hindari menebak dari nama model; sepakati metadata tambahan sebelum mengaktifkan kontrol tersebut.
+Amandemen kontrak 0001 menambahkan metadata untuk thinking level/budget, tools, media resolution dan safety; UI menggunakan flag tersebut secara konservatif. Flag `supportsTools` belum membedakan dukungan setiap tool, dan kompatibilitas aktual per model serta mode masih perlu diverifikasi. Hindari menebak kemampuan dari nama model.

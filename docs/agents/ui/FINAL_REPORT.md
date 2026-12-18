@@ -1,12 +1,12 @@
 # Laporan UI sementara — 17 Desember 2026
 
-**Definition of Done belum terpenuhi; ini bukan laporan kelulusan akhir.** Status berikut mencakup perubahan yang sudah digabung ke `main` hingga PR #99, bukan bukti untuk setiap commit setelahnya. Riwayat keputusan ada di [STATUS.md](STATUS.md); pekerjaan terbuka dirinci di [BACKLOG.md](BACKLOG.md).
+**Definition of Done belum terpenuhi; ini bukan laporan kelulusan akhir.** Daftar bukti historis di bawah terutama mencakup perubahan hingga PR #99, bukan semua commit selanjutnya. Untuk perbandingan terkini terhadap prompt dan baseline PR #134 lihat [AUDIT_MASTER_PROMPT_KODE.md](AUDIT_MASTER_PROMPT_KODE.md); pekerjaan terbuka juga dirinci di [BACKLOG.md](BACKLOG.md).
 
 ## Hasil yang tersedia
 
 - Master prompt tersimpan di [MASTER_PROMPT_3_AGEN_UI.md](MASTER_PROMPT_3_AGEN_UI.md); salinannya telah dibandingkan byte-per-byte dengan lampiran awal. Implementasi awal dipulihkan dari PR #1 dan digabung melalui PR #20, kemudian dilanjutkan dalam PR UI terpisah.
 - Modul native `:ui` dan `:designsystem` menyediakan tema, komponen Compose, navigasi, chat, Run Settings, Live, Generate Media, templat, artefak, pengaturan akun dan Drive. UI mengonsumsi `:contract`; katalog debug menggunakan fake terisolasi. Ketersediaan kode tidak berarti seluruh perilaku pada perangkat sudah diaudit.
-- Katalog dapat mensimulasikan normal, lambat, galat dan kosong; ia menyediakan gambar demo, nada WAV sintetis untuk jalur pratinjau ucapan/musik, dan ZIP artefak lokal. Nada itu **bukan** hasil sintesis ucapan atau musik; kamera, video dan penyimpanan media belum disimulasikan.
+- Katalog dapat mensimulasikan normal, lambat, galat dan kosong; ia menyediakan PNG sintetis lima rasio, nada WAV sintetis, pola MP4 dua rasio dan ZIP artefak lokal. Semua itu **bukan** hasil generasi model; preview kamera dan penyimpanan media belum disimulasikan, dan pemutaran/penyimpanan perangkat belum diverifikasi.
 - Telaah sumber referensi dipatok di [DESIGN_LANGUAGE.md](../../design/DESIGN_LANGUAGE.md); visual dari lima sumber referensi telah diperiksa secara parsial, termasuk frame awal aset demo Storytold; visual situs ArtCraft belum. ArtCraft dan antarmuka AI Studio tidak dapat diakses dari lingkungan ini. Jangan menyimpulkan audit visual keenam referensi telah selesai.
 
 ## Bukti pengujian yang dapat diperiksa
