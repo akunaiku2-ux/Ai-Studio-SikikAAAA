@@ -5,6 +5,7 @@ import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.assertCountEquals
 import androidx.compose.ui.test.junit4.createComposeRule
 import androidx.compose.ui.test.onAllNodesWithText
+import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performTextInput
@@ -40,7 +41,7 @@ class PromptsScreenTest {
     @Test fun failedStreamShowsItsPartialResponseAlongsideTheError() {
         val deps = FakeUiDependencies(CatalogScenario.FAILURE)
         compose.setContent { AiStudioAppRoot(deps) }
-        compose.onNodeWithText(label(R.string.new_chat)).performClick()
+        compose.onNodeWithContentDescription(label(R.string.new_chat)).performClick()
         compose.onNodeWithText(label(R.string.composer_hint)).performTextInput("Halo")
         compose.onNodeWithText(label(R.string.send_chat)).performClick()
         val error = label(R.string.chat_network_error)
@@ -60,7 +61,7 @@ class PromptsScreenTest {
             }
         }
         compose.setContent { AiStudioAppRoot(deps) }
-        compose.onNodeWithText(label(R.string.new_chat)).performClick()
+        compose.onNodeWithContentDescription(label(R.string.new_chat)).performClick()
         val input = compose.onNodeWithText(label(R.string.composer_hint))
         input.performTextInput("Halo")
         compose.onNodeWithText(label(R.string.send_chat)).performClick()
@@ -72,7 +73,7 @@ class PromptsScreenTest {
     @Test fun choosingAnotherModelUpdatesTheCurrentSession() {
         val deps = FakeUiDependencies(CatalogScenario.NORMAL)
         compose.setContent { AiStudioAppRoot(deps) }
-        compose.onNodeWithText(label(R.string.new_chat)).performClick()
+        compose.onNodeWithContentDescription(label(R.string.new_chat)).performClick()
         compose.onNodeWithText("Model Demo").performClick()
         compose.onNodeWithText("Model Alternatif").performClick()
         compose.waitUntil(timeoutMillis = 10_000) {
@@ -84,7 +85,7 @@ class PromptsScreenTest {
     @Test fun switchingAccountsDoesNotShowThePreviousChat() {
         val deps = FakeUiDependencies(CatalogScenario.NORMAL)
         compose.setContent { AiStudioAppRoot(deps) }
-        compose.onNodeWithText(label(R.string.new_chat)).performClick()
+        compose.onNodeWithContentDescription(label(R.string.new_chat)).performClick()
         compose.onNodeWithText(label(R.string.composer_hint)).performTextInput("draf pribadi")
         runBlocking { deps.accounts.switchTo("secondary") }
         compose.waitForIdle()
@@ -95,7 +96,7 @@ class PromptsScreenTest {
     @Test fun activeToolChipOpensRunSettings() {
         val deps = FakeUiDependencies(CatalogScenario.NORMAL)
         compose.setContent { AiStudioAppRoot(deps) }
-        compose.onNodeWithText(label(R.string.new_chat)).performClick()
+        compose.onNodeWithContentDescription(label(R.string.new_chat)).performClick()
         runBlocking {
             val session = deps.chats.sessions().first().first()
             deps.chats.updateSession(session.copy(tools = ToolsConfig(googleSearch = true)))
@@ -110,8 +111,8 @@ class PromptsScreenTest {
     @Test fun interactionsOptInIsSavedForAnEmptySession() {
         val deps = FakeUiDependencies(CatalogScenario.NORMAL)
         compose.setContent { AiStudioAppRoot(deps) }
-        compose.onNodeWithText(label(R.string.new_chat)).performClick()
-        compose.onNodeWithText(label(R.string.run_settings_short)).performClick()
+        compose.onNodeWithContentDescription(label(R.string.new_chat)).performClick()
+        compose.onNodeWithContentDescription(label(R.string.run_settings_short)).performClick()
         compose.waitUntil(timeoutMillis = 10_000) {
             compose.onAllNodesWithText(label(R.string.run_interactions_note)).fetchSemanticsNodes().isNotEmpty()
         }
@@ -130,7 +131,7 @@ class PromptsScreenTest {
     @Test fun interactionsCanBeEnabledAfterChatHasMessages() {
         val deps = FakeUiDependencies(CatalogScenario.NORMAL)
         compose.setContent { AiStudioAppRoot(deps) }
-        compose.onNodeWithText(label(R.string.new_chat)).performClick()
+        compose.onNodeWithContentDescription(label(R.string.new_chat)).performClick()
         compose.onNodeWithText(label(R.string.composer_hint)).performTextInput("Halo")
         compose.onNodeWithText(label(R.string.send_chat)).performClick()
         compose.waitUntil(timeoutMillis = 10_000) {
@@ -141,9 +142,9 @@ class PromptsScreenTest {
         }
         // Settings stay disabled until the stream has finished, not merely until history appears.
         compose.waitUntil(timeoutMillis = 10_000) {
-            !compose.onNodeWithText(label(R.string.run_settings_short)).fetchSemanticsNode().config.contains(SemanticsProperties.Disabled)
+            !compose.onNodeWithContentDescription(label(R.string.run_settings_short)).fetchSemanticsNode().config.contains(SemanticsProperties.Disabled)
         }
-        compose.onNodeWithText(label(R.string.run_settings_short)).performClick()
+        compose.onNodeWithContentDescription(label(R.string.run_settings_short)).performClick()
         compose.onNodeWithText(label(R.string.run_interactions)).performClick()
         compose.onNodeWithText(label(R.string.run_save)).performClick()
         compose.waitUntil(timeoutMillis = 10_000) {
@@ -154,8 +155,8 @@ class PromptsScreenTest {
     @Test fun runSettingsSaveUpdatesTheRepository() {
         val deps = FakeUiDependencies(CatalogScenario.NORMAL)
         compose.setContent { AiStudioAppRoot(deps) }
-        compose.onNodeWithText(label(R.string.new_chat)).performClick()
-        compose.onNodeWithText(label(R.string.run_settings_short)).performClick()
+        compose.onNodeWithContentDescription(label(R.string.new_chat)).performClick()
+        compose.onNodeWithContentDescription(label(R.string.run_settings_short)).performClick()
         compose.onNodeWithText(label(R.string.run_parameters)).performClick()
         compose.onNodeWithText(label(R.string.run_temperature)).performTextInput("0.7")
         compose.onNodeWithText(label(R.string.run_save)).performClick()
