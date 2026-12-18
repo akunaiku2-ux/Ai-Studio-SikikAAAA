@@ -8,6 +8,7 @@ import androidx.test.core.app.ApplicationProvider
 import app.aistudio.mobile.contract.AuthContext
 import app.aistudio.mobile.contract.ChatUiEvent
 import app.aistudio.mobile.contract.CoreError
+import app.aistudio.mobile.contract.DriveScopeMode
 import app.aistudio.mobile.contract.LiveConfig
 import app.aistudio.mobile.contract.LiveEvent
 import app.aistudio.mobile.contract.MdBlock
@@ -218,6 +219,26 @@ class PlatformRepositoriesTest {
 
         assertEquals("kunci-1", secure.get("acc-1", SecureStore.FIELD_API_KEY))
         assertEquals("kunci-2", secure.get("acc-2", SecureStore.FIELD_API_KEY))
+    }
+
+    // C.5.1/C.5.6: mode drive.file tidak dapat melihat folder Google AI
+    // Studio milik web — sync() harus berhenti tanpa panggilan Drive sama
+    // sekali dan mengarahkan pengguna ke impor/ekspor JSON manual.
+    @Test
+    fun driveFileOnlySync_skipsRemoteAndStatesManualFallback() = runBlocking {
+        seedActiveAccount()
+        val account = db.accountDao().getById("acc-1")!!
+        db.accountDao().upsert(account.copy(driveScopeMode = DriveScopeMode.DRIVE_FILE_ONLY.name))
+        val deps = deps()
+
+        deps.library.sync()
+
+        val state = deps.library.syncState.first()
+        assertTrue(state.startsWith("error:"))
+        assertTrue(state.contains("drive.file"))
+        assertTrue(state.contains("JSON manual"))
+        assertEquals(0, fake.driveFindFolderCalls)
+        assertEquals(0, fake.driveListCalls)
     }
 
     @Test

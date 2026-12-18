@@ -287,3 +287,38 @@ benar-benar diproses `sync()`, kelengkapan `DiagnosticsRepository`
 (C.5.12), dan konsistensi kontrak dengan platform sesudah RUST
 #61/#67 (build `main` hijau pada tree tersebut). Pencarian sesi UI
 terkonfirmasi tetap berbasis judul sesuai D22.
+
+## Addendum-5 — Mode drive.file berhenti anggun pada sync() (D26)
+
+Audit sesi berikutnya menemukan `LibraryRepositoryImpl.doSync()`
+tidak pernah memeriksa mode scope akun: pada mode
+`DRIVE_FILE_ONLY` ia tetap mencoba menemukan/menyinkron folder
+"Google AI Studio" milik web yang secara desain tidak terlihat
+oleh scope `drive.file`, menghasilkan pesan error menyesatkan dan
+panggilan Drive percuma berulang (termasuk dari `SyncWorker`
+harian). Padahal C.5.1 menetapkan mode ini berfallback ke
+impor/ekspor JSON manual.
+
+Perbaikan (wilayah platform saja, tanpa perubahan kontrak):
+`doSync()` kini membaca `driveScopeMode` akun aktif dan, bila
+`DRIVE_FILE_ONLY`, berhenti sebelum panggilan Drive apa pun
+dengan pesan Indonesia pengarah ke JSON manual (via `syncState`
+yang sudah ada). Baris `SyncQueue` tidak dihapus — diproses
+normal bila pengguna menautkan ulang dengan scope penuh. Tes
+regresi `driveFileOnlySync_skipsRemoteAndStatesManualFallback`
+membuktikan nol panggilan remote; jalur `FULL_DRIVE` tak berubah.
+Komentar SPI ditambahkan pada dependensi `camera-camera2` di
+build `:platform` (runtime wajib CameraX meski tanpa impor).
+
+Area lain yang diverifikasi bersih putaran ini: daftar `paths:`
+trigger CI lengkap sesuai C.8.1 untuk push maupun
+pull_request; ekspor ZIP artefak memang teruji
+(`PlatformRepositoriesTest`); penolakan izin kamera pada Live
+berdegenerasi anggun (bind preview dilewati, sesi audio jalan);
+`room-ktx` terpakai (`withTransaction` di chat/model). Fokus audio
+saat panggilan telepon masuk: tidak ditangani eksplisit —
+Android merutekan audio menjauh dari AudioRecord/AudioTrack
+selama panggilan dan sesi Live sudah ditutup deterministik saat
+aplikasi latar (D23), sehingga degradasi saat interupsi lewat
+latar-tertutup sudah ter-cover; penanganan eksplisit per perubahan fokus
+dinilai tak sebanding risikonya untuk hasil saat ini.

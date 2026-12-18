@@ -67,6 +67,8 @@ dependencies {
     implementation(libs.play.services.auth)
     implementation(libs.googleid)
     implementation(libs.androidx.camera.core)
+    // camera-camera2: implementasi runtime CameraX via SPI (tidak ada impor
+    // langsung) — wajib ada agar binding kamera bekerja; jangan dihapus.
     implementation(libs.androidx.camera.camera2)
     implementation(libs.androidx.camera.lifecycle)
     implementation(libs.androidx.lifecycle.process)
