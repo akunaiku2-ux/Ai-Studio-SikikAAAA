@@ -179,3 +179,23 @@ uji 7 hari), AGP 9.5 treaty (Issue #29), instrumentasi emulator (B-7).
   `MainActivity`; CI `main` hijau pada commit platform terkini;
   Issue #29 (AGP 9.5) tetap pekerjaan treaty terjadwal, bukan
   tunggakan platform.
+
+## Lanjutan sesi berikutnya — reset state saat ganti/keluar akun (C.5.1)
+
+- [x] `switchTo`/`signOut` kini membatalkan stream chat aktif
+      (`cancelAllActiveStreams` + join; parsial tetap tersimpan)
+      dan menutup sesi Live via hook `onAccountStateReset` yang
+      dipasang `PlatformFactory` — sebelumnya state berjalan akun
+      lama tertinggal di bawah akun baru. Tes regresi
+      `accountSwitch_cancelsActiveStreamPreservesPartialAndClosesLive`
+      dan `signOut_cancelsActiveStreamAndLeavesNoResurrectedRows`
+      (model palsu baru `fake-slow`) (D25).
+- [x] Dependensi `androidx.work.runtime.ktx` tak terpakai dihapus
+      dari `:platform` (B.8.7; `:app` sudah mendeklarasikannya
+      sendiri) (D25).
+- Terverifikasi tetap bersih: penanganan batal `linkDrive`
+  ramah (pesan Indonesia), throttling JPEG kamera Live ~400 ms,
+  `SyncQueue` benar-benar diproses `sync()`, diagnostik lengkap
+  per C.5.12, kontrak tak berubah oleh RUST #61/#67 (build
+  `main` hijau pada tree tersebut), pencarian UI tetap berbasis
+  judul sesuai D22.

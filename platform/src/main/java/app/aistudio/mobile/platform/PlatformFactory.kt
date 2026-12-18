@@ -67,14 +67,23 @@ object PlatformFactory {
             authProvider = authProvider,
             driveTokenRefresher = { accountId -> accounts.refreshDriveToken(accountId) },
         )
+        val chats = ChatRepositoryImpl(db, core, authProvider)
+        val live = LiveRepositoryImpl(appContext, core, authProvider)
+        // C.5.1: berganti/keluar akun membatalkan stream chat aktif dan
+        // menutup sesi Live akun lama sebelum state akun lain disentuh —
+        // isolasi total, bukan hanya pemisahan baris Room per accountId.
+        accounts.onAccountStateReset = {
+            chats.cancelAllActiveStreams()
+            live.closeSession()
+        }
         return PlatformUiDependencies(
             accounts = accounts,
             preferences = PreferencesRepositoryImpl(appContext),
-            chats = ChatRepositoryImpl(db, core, authProvider),
+            chats = chats,
             models = ModelRepositoryImpl(db, core, authProvider),
             library = library,
             templates = TemplateRepositoryImpl(db, authProvider),
-            live = LiveRepositoryImpl(appContext, core, authProvider),
+            live = live,
             media = MediaRepositoryImpl(appContext, core, authProvider),
             artifacts = ArtifactRepositoryImpl(appContext, db),
             diagnostics = DiagnosticsRepositoryImpl(
