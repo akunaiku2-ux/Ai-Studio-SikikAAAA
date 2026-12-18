@@ -87,7 +87,9 @@ pub async fn poll_interaction(
         sleep_or_cancel(delay, cancel).await?;
         let val = client.get_json_with_retry(&url, api_key).await?;
         match val.get("status").and_then(Value::as_str).unwrap_or("") {
-            "completed" | "requires_action" => return Ok(val),
+            "in_progress" | "queued" | "" => {
+                delay = (delay * 3 / 2).min(client.cfg.poll_max_delay);
+            }
             "failed" => {
                 let err_val = extract_interaction_error(&val);
                 return Err(CoreError::from_api_error_value(
@@ -100,9 +102,8 @@ pub async fn poll_interaction(
                     partial_text: String::new(),
                 });
             }
-            _ => {
-                delay = (delay * 3 / 2).min(client.cfg.poll_max_delay);
-            }
+            // Terminal states: `completed`, `requires_action`, `incomplete`, etc.
+            _ => return Ok(val),
         }
     }
 }
@@ -548,6 +549,11 @@ fn build_interaction_body(req: &FfiGenerateRequest, stream: bool) -> CoreResult<
     }
     if let Some(max) = req.settings.max_output_tokens {
         gen_cfg.insert("max_output_tokens".to_owned(), Value::from(max));
+        if !stream && max > 65_536 {
+            // Long decode (> 64K) requires `background: true` (and `store: true`, set above);
+            // non-streaming `generate` already polls until a terminal status is reached.
+            root.insert("background".to_owned(), Value::Bool(true));
+        }
     }
     if !req.settings.stop_sequences.is_empty() {
         gen_cfg.insert(
@@ -1621,5 +1627,41 @@ mod tests {
         assert!(uris.contains(&"https://a.example"));
         assert!(uris.contains(&"https://m.example"));
         assert!(uris.contains(&"https://b.example"));
+
+        req.settings.max_output_tokens = Some(100_000);
+        let bg_body = build_interaction_body(&req, false).unwrap();
+        assert_eq!(bg_body["background"], true);
+        let stream_body = build_interaction_body(&req, true).unwrap();
+        assert!(stream_body.get("background").is_none());
+        req.settings.max_output_tokens = Some(65_536);
+        let sync_body = build_interaction_body(&req, false).unwrap();
+        assert!(sync_body.get("background").is_none());
+    }
+
+    #[tokio::test]
+    async fn poll_interaction_returns_incomplete_immediately() {
+        let srv = MockServer::start().await;
+        Mock::given(method("GET"))
+            .and(path("/v1beta/interactions/int-inc"))
+            .respond_with(ResponseTemplate::new(200).set_body_json(json!({
+                "id": "int-inc",
+                "status": "incomplete",
+                "steps": [{
+                    "type": "model_output",
+                    "content": [{"type": "text", "text": "partial"}]
+                }]
+            })))
+            .expect(1)
+            .mount(&srv)
+            .await;
+
+        let client = mock_gemini(&srv.uri());
+        let cancel = CancelToken::new();
+        let val = poll_interaction(&client, "k", "int-inc", &cancel)
+            .await
+            .unwrap();
+        assert_eq!(val["status"], "incomplete");
+        let parsed = parse_interaction_result(&val).unwrap();
+        assert_eq!(parsed.contents.len(), 1);
     }
 }

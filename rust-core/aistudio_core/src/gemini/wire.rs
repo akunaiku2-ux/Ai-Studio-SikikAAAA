@@ -85,17 +85,39 @@ pub(crate) fn supports_per_part_media_resolution(model: &str) -> bool {
     parse_gemini_version(&id).is_some_and(|v| v >= (3, 0))
 }
 
-/// Clamps `Minimal` to `Low` on models whose lowest supported thinking level is `low`
-/// (Gemini 4 non-Live, Gemini 3.8, Gemini 3/3.1 Pro, and Gemini 2.5 on Interactions API).
+/// Normalizes a requested thinking level to the nearest supported level for models with
+/// restricted level sets (per Gemini thinking docs, Oct 2026):
+/// - `gemini-3-pro*`: `low`, `high`
+/// - `gemini-3.1-flash-lite-image*`: `minimal`, `high`
+/// - `nano-banana-3*` / `nano-banana-2.1*`: `minimal`, `medium`, `high`
+/// - `gemini-4-*` (non-Live), `gemini-3.8-*`, `gemini-3.1-pro*`, `gemini-2.5-*`: `low`+
 pub(crate) fn normalize_thinking_level(model: &str, lvl: FfiThinkingLevel) -> FfiThinkingLevel {
+    let id = strip_model_prefix(model).to_ascii_lowercase();
+    if id.starts_with("gemini-3.1-flash-lite-image") {
+        return match lvl {
+            FfiThinkingLevel::Low | FfiThinkingLevel::Medium => FfiThinkingLevel::High,
+            other => other,
+        };
+    }
+    if id.contains("nano-banana-3") || id.contains("nano-banana-2.1") {
+        return match lvl {
+            FfiThinkingLevel::Low => FfiThinkingLevel::Medium,
+            other => other,
+        };
+    }
+    if id.starts_with("gemini-3-pro") {
+        return match lvl {
+            FfiThinkingLevel::Minimal => FfiThinkingLevel::Low,
+            FfiThinkingLevel::Medium => FfiThinkingLevel::High,
+            other => other,
+        };
+    }
     if lvl != FfiThinkingLevel::Minimal {
         return lvl;
     }
-    let id = strip_model_prefix(model).to_ascii_lowercase();
     let no_minimal = (id.starts_with("gemini-4-") && !id.starts_with("gemini-4-live"))
         || id.starts_with("gemini-3.8-")
         || id.starts_with("gemini-3.1-pro")
-        || id.starts_with("gemini-3-pro")
         || id.starts_with("gemini-2.5-");
     if no_minimal {
         FfiThinkingLevel::Low
@@ -148,7 +170,12 @@ pub fn build_generate_content_body(req: &FfiGenerateRequest) -> CoreResult<Value
         .collect();
     root.insert("contents".to_owned(), Value::Array(contents));
 
-    if let Some(sys) = req.system_instruction.as_deref().filter(|s| !s.is_empty()) {
+    if let Some(sys) = req
+        .system_instruction
+        .as_deref()
+        .map(str::trim)
+        .filter(|s| !s.is_empty())
+    {
         root.insert(
             "systemInstruction".to_owned(),
             json!({ "parts": [{ "text": sys }] }),
@@ -182,7 +209,7 @@ pub fn build_count_tokens_body(req: &FfiGenerateRequest) -> CoreResult<Value> {
     let has_extra = req
         .system_instruction
         .as_deref()
-        .is_some_and(|s| !s.is_empty())
+        .is_some_and(|s| !s.trim().is_empty())
         || has_any_tool(&req.tools)
         || req.settings.media_resolution != FfiMediaResolution::Unspecified
         || req
@@ -284,6 +311,8 @@ fn build_generation_config(model: &str, s: &FfiRunSettings) -> CoreResult<Map<St
                     detail: format!("invalid responseSchemaJson: {e}"),
                 })?;
             cfg.insert("responseSchema".to_owned(), schema);
+            cfg.entry("responseMimeType".to_owned())
+                .or_insert_with(|| Value::String("application/json".to_owned()));
         }
     }
     if let Some(ref tc) = s.thinking {
@@ -1375,5 +1404,49 @@ mod tests {
             &evs[1],
             FfiStreamEvent::TextDelta { text } if text.contains("````output")
         ));
+    }
+
+    #[test]
+    fn normalizes_restricted_thinking_levels_and_schema_mime() {
+        assert_eq!(
+            normalize_thinking_level("gemini-3-pro-preview", FfiThinkingLevel::Medium),
+            FfiThinkingLevel::High
+        );
+        assert_eq!(
+            normalize_thinking_level("gemini-3-pro-preview", FfiThinkingLevel::Minimal),
+            FfiThinkingLevel::Low
+        );
+        assert_eq!(
+            normalize_thinking_level("gemini-3.1-flash-lite-image", FfiThinkingLevel::Low),
+            FfiThinkingLevel::High
+        );
+        assert_eq!(
+            normalize_thinking_level("gemini-nano-banana-3", FfiThinkingLevel::Low),
+            FfiThinkingLevel::Medium
+        );
+        assert_eq!(
+            normalize_thinking_level("gemini-4-carbon", FfiThinkingLevel::Minimal),
+            FfiThinkingLevel::Low
+        );
+
+        let mut req = FfiGenerateRequest {
+            model: "gemini-3.8-flash".to_owned(),
+            system_instruction: Some("   \n\t ".to_owned()),
+            contents: vec![],
+            settings: FfiRunSettings {
+                response_schema_json: Some(r#"{"type":"object"}"#.to_owned()),
+                ..FfiRunSettings::default()
+            },
+            tools: FfiToolsConfig::default(),
+            use_interactions_api: false,
+            previous_interaction_id: None,
+        };
+        let body = build_generate_content_body(&req).unwrap();
+        assert!(body.get("systemInstruction").is_none());
+        let mime = &body["generationConfig"]["responseMimeType"];
+        assert_eq!(mime, "application/json");
+        req.settings.response_schema_json = None;
+        let cnt = build_count_tokens_body(&req).unwrap();
+        assert!(cnt.get("generateContentRequest").is_none());
     }
 }
