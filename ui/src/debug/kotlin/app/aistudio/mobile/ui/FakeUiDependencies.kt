@@ -51,7 +51,7 @@ internal class FakeUiDependencies(scenario: CatalogScenario, private val context
         override val ui = MutableStateFlow(UiPreferences(dynamicColor = false))
         override suspend fun update(transform: (UiPreferences) -> UiPreferences) { ui.update(transform) }
     }
-    override val chats: ChatRepository = FakeChatRepository(activeId, scenario)
+    override val chats = FakeChatRepository(activeId, scenario)
     override val models = object : ModelRepository {
         override val models = MutableStateFlow(if (scenario == CatalogScenario.EMPTY) emptyList() else demoModels)
         override suspend fun refresh() { models.value = demoModels }
@@ -91,8 +91,14 @@ internal class FakeUiDependencies(scenario: CatalogScenario, private val context
                 throw error
             }
         }
-        override suspend fun importJson(json: String): ChatSession = unsupported()
-        override suspend fun exportJson(sessionId: String): String = unsupported()
+        override suspend fun importJson(json: String): ChatSession {
+            if (scenario == CatalogScenario.FAILURE) throw CoreError.Network("Demo offline")
+            return chats.importDemoPrompt(parseCatalogTextPrompt(json))
+        }
+        override suspend fun exportJson(sessionId: String): String {
+            if (scenario == CatalogScenario.FAILURE) throw CoreError.Network("Demo offline")
+            return serializeCatalogTextPrompt(chats.exportDemoPrompt(sessionId))
+        }
     }
     private val demoArtifacts = if (scenario == CatalogScenario.EMPTY) emptyList() else listOf(
         ArtifactFile("src/Demo.kt", "kotlin", "fun main() = println(\"Halo dari katalog\")"),
