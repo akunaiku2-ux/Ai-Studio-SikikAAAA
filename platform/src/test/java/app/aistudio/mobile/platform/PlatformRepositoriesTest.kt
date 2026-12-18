@@ -657,14 +657,15 @@ class PlatformRepositoriesTest {
     }
 
     @Test
-    fun saveToGallery_nullStream_deletesPendingRow() = runBlocking {
+    fun saveToGallery_openFailure_deletesPendingRow() = runBlocking {
         val provider = installFakeMediaProvider()
         provider.failOpen = true
         try {
             deps().media.saveToGallery("image/png", byteArrayOf(1), "foto")
-            fail("stream null harus gagal")
-        } catch (e: IllegalStateException) {
-            assertEquals("Tidak dapat membuka berkas tujuan di MediaStore.", e.message)
+            fail("buka stream yang gagal harus terpropagasi")
+        } catch (e: java.io.FileNotFoundException) {
+            // Provider menolak membuka stream (FNFE) — platform membersihkan
+            // baris pending lalu meneruskan kegagalan apa adanya.
         }
         assertEquals(1, provider.deletedUris.size)
         assertTrue(provider.updateValues.isEmpty())

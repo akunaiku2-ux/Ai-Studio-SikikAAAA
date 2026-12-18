@@ -475,8 +475,8 @@ ulang; `update` wajib mengembalikan tepat 1. Helper internal
 `writeBytesDeletingOnFailure` memberi semantik yang sama untuk
 jalur berkas eksternal. Tes deterministik dengan
 `ContentProvider` palsu terregister untuk authority `media`:
-sukses (pending → terbit, tanpa delete), stream null
-(FileNotFoundException → stream null), tulis gagal
+sukses (pending → terbit, tanpa delete), buka stream gagal
+(FileNotFoundException dari provider), tulis gagal
 (`/dev/full` → ENOSPC), dan update=0 — masing-masing
 memverifikasi baris terhapus; kegagalan `close()` stream jatuh
 pada catch yang sama dengan kegagalan tulis. Tanpa perubahan
