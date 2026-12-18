@@ -13,7 +13,7 @@ use crate::drive::codec::thinking_level_to_lower;
 use crate::drive::encode_path_segment;
 use crate::error::{CoreError, CoreResult};
 use crate::gemini::wire::{
-    format_fenced_code, normalize_thinking_level, require_model_id,
+    format_fenced_code, normalize_thinking_level, rejects_max_output_tokens, require_model_id,
     supports_per_part_media_resolution,
 };
 use crate::gemini::{sleep_or_cancel, GeminiClient};
@@ -85,7 +85,15 @@ pub async fn poll_interaction(
             return Err(CoreError::Timeout);
         }
         sleep_or_cancel(delay, cancel).await?;
-        let val = client.get_json_with_retry(&url, api_key).await?;
+        let val = tokio::select! {
+            biased;
+            () = cancel.cancelled() => {
+                return Err(CoreError::Cancelled {
+                    partial_text: String::new(),
+                });
+            }
+            res = client.get_json_with_retry(&url, api_key) => res?,
+        };
         match val.get("status").and_then(Value::as_str).unwrap_or("") {
             "in_progress" | "queued" | "" => {
                 delay = (delay * 3 / 2).min(client.cfg.poll_max_delay);
@@ -130,7 +138,9 @@ where
     let mut interaction_id: Option<String> = None;
     let mut last_json_event_id: Option<String> = None;
     let mut finished = false;
-    let mut resumed_once = false;
+    const MAX_STREAM_RESUMES: usize = 3;
+    let mut resume_count = 0usize;
+    let mut last_resumed_event_id: Option<String> = None;
     let mut pending_calls: BTreeMap<i64, (String, String)> = BTreeMap::new();
     let mut seen_citations: HashSet<String> = HashSet::new();
 
@@ -153,14 +163,16 @@ where
             Ok(Ok(None)) => break,
             Err(_) => return Err(CoreError::Timeout),
             Ok(Err(err)) => {
-                if !resumed_once {
+                if resume_count < MAX_STREAM_RESUMES {
                     let resume_event_id = parser
                         .last_event_id()
                         .filter(|s| !s.is_empty())
                         .or(last_json_event_id.as_deref())
+                        .filter(|id| last_resumed_event_id.as_deref() != Some(*id))
                         .map(ToOwned::to_owned);
                     if let (Some(ref id), Some(last_id)) = (&interaction_id, resume_event_id) {
-                        resumed_once = true;
+                        resume_count += 1;
+                        last_resumed_event_id = Some(last_id.clone());
                         let resume_url = format!(
                             "{}/v1beta/interactions/{}",
                             client.cfg.gemini_base_url,
@@ -397,19 +409,39 @@ where
                         }
                     }
                 }
-                "interaction.status_update" => match val.get("status").and_then(Value::as_str) {
-                    Some("failed") => {
-                        let err_val = extract_interaction_error(&val);
-                        return Err(CoreError::from_api_error_value(
-                            err_val,
-                            "interaction failed during streaming",
-                        ));
+                "interaction.status_update" => {
+                    if interaction_id.is_none() {
+                        if let Some(id) = val
+                            .get("interaction_id")
+                            .or_else(|| val.get("interaction").and_then(|i| i.get("id")))
+                            .and_then(Value::as_str)
+                            .filter(|s| !s.is_empty())
+                        {
+                            interaction_id = Some(id.to_owned());
+                            on_event(FfiStreamEvent::InteractionId { id: id.to_owned() });
+                        }
                     }
-                    Some("cancelled") => {
-                        return Err(CoreError::Cancelled { partial_text });
+                    let status = val
+                        .get("status")
+                        .or_else(|| val.get("interaction").and_then(|i| i.get("status")))
+                        .and_then(Value::as_str);
+                    match status {
+                        Some("failed") => {
+                            let err_val = extract_interaction_error(&val);
+                            return Err(CoreError::from_api_error_value(
+                                err_val,
+                                "interaction failed during streaming",
+                            ));
+                        }
+                        Some("cancelled") => {
+                            return Err(CoreError::Cancelled { partial_text });
+                        }
+                        _ => {}
                     }
-                    _ => {}
-                },
+                }
+                "interaction.cancelled" => {
+                    return Err(CoreError::Cancelled { partial_text });
+                }
                 "error" | "interaction.failed" => {
                     let extracted = extract_interaction_error(&val);
                     let err_val = if extracted.is_null() { &val } else { extracted };
@@ -548,11 +580,13 @@ fn build_interaction_body(req: &FfiGenerateRequest, stream: bool) -> CoreResult<
         gen_cfg.insert("top_p".to_owned(), Value::Number(num));
     }
     if let Some(max) = req.settings.max_output_tokens {
-        gen_cfg.insert("max_output_tokens".to_owned(), Value::from(max));
-        if !stream && max > 65_536 {
-            // Long decode (> 64K) requires `background: true` (and `store: true`, set above);
-            // non-streaming `generate` already polls until a terminal status is reached.
-            root.insert("background".to_owned(), Value::Bool(true));
+        if !rejects_max_output_tokens(&req.model) {
+            gen_cfg.insert("max_output_tokens".to_owned(), Value::from(max));
+            if max > 65_536 {
+                // Long decode (> 64K) requires `background: true` (and `store: true`, set above)
+                // for both streaming and non-streaming Interactions requests (else HTTP 400).
+                root.insert("background".to_owned(), Value::Bool(true));
+            }
         }
     }
     if !req.settings.stop_sequences.is_empty() {
@@ -1632,10 +1666,57 @@ mod tests {
         let bg_body = build_interaction_body(&req, false).unwrap();
         assert_eq!(bg_body["background"], true);
         let stream_body = build_interaction_body(&req, true).unwrap();
-        assert!(stream_body.get("background").is_none());
+        assert_eq!(stream_body["background"], true);
         req.settings.max_output_tokens = Some(65_536);
         let sync_body = build_interaction_body(&req, false).unwrap();
         assert!(sync_body.get("background").is_none());
+
+        req.model = "gemini-nano-banana-3".to_owned();
+        req.settings.max_output_tokens = Some(100_000);
+        let nb_body = build_interaction_body(&req, true).unwrap();
+        let gc = &nb_body["generation_config"];
+        assert!(gc.get("max_output_tokens").is_none());
+        assert!(nb_body.get("background").is_none());
+    }
+
+    #[tokio::test]
+    async fn stream_handles_status_update_id_and_cancelled() {
+        let srv = MockServer::start().await;
+        let sse = concat!(
+            "event: interaction.status_update\n",
+            "data: {\"interaction_id\":\"int-su\",\"status\":\"in_progress\"}\n\n",
+            "event: step.delta\n",
+            "data: {\"index\":0,\"delta\":{\"type\":\"text\",\"text\":\"hi\"}}\n\n",
+            "event: interaction.cancelled\n",
+            "data: {\"event_type\":\"interaction.cancelled\"}\n\n",
+        );
+        Mock::given(method("POST"))
+            .and(path("/v1beta/interactions"))
+            .and(query_param("alt", "sse"))
+            .respond_with(
+                ResponseTemplate::new(200)
+                    .insert_header("content-type", "text/event-stream")
+                    .set_body_string(sse),
+            )
+            .mount(&srv)
+            .await;
+
+        let client = mock_gemini(&srv.uri());
+        let req = FfiGenerateRequest {
+            model: "gemini-4-neon".to_owned(),
+            use_interactions_api: true,
+            ..FfiGenerateRequest::default()
+        };
+        let mut seen_id = None;
+        let err = stream_generate(&client, &auth(), &req, &CancelToken::new(), |ev| {
+            if let FfiStreamEvent::InteractionId { id } = ev {
+                seen_id = Some(id);
+            }
+        })
+        .await
+        .unwrap_err();
+        assert_eq!(seen_id.as_deref(), Some("int-su"));
+        assert!(matches!(err, CoreError::Cancelled { partial_text } if partial_text == "hi"));
     }
 
     #[tokio::test]
@@ -1663,5 +1744,25 @@ mod tests {
         assert_eq!(val["status"], "incomplete");
         let parsed = parse_interaction_result(&val).unwrap();
         assert_eq!(parsed.contents.len(), 1);
+
+        // Cancel during an in-flight slow GET aborts promptly instead of waiting on timeout.
+        let slow = std::time::Duration::from_secs(30);
+        Mock::given(method("GET"))
+            .and(path("/v1beta/interactions/int-slow"))
+            .respond_with(ResponseTemplate::new(200).set_delay(slow))
+            .mount(&srv)
+            .await;
+        let slow_cancel = CancelToken::new();
+        let trigger = Arc::clone(&slow_cancel);
+        tokio::spawn(async move {
+            tokio::time::sleep(std::time::Duration::from_millis(50)).await;
+            trigger.cancel();
+        });
+        let start = Instant::now();
+        let err = poll_interaction(&client, "k", "int-slow", &slow_cancel)
+            .await
+            .unwrap_err();
+        assert!(matches!(err, CoreError::Cancelled { .. }));
+        assert!(start.elapsed() < std::time::Duration::from_secs(2));
     }
 }

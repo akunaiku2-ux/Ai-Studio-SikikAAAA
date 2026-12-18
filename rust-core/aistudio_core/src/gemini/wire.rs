@@ -85,6 +85,13 @@ pub(crate) fn supports_per_part_media_resolution(model: &str) -> bool {
     parse_gemini_version(&id).is_some_and(|v| v >= (3, 0))
 }
 
+/// Returns `true` for Nano Banana image generation models that do not support `maxOutputTokens`
+/// (HTTP 400 on `gemini-nano-banana-3`; incomplete outputs on `gemini-3.1-flash-image`).
+pub(crate) fn rejects_max_output_tokens(model: &str) -> bool {
+    let id = strip_model_prefix(model).to_ascii_lowercase();
+    id.contains("nano-banana") || id.starts_with("gemini-3.1-flash-image")
+}
+
 /// Normalizes a requested thinking level to the nearest supported level for models with
 /// restricted level sets (per Gemini thinking docs, Oct 2026):
 /// - `gemini-3-pro*`: `low`, `high`
@@ -278,7 +285,9 @@ fn build_generation_config(model: &str, s: &FfiRunSettings) -> CoreResult<Map<St
         cfg.insert("topK".to_owned(), Value::from(k));
     }
     if let Some(max) = s.max_output_tokens {
-        cfg.insert("maxOutputTokens".to_owned(), Value::from(max));
+        if !rejects_max_output_tokens(model) {
+            cfg.insert("maxOutputTokens".to_owned(), Value::from(max));
+        }
     }
     if !s.stop_sequences.is_empty() {
         cfg.insert("stopSequences".to_owned(), json!(s.stop_sequences));
@@ -1453,5 +1462,13 @@ mod tests {
         req.settings.response_schema_json = None;
         let cnt = build_count_tokens_body(&req).unwrap();
         assert!(cnt.get("generateContentRequest").is_none());
+
+        req.model = "gemini-nano-banana-3".to_owned();
+        req.settings.max_output_tokens = Some(8192);
+        let nb = build_generate_content_body(&req).unwrap();
+        assert!(nb.get("generationConfig").is_none());
+        req.model = "gemini-3.1-flash-image-preview".to_owned();
+        let fi = build_generate_content_body(&req).unwrap();
+        assert!(fi.get("generationConfig").is_none());
     }
 }
