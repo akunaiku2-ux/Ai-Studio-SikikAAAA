@@ -1321,13 +1321,13 @@ mod tests {
             budget_tokens: None,
             include_thoughts: false,
         };
-        let tc4 = build_thinking_config("gemini-4-hydrogen", &min_cfg).unwrap();
+        let tc4 = build_thinking_config("gemini-4-hydrogen", &min_cfg);
         assert_eq!(tc4["thinkingLevel"], "LOW");
-        let tc38 = build_thinking_config("gemini-3.8-flash", &min_cfg).unwrap();
+        let tc38 = build_thinking_config("gemini-3.8-flash", &min_cfg);
         assert_eq!(tc38["thinkingLevel"], "LOW");
-        let tc36 = build_thinking_config("gemini-3.6-flash", &min_cfg).unwrap();
+        let tc36 = build_thinking_config("gemini-3.6-flash", &min_cfg);
         assert_eq!(tc36["thinkingLevel"], "MINIMAL");
-        let tc4l = build_thinking_config("gemini-4-live", &min_cfg).unwrap();
+        let tc4l = build_thinking_config("gemini-4-live", &min_cfg);
         assert_eq!(tc4l["thinkingLevel"], "MINIMAL");
 
         // `gemini-live-10` must not falsely match `gemini-live-1`; `lyria-4` is multimodal.
