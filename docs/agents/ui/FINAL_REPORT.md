@@ -7,7 +7,7 @@
 - Master prompt tersimpan di [MASTER_PROMPT_3_AGEN_UI.md](MASTER_PROMPT_3_AGEN_UI.md); salinannya telah dibandingkan byte-per-byte dengan lampiran awal. Implementasi awal dipulihkan dari PR #1 dan digabung melalui PR #20, kemudian dilanjutkan dalam PR UI terpisah.
 - Modul native `:ui` dan `:designsystem` menyediakan tema, komponen Compose, navigasi, chat, Run Settings, Live, Generate Media, templat, artefak, pengaturan akun dan Drive. UI mengonsumsi `:contract`; katalog debug menggunakan fake terisolasi. Ketersediaan kode tidak berarti seluruh perilaku pada perangkat sudah diaudit.
 - Katalog dapat mensimulasikan normal, lambat, galat dan kosong; ia menyediakan gambar demo, nada WAV sintetis untuk jalur pratinjau ucapan/musik, dan ZIP artefak lokal. Nada itu **bukan** hasil sintesis ucapan atau musik; kamera, video dan penyimpanan media belum disimulasikan.
-- Telaah sumber referensi dipatok di [DESIGN_LANGUAGE.md](../../design/DESIGN_LANGUAGE.md); hanya dua screenshot referensi yang telah diperiksa. ArtCraft dan antarmuka AI Studio tidak dapat diakses dari lingkungan ini. Jangan menyimpulkan audit visual keenam referensi telah selesai.
+- Telaah sumber referensi dipatok di [DESIGN_LANGUAGE.md](../../design/DESIGN_LANGUAGE.md); visual dari lima sumber referensi telah diperiksa secara parsial, termasuk frame awal aset demo Storytold; visual situs ArtCraft belum. ArtCraft dan antarmuka AI Studio tidak dapat diakses dari lingkungan ini. Jangan menyimpulkan audit visual keenam referensi telah selesai.
 
 ## Bukti pengujian yang dapat diperiksa
 

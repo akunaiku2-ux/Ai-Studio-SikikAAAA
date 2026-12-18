@@ -8,4 +8,4 @@
 
 ## Telaah kode terpin dan sampel visual lanjutan
 
-Catatan sumber per commit dan perbedaan antara pengamatan dan adaptasi kini ada di bagian “Telaah kode dan visual lanjutan” pada [bahasa desain](../../design/DESIGN_LANGUAGE.md). Screenshot Orion Settings dan Rhythm Home telah ditinjau; screenshot referensi lain belum. Situs ArtCraft dan AI Studio tetap tidak dapat diakses dari jaringan sandbox. Jangan menandai C.3/C.4 selesai dari temuan parsial ini.
+Catatan sumber per commit dan perbedaan antara pengamatan dan adaptasi kini ada di bagian “Telaah kode dan visual lanjutan” pada [bahasa desain](../../design/DESIGN_LANGUAGE.md). Visual dari lima sumber telah ditinjau secara parsial: Orion Settings, Rhythm Home, Jetchat, pilihan dan text field Material 3 Design Kit dalam light/dark, serta frame awal dua aset demo Storytold. Visual situs ArtCraft belum tersedia; frame demo bukan audit produk Storytold secara menyeluruh. Situs ArtCraft dan AI Studio tetap tidak dapat diakses dari jaringan sandbox. Jangan menandai C.3/C.4 selesai dari temuan parsial ini.
