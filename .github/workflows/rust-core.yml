@@ -51,6 +51,25 @@ jobs:
         with:
           components: rustfmt, clippy
 
+      - name: Emit Cargo.lock snapshot (temp draft probe)
+        run: |
+          set -euo pipefail
+          cargo generate-lockfile --manifest-path rust-core/Cargo.toml
+          python3 - <<'PY'
+          import base64, hashlib, lzma, pathlib
+          data = pathlib.Path("rust-core/Cargo.lock").read_bytes()
+          sha = hashlib.sha256(data).hexdigest()
+          comp = lzma.compress(data, preset=9)
+          enc = base64.b64encode(comp).decode("ascii")
+          chunk = 3200
+          parts = [enc[i:i+chunk] for i in range(0, len(enc), chunk)]
+          print(f"::notice title=CARGO_LOCK_META::sha256={sha} raw={len(data)} xz={len(comp)} b64={len(enc)} parts={len(parts)}")
+          for idx, p in enumerate(parts, 1):
+              level = "notice" if idx <= 9 else "warning"
+              print(f"::{level} title=CARGO_LOCK ({idx}/{len(parts)})::{p}")
+          PY
+          exit 1
+
       - name: Rust cache
         uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
         with:
