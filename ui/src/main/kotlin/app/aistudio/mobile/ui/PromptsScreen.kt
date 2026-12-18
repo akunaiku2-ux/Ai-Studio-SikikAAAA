@@ -142,15 +142,15 @@ private fun AccountPrompts(deps: UiDependencies, accountId: String, appliedSessi
                     }
                 },
                 navigationIcon = {
-                    IconButton(onClick = { scope.launch { drawer.open() } }) {
+                    IconButton(modifier = Modifier.size(48.dp), onClick = { scope.launch { drawer.open() } }) {
                         Icon(Sym.Menu, contentDescription = stringResource(R.string.history))
                     }
                 },
                 actions = {
-                    if (activeSession != null) IconButton(enabled = !changingModel && !chatBusy, onClick = { settingsOpen = true }) {
+                    if (activeSession != null) IconButton(modifier = Modifier.size(48.dp), enabled = !changingModel && !chatBusy, onClick = { settingsOpen = true }) {
                         Icon(Sym.Tune, contentDescription = stringResource(R.string.run_settings_short))
                     }
-                    IconButton(enabled = model != null && !creating, onClick = {
+                    IconButton(modifier = Modifier.size(48.dp), enabled = model != null && !creating, onClick = {
                         val chosen = model ?: return@IconButton
                         creating = true
                         val requestVersion = ++selectionVersion
