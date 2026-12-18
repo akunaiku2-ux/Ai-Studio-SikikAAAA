@@ -462,6 +462,34 @@ class PlatformRepositoriesTest {
         assertTrue(ids.contains("builtin-ringkas"))
     }
 
+    // Issue #44: ganti mode Interactions (atau model) me-reset interactionId tersimpan;
+    // giliran pertama setelah reset memulai interaksi stateful baru (previous=null).
+    @Test
+    fun interactionsToggle_resetsInteractionIdOnModeOrModelSwitch() = runBlocking {
+        seedActiveAccount()
+        val deps = deps()
+        val session = deps.chats.createSession("fake-fast")
+        deps.chats.updateSession(session.copy(useInteractionsApi = true))
+        deps.chats.send(session.id, "satu", emptyList()).toList()
+        assertEquals("fake-interaction-1", db.sessionDao().getById(session.id)?.interactionId)
+
+        deps.chats.updateSession(session.copy(useInteractionsApi = false))
+        assertEquals(null, db.sessionDao().getById(session.id)?.interactionId)
+        deps.chats.send(session.id, "dua", emptyList()).toList()
+        assertEquals(false, fake.generateRequests.last().useInteractionsApi)
+        assertEquals(null, fake.generateRequests.last().previousInteractionId)
+
+        deps.chats.updateSession(session.copy(useInteractionsApi = true))
+        deps.chats.send(session.id, "tiga", emptyList()).toList()
+        val third = fake.generateRequests.last()
+        assertEquals(true, third.useInteractionsApi)
+        assertEquals(null, third.previousInteractionId)
+        assertEquals("fake-interaction-1", db.sessionDao().getById(session.id)?.interactionId)
+
+        deps.chats.updateSession(session.copy(model = "fake-smart", useInteractionsApi = true))
+        assertEquals(null, db.sessionDao().getById(session.id)?.interactionId)
+    }
+
     private fun app.aistudio.mobile.platform.data.db.ChatSessionEntity.toDomain() =
         app.aistudio.mobile.contract.ChatSession(
             id = id,

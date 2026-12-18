@@ -87,6 +87,11 @@ class ChatRepositoryImpl(
 
     override suspend fun updateSession(session: ChatSession) {
         val existing = db.sessionDao().getById(session.id) ?: return
+        // interactionId stateful terikat pada (mode Interactions, model) yang menciptakannya:
+        // perubahan salah satu berarti request berikutnya harus memulai interaksi baru
+        // dengan riwayat lengkap, bukan meneruskan ID basi (Issue #44).
+        val interactionReset = existing.useInteractionsApi != session.useInteractionsApi ||
+            existing.model != session.model
         val updated = existing.copy(
             title = session.title,
             model = session.model,
@@ -94,6 +99,7 @@ class ChatRepositoryImpl(
             settings = session.settings,
             tools = session.tools,
             useInteractionsApi = session.useInteractionsApi,
+            interactionId = if (interactionReset) null else existing.interactionId,
             updatedAtMillis = System.currentTimeMillis(),
             syncPending = if (existing.driveFileId != null) true else existing.syncPending,
         )
