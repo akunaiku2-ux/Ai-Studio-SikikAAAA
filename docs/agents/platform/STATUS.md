@@ -152,3 +152,10 @@ ditulis di `FINAL_REPORT.md` setelah CI memberi bukti.
   `importJson`/`deleteSession`: tanpa akun aktif ditolak,
   sesi akun lain ditolak sebagai "tidak ditemukan". Tes
   regresi baru kedua-duanya.
+
+## Lanjutan — Issue #93 (D31)
+
+- `openInExternalBrowser` tidak lagi menelan semua exception:
+  kegagalan persiapan/penangan/keamanan terpropagasi sebagai
+  `CoreError` generik tanpa path/konten, sehingga UI dapat
+  memberi umpan balik.

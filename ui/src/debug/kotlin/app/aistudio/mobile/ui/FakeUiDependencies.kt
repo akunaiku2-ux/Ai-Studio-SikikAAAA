@@ -6,6 +6,9 @@ import androidx.camera.core.Preview
 import androidx.lifecycle.LifecycleOwner
 import app.aistudio.mobile.contract.*
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 import kotlinx.coroutines.channels.Channel
@@ -72,9 +75,21 @@ internal class FakeUiDependencies(scenario: CatalogScenario, private val context
     }
     override val library = object : LibraryRepository {
         override val syncState = MutableStateFlow("idle")
-        override suspend fun sync() {
+        private val mutex = Mutex()
+        override suspend fun sync() = mutex.withLock {
             syncState.value = "syncing"
-            try { delay(250) } finally { syncState.value = "idle" }
+            try {
+                if (activeId.value == null) throw CoreError.Unauthorized("No demo account")
+                delay(if (scenario == CatalogScenario.SLOW) 1100 else 250)
+                if (scenario == CatalogScenario.FAILURE) throw CoreError.Network("Demo offline")
+                syncState.value = "idle"
+            } catch (cancelled: CancellationException) {
+                syncState.value = "idle"
+                throw cancelled
+            } catch (error: Exception) {
+                syncState.value = "error:demo"
+                throw error
+            }
         }
         override suspend fun importJson(json: String): ChatSession = unsupported()
         override suspend fun exportJson(sessionId: String): String = unsupported()
