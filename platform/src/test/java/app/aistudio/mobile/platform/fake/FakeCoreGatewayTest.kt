@@ -62,7 +62,7 @@ class FakeCoreGatewayTest {
         } catch (e: CoreError.Unauthorized) {
             assertTrue(e.detail.isNotBlank())
         }
-        assertEquals(3, fake.listModels(auth).size)
+        assertEquals(4, fake.listModels(auth).size)
     }
 
     @Test

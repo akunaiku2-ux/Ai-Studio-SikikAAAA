@@ -394,3 +394,30 @@ cocok persis tabel kepemilikan B.2 (ditambah `.gitignore` dan
 delegasi murni sesuai C.5.13; `MediaRepository.generate` memakai
 auth akun aktif; loop perekaman/pemutaran `LiveSession` terikat
 flag `closed` dan scope yang dibatalkan oleh `close()`.
+
+## Addendum-8 — Treaty 0002 sisi platform: supportsLive lewat cache Room (D29)
+
+Amandemen treaty 0002 (PR #151) menambah `ModelInfo.supportsLive`
+pada kontrak dan menugaskan implementasi platformnya secara
+eksplisit. Audit mendapati field itu belum terpetakan di mana
+pun di platform (selalu `false` dari default kontrak).
+
+Perbaikan (wilayah platform saja): kolom `supportsLive` pada
+`ModelEntity`/`model_cache` dengan versi Room naik ke 3 dan
+`MIGRATION_2_3` (default 0, pola sama dengan kolom kapabilitas
+v2); `ModelRepositoryImpl` memetakan dua arah sehingga nilai
+bertahan lintas proses di cache per akun; `FakeCoreGateway`
+menambah model `fake-live` (`supportsLive=true`, `isMedia=true`
+mengikuti klasifikasi inti). Tes diperluas:
+`modelCapabilities_cachedPerAccountAndExposed` kini juga
+memverifikasi round-trip cache lewat instance repository baru,
+dan `RoomMigrationTest.migration2to3_*` membuktikan migrasi
+v2→v3 mempertahankan baris lama dengan default 0. Berkas skema
+`3.json` dihasilkan KSP di CI dan di-commit langkah workflow
+pada push ke `main` (preseden `2.json`).
+
+Sisi RUST (`FfiModelInfo.supports_live`, `classify_model`,
+`Mappers.kt` di rustbridge) adalah tindak lanjut PR rust
+berikutnya menurut amandemen; sampai itu mendarat platform
+meneruskan `false` — perilaku eksisting tidak berubah — dan
+setelahnya nilai asli mengalir tanpa perubahan kode platform.
