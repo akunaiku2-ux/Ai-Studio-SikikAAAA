@@ -81,14 +81,22 @@ class MediaNavigationStateTest {
     }
 
     @Test fun standaloneMediaFormSupportsSavedStateRestorationWithoutSavingResultBytes() {
-        val deps = FakeUiDependencies(CatalogScenario.NORMAL)
+        val base = FakeUiDependencies(CatalogScenario.NORMAL)
+        val deps = object : UiDependencies by base {
+            override val media = object : MediaRepository by base.media {
+                override fun generate(req: MediaRequest) = flowOf(MediaEvent.Result("image/png", byteArrayOf(1)))
+            }
+        }
         val restoration = StateRestorationTester(compose)
         restoration.setContent { GenerateMediaScreen(deps, onBack = {}) }
         compose.onNodeWithText("Gambar Demo").performScrollTo().performClick()
         compose.onNodeWithText(text(R.string.composer_hint)).performScrollTo().performTextInput("Pulihkan draf")
         compose.onNodeWithText(text(R.string.media_video)).performScrollTo().performClick()
         compose.onNodeWithText("9:16").performScrollTo().performClick()
+        compose.onNode(hasText(text(R.string.media_generate)) and hasClickAction()).performScrollTo().performClick()
+        compose.waitUntil(10_000) { compose.onAllNodesWithText(text(R.string.media_save)).fetchSemanticsNodes().isNotEmpty() }
         restoration.emulateSavedInstanceStateRestore()
+        compose.onAllNodesWithText(text(R.string.media_save)).assertCountEquals(0)
         assertEquals("Pulihkan draf", promptValue())
         compose.onNodeWithText(text(R.string.media_video)).performScrollTo().assertIsSelected()
         compose.onNodeWithText("9:16").performScrollTo().assertIsSelected()
