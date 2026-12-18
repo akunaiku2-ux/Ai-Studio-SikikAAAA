@@ -13,6 +13,8 @@ import app.aistudio.mobile.contract.LibraryRepository
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.ensureActive
+import kotlin.coroutines.coroutineContext
 import kotlinx.coroutines.withContext
 import java.io.InputStream
 
@@ -45,7 +47,10 @@ internal fun DriveJsonTransfers(library: LibraryRepository, activeSession: Strin
         importing = false
         if (ready && uri?.scheme == "content") transfer {
             val json = withContext(Dispatchers.IO) {
-                requireNotNull(resolver.openInputStream(uri)).use { readPromptJson(it) }
+                val readContext = coroutineContext
+                requireNotNull(resolver.openInputStream(uri)).use { input ->
+                    readPromptJson(input) { readContext.ensureActive() }
+                }
             }
             openChat(library.importJson(json).id)
         }
@@ -88,18 +93,23 @@ internal fun DriveJsonTransfers(library: LibraryRepository, activeSession: Strin
 
 internal class JsonSizeLimit : Exception()
 
-internal fun readPromptJson(input: InputStream, limit: Int = 4 * 1024 * 1024): String {
+internal fun readPromptJson(
+    input: InputStream, limit: Int = 4 * 1024 * 1024, checkCancellation: () -> Unit = {},
+): String {
     require(limit > 0)
     val output = java.io.ByteArrayOutputStream()
     val buffer = ByteArray(DEFAULT_BUFFER_SIZE)
     var remaining = limit
     while (true) {
+        checkCancellation()
         val count = input.read(buffer)
+        checkCancellation()
         if (count < 0) break
         if (count == 0) {
             // A broken or non-blocking provider may return zero despite a non-empty buffer.
             // Consume one byte to guarantee progress instead of spinning forever.
             val byte = input.read()
+            checkCancellation()
             if (byte < 0) break
             if (remaining == 0) throw JsonSizeLimit()
             output.write(byte)
@@ -110,5 +120,6 @@ internal fun readPromptJson(input: InputStream, limit: Int = 4 * 1024 * 1024): S
             remaining -= count
         }
     }
+    checkCancellation()
     return Charsets.UTF_8.newDecoder().decode(java.nio.ByteBuffer.wrap(output.toByteArray())).toString().removePrefix("\uFEFF")
 }
