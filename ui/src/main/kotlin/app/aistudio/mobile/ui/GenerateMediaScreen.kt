@@ -119,8 +119,8 @@ internal fun GenerateMediaScreen(deps: UiDependencies, onBack: () -> Unit) {
             generation?.start()
         }) { Text(stringResource(R.string.media_generate)) }
         notice?.let { Text(stringResource(it), Modifier.semantics { liveRegion = LiveRegionMode.Polite }) }
-        results.forEachIndexed { index, result -> key(result) {
-            MediaPreview(result)
+        results.forEachIndexed { index, result -> key(index) {
+            MediaPreview(result, index, results.size > 1)
             Button(enabled = !saving, onClick = {
                 saving = true
                 scope.launch {
@@ -131,7 +131,7 @@ internal fun GenerateMediaScreen(deps: UiDependencies, onBack: () -> Unit) {
                     catch (_: Exception) { notice = R.string.media_save_failure }
                     finally { saving = false }
                 }
-            }) { Text(stringResource(R.string.media_save)) }
+            }) { Text(if (results.size > 1) stringResource(R.string.media_save_numbered, index + 1) else stringResource(R.string.media_save)) }
         } }
     }
 }
@@ -142,9 +142,9 @@ private fun VoiceChoices(selected: String, enabled: Boolean, onSelect: (String) 
 }
 
 @Composable
-private fun MediaPreview(result: MediaEvent.Result) {
+private fun MediaPreview(result: MediaEvent.Result, index: Int, multiple: Boolean) {
     when {
-        result.mimeType.startsWith("image/") -> AsyncImage(result.bytes, stringResource(R.string.media_preview),
+        result.mimeType.startsWith("image/") -> AsyncImage(result.bytes, if (multiple) stringResource(R.string.media_preview_numbered, index + 1) else stringResource(R.string.media_preview),
             Modifier.fillMaxWidth().heightIn(max = 320.dp))
         result.mimeType.startsWith("video/") || result.mimeType.startsWith("audio/") -> PlaybackPreview(result)
         else -> Text(result.mimeType)
