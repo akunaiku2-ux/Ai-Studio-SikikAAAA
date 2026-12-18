@@ -1265,24 +1265,52 @@ mod tests {
     fn classifies_supports_live_flag() {
         let bidi = vec!["bidiGenerateContent".to_owned()];
         let gen = vec!["generateContent".to_owned()];
-        let dual = vec!["generateContent".to_owned(), "bidiGenerateContent".to_owned()];
+        let dual = vec![
+            "generateContent".to_owned(),
+            "bidiGenerateContent".to_owned(),
+        ];
 
         for (name, methods, expected_live, expected_media) in [
             ("models/gemini-live-1", bidi.clone(), true, true),
-            ("models/gemini-2.5-flash-live-preview", bidi.clone(), true, true),
-            ("models/gemini-2.5-flash-native-audio-preview", bidi.clone(), true, true),
+            (
+                "models/gemini-2.5-flash-live-preview",
+                bidi.clone(),
+                true,
+                true,
+            ),
+            (
+                "models/gemini-2.5-flash-native-audio-preview",
+                bidi.clone(),
+                true,
+                true,
+            ),
             ("models/gemini-3.8-live", bidi.clone(), true, true),
             ("models/gemini-4-live", vec![], true, true),
             ("models/gemini-2.0-flash-exp", dual, true, false),
-            ("models/gemini-live-duplex-1", vec!["liveInteractions".to_owned()], false, true),
+            (
+                "models/gemini-live-duplex-1",
+                vec!["liveInteractions".to_owned()],
+                false,
+                true,
+            ),
             ("models/gemini-live-duplex-1", vec![], false, true),
             ("models/gemini-transcribe-live-1", bidi.clone(), false, true),
             ("models/gemini-4-live-translate", bidi, false, true),
             ("models/gemini-3.8-flash", gen.clone(), false, false),
             ("models/gemini-nano-banana-3", gen.clone(), false, true),
             ("models/gemini-2.5-flash-preview-tts", gen, false, true),
-            ("models/veo-3", vec!["predictLongRunning".to_owned()], false, true),
-            ("models/gemini-embedding-001", vec!["embedContent".to_owned()], false, false),
+            (
+                "models/veo-3",
+                vec!["predictLongRunning".to_owned()],
+                false,
+                true,
+            ),
+            (
+                "models/gemini-embedding-001",
+                vec!["embedContent".to_owned()],
+                false,
+                false,
+            ),
         ] {
             let m = classify_model(ModelWire {
                 name: name.to_owned(),

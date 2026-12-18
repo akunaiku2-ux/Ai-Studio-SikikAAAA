@@ -779,7 +779,10 @@ mod tests {
             println!(
                 "CALIBRATION: idx={idx} model={model} est={est} actual={actual} delta={pct:+.1}%"
             );
-            assert!(actual > 0, "expected positive token count for fixture {idx}");
+            assert!(
+                actual > 0,
+                "expected positive token count for fixture {idx}"
+            );
         }
     }
 }
