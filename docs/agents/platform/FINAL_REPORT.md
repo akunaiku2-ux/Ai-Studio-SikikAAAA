@@ -568,3 +568,26 @@ close yang tertunda kooperatif 60 detik, close yang memblokir
 thread 30 detik, dan pembatalan di tengah `liveConnect`
 (kanal yang sudah dibuat tertutup; start berikutnya normal),
 didukung kait deterministik pada `FakeCoreGateway`.
+
+## Addendum-15 — Treaty 0003: delegasi aktivitas manual Live (D36, Issue #176)
+
+Amandemen treaty 0003 menambahkan opt-in
+`LiveConfig.manualActivityDetection` serta
+`supportsManualActivity` dan `beginActivity()`/`endActivity()`
+pada `LiveChannel` (default kontrak: kapabilitas `false`,
+sinyal ditolak `BadRequest`). Sisi rustbridge sudah
+melengkapinya — pemetaan config ke FFI, properti kapabilitas
+dari UniFFI, dan delegasi berpenjaga closed — tetapi wrapper
+platform `LiveSession` tidak men-override satu pun anggota itu,
+sehingga seluruh sesi Live dari repository selalu tampak tidak
+mendukung dan selalu menolak sinyal dari lapisan platform.
+
+Sesi ini melengkapinya dari sisi platform: `LiveSession`
+mendelegasikan ketiganya ke kanal inti dengan penjaga `closed`
+yang sama seperti `send*` (no-op setelah tutup), penolakan
+inti terpropagasi apa adanya, dan `FakeLiveChannel`
+mengimplementasikan semantik yang sama — sinyal tercatat per
+panggilan bila opt-in aktif, `BadRequest` bila tidak, dengan
+kapabilitas yang dapat diatur tes. Empat tes baru (dua delegasi
+repository termasuk no-op pasca-tutup, dua perilaku fake)
+mengunci semantiknya.

@@ -301,6 +301,13 @@ uji 7 hari), AGP 9.5 treaty (Issue #29), instrumentasi emulator (B-7).
       `finally`. 3 tes baru: delay kooperatif, blokir thread,
       batal saat connect (D35).
 
+## Lanjutan — Issue #176 / treaty 0003: aktivitas manual Live (C.5.8)
+
+- [x] `LiveSession` mendelegasikan `supportsManualActivity` +
+      `beginActivity`/`endActivity` (penjaga closed); fake
+      mengimplementasikan pencatatan + penolakan tanpa opt-in.
+      2 tes repository + 2 tes fake (D36).
+
 ## Lanjutan — Issue #130: cleanup MediaStore (C.5.9)
 
 - [x] Baris pending dihapus pada kegagalan stream/tulis/
