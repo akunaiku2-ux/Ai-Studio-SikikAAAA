@@ -65,7 +65,7 @@ class LiveScreenAccessibilityTest {
         val error = resources.getString(R.string.chat_network_error)
         compose.setContent { LiveStreamScreen(deps, onBack = {}) }
         compose.onNodeWithText(pickModel).performClick()
-        compose.onNodeWithText("Model Demo").performClick()
+        compose.onNodeWithText("Live Demo").performClick()
         compose.waitUntil(timeoutMillis = 10_000) {
             compose.onAllNodesWithText(start).fetchSemanticsNodes().isNotEmpty()
         }
@@ -92,7 +92,7 @@ class LiveScreenAccessibilityTest {
         val resources = RuntimeEnvironment.getApplication()
         compose.setContent { LiveStreamScreen(deps, onBack = {}) }
         compose.onNodeWithText(resources.getString(R.string.pick_model)).performClick()
-        compose.onNodeWithText("Model Demo").performClick()
+        compose.onNodeWithText("Live Demo").performClick()
         val start = resources.getString(R.string.live_start)
         compose.waitUntil(10_000) { compose.onAllNodesWithText(start).fetchSemanticsNodes().isNotEmpty() }
         compose.onNodeWithText(start).performClick()

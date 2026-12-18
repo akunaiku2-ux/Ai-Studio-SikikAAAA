@@ -32,7 +32,7 @@ internal enum class ModelFilter(val label: Int) {
 }
 
 @Composable
-internal fun ModelPicker(models: List<ModelInfo>, onDismiss: () -> Unit, onSelectChatModel: (String) -> Unit, title: Int = R.string.pick_model_new) {
+internal fun ModelPicker(models: List<ModelInfo>, onDismiss: () -> Unit, onSelectChatModel: (String) -> Unit, title: Int = R.string.pick_model_new, liveMode: Boolean = false) {
     var filter by rememberSaveable { mutableStateOf(ModelFilter.ALL) }
     AiModalSheet(onDismiss) {
         val close = LocalSheetClose.current
@@ -48,10 +48,10 @@ internal fun ModelPicker(models: List<ModelInfo>, onDismiss: () -> Unit, onSelec
             if (candidates.isEmpty()) item { Text(stringResource(R.string.no_matching_models), Modifier.padding(bottom = 16.dp)) }
             items(candidates, key = { it.id }) { candidate ->
                 Column {
-                    TextButton(enabled = !candidate.isMedia, onClick = { onSelectChatModel(candidate.id); close() }) {
+                    TextButton(enabled = if (liveMode) candidate.supportsLive else !candidate.isMedia, onClick = { onSelectChatModel(candidate.id); close() }) {
                         Text(candidate.displayName)
                     }
-                    if (candidate.isMedia) Text(stringResource(R.string.media_model_note), Modifier.padding(horizontal = 12.dp),
+                    if (!liveMode && candidate.isMedia) Text(stringResource(R.string.media_model_note), Modifier.padding(horizontal = 12.dp),
                         style = MaterialTheme.typography.bodySmall)
                 }
             }

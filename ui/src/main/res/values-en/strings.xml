@@ -14,6 +14,7 @@
     <string name="history">History</string>
     <string name="pick_model">Choose model</string>
     <string name="new_chat">New chat</string>
+    <string name="live_no_models">No confirmed Live models. Refresh the model list or check your account configuration.</string>
     <string name="chat_no_models">No chat models. Check your account configuration.</string>
     <string name="chat_start">Start a new chat or open your history.</string>
     <string name="regenerate">Regenerate</string>

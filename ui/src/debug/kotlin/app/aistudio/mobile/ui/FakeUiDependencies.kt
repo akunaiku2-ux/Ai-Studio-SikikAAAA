@@ -174,6 +174,7 @@ internal class FakeUiDependencies(scenario: CatalogScenario, private val context
         val demoModels = listOf(demoModel,
             demoModel.copy(id = "demo-chat-alt", displayName = "Model Alternatif", supportsThinking = true, isFast = false,
                 supportsThinkingLevels = false, supportsThinkingBudget = true),
+            demoModel.copy(id = "demo-live", displayName = "Live Demo", isMedia = true, supportsLive = true),
             demoModel.copy(id = "demo-image", displayName = "Gambar Demo", isMedia = true),
             demoModel.copy(id = "demo-audio", displayName = "Audio Demo (nada)", isMedia = true),
             demoModel.copy(id = "demo-video", displayName = "Video Demo (pola)", isMedia = true))

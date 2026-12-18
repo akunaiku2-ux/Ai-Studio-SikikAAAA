@@ -58,7 +58,7 @@ class LiveSendLifecycleTest {
         }
         compose.setContent { LiveStreamScreen(deps, onBack = {}) }
         compose.onNodeWithText(text(R.string.pick_model)).performClick()
-        compose.onNodeWithText("Model Demo").performClick()
+        compose.onNodeWithText("Live Demo").performClick()
         compose.waitUntil(10_000) { compose.onAllNodesWithText(text(R.string.live_start)).fetchSemanticsNodes().isNotEmpty() }
         compose.onNodeWithText(text(R.string.live_start)).performClick()
         compose.onNodeWithText(text(R.string.composer_hint)).performTextInput("Draft")
