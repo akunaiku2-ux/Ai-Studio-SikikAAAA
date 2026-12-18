@@ -121,6 +121,7 @@ data class ModelEntity(
     @ColumnInfo(defaultValue = "0") val supportsTools: Boolean = false,
     @ColumnInfo(defaultValue = "0") val supportsMediaResolution: Boolean = false,
     @ColumnInfo(defaultValue = "0") val supportsSafetySettings: Boolean = false,
+    @ColumnInfo(defaultValue = "0") val supportsLive: Boolean = false,
 )
 
 @Entity(

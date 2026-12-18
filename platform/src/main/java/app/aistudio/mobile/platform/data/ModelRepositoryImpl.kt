@@ -50,6 +50,7 @@ class ModelRepositoryImpl(
                 supportsTools = model.supportsTools,
                 supportsMediaResolution = model.supportsMediaResolution,
                 supportsSafetySettings = model.supportsSafetySettings,
+                supportsLive = model.supportsLive,
             )
         }
         db.withTransaction {
@@ -73,5 +74,6 @@ class ModelRepositoryImpl(
         supportsTools = supportsTools,
         supportsMediaResolution = supportsMediaResolution,
         supportsSafetySettings = supportsSafetySettings,
+        supportsLive = supportsLive,
     )
 }

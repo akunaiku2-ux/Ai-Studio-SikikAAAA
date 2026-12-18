@@ -253,3 +253,14 @@ uji 7 hari), AGP 9.5 treaty (Issue #29), instrumentasi emulator (B-7).
   media memakai auth akun aktif; loop rekam/putar LiveSession
   terikat flag `closed` + scope yang dibatalkan saat `close()`;
   master prompt terlampir pemilik identik dengan salinan repo.
+
+## Lanjutan — treaty 0002: supportsLive lewat cache Room (C.5.5)
+
+- [x] Kolom `supportsLive` pada `model_cache` + Room v3 +
+      `MIGRATION_2_3`; `ModelRepositoryImpl` memetakan dua arah;
+      model fake `fake-live`; tes kapabilitas diperluas +
+      round-trip cache + tes migrasi v2→v3 (D29).
+- Sisa sisi RUST (bukan wilayah platform): `supports_live` di
+  `FfiModelInfo`/`classify_model`/`Mappers.kt` — dijadwalkan
+  amandemen 0002 sebagai PR rust berikutnya; sampai itu
+  mendarat nilai yang diteruskan `false`.
