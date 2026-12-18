@@ -49,7 +49,7 @@ class MediaFeedbackTest {
         compose.onNodeWithText("Gambar Demo").performScrollTo().performClick()
         compose.onNodeWithText(text(R.string.composer_hint)).performScrollTo().performTextInput("Contoh")
         compose.onNode(hasText(text(R.string.media_generate)) and hasClickAction()).performScrollTo().performClick()
-        val notice = compose.onNodeWithText(text(R.string.media_failure)).performScrollTo().assertIsDisplayed()
+        val notice = compose.onNodeWithText(text(R.string.chat_network_error)).performScrollTo().assertIsDisplayed()
         assertEquals(LiveRegionMode.Polite, notice.fetchSemanticsNode().config[SemanticsProperties.LiveRegion])
     }
 }
