@@ -73,7 +73,9 @@ internal fun LiveStreamScreen(deps: UiDependencies, onBack: () -> Unit) {
             var channel: LiveChannel? = null
             try {
                 val opened = repository.start(config)
+                // Record ownership before checking cancellation so the late channel is still closed.
                 channel = opened
+                coroutineContext.ensureActive()
                 session = opened
                 opened.events.collect { event -> state = state.apply(event) }
             } catch (e: CancellationException) {
