@@ -197,6 +197,18 @@ class ChatRepositoryImpl(
         activeJobs.remove(sessionId)?.cancel()
     }
 
+    /**
+     * Batalkan semua stream aktif lalu tunggu semuanya selesai (C.5.1,
+     * dipanggil perakit saat akun berganti/keluar). Parsial tetap disimpan
+     * lewat jalur CancellationException di [generationFlow]; join memastikan
+     * tidak ada penulis yang tertinggal saat data akun lama dibersihkan.
+     */
+    internal suspend fun cancelAllActiveStreams() {
+        val jobs = activeJobs.values.toList()
+        jobs.forEach { it.cancel() }
+        jobs.forEach { it.join() }
+    }
+
     override suspend fun countTokens(sessionId: String, draft: String): TokenCount {
         val session = db.sessionDao().getById(sessionId)
             ?: return TokenCount(core.estimateTokensLocal(draft))
