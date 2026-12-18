@@ -6,13 +6,10 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.test.assertDoesNotExist
 import androidx.compose.ui.test.assertCountEquals
-import androidx.compose.ui.test.hasText
-import androidx.compose.ui.test.isDisplayed
-import androidx.compose.ui.test.onAllNodes
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.junit4.createComposeRule
+import androidx.compose.ui.test.onAllNodesWithText
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
@@ -48,7 +45,7 @@ class LiveTranscriptFeedTest {
         compose.onNodeWithTag("live_transcript").performTouchInput { swipeDown() }
         compose.onNodeWithText(jump).assertIsDisplayed()
         compose.runOnIdle { lines = lines + line(26) }
-        compose.onAllNodes(hasText(text(26)) and isDisplayed()).assertCountEquals(0)
+        compose.onAllNodesWithText(text(26)).assertCountEquals(0)
         compose.onNodeWithText(jump).assertIsDisplayed().performClick()
         compose.onNodeWithText(text(26)).assertIsDisplayed()
         compose.onNodeWithText(jump).assertDoesNotExist()
