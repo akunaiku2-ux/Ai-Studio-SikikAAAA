@@ -74,6 +74,17 @@ jobs:
             exit 1
           fi
           cat "$RUNNER_TEMP/ui-gradle.log"
+      - name: Export synthetic golden bootstrap through check annotations
+        run: |
+          python3 - <<'PY'
+          import base64
+          from pathlib import Path
+          for path in sorted(Path("designsystem/build/golden-bootstrap").glob("*.png")):
+              data = base64.b64encode(path.read_bytes()).decode("ascii")
+              pieces = [data[i:i+8000] for i in range(0, len(data), 8000)]
+              for index, piece in enumerate(pieces):
+                  print(f"::notice title=GOLDEN_{path.stem}_{index}_{len(pieces)}::{piece}")
+          PY
       - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
         if: always()
         with:
