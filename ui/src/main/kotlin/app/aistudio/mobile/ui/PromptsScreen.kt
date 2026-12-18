@@ -115,11 +115,12 @@ private fun AccountPrompts(deps: UiDependencies, accountId: String, appliedSessi
                         onClick = { scope.launch { drawer.close(); navigate(StudioDestination.TEMPLATES) } })
                 }
                 item(key = "mode-artifacts") {
-                    NavigationDrawerItem(label = { Text(stringResource(R.string.artifacts_title)) }, selected = false,
-                        enabled = sessionId != null, onClick = {
-                            val id = sessionId ?: return@NavigationDrawerItem
-                            scope.launch { drawer.close(); openArtifacts(id) }
-                        })
+                    val id = sessionId
+                    if (id == null) TextButton(onClick = {}, enabled = false,
+                        modifier = Modifier.fillMaxWidth().heightIn(min = 56.dp)) {
+                        Text(stringResource(R.string.artifacts_title), Modifier.fillMaxWidth().padding(start = 16.dp))
+                    } else NavigationDrawerItem(label = { Text(stringResource(R.string.artifacts_title)) }, selected = false,
+                        onClick = { scope.launch { drawer.close(); openArtifacts(id) } })
                 }
                 item(key = "mode-settings") {
                     NavigationDrawerItem(label = { Text(stringResource(R.string.settings_account)) }, selected = false,
