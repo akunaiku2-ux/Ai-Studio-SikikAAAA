@@ -26,6 +26,7 @@ import kotlinx.coroutines.flow.MutableSharedFlow
 import kotlinx.coroutines.flow.buffer
 import kotlinx.coroutines.flow.callbackFlow
 import kotlinx.coroutines.flow.onSubscription
+import kotlinx.coroutines.flow.transformWhile
 import kotlinx.coroutines.withContext
 
 internal class RustCoreGateway(private val bridge: NativeBridge) : CoreGateway {
@@ -90,40 +91,71 @@ internal class RustCoreGateway(private val bridge: NativeBridge) : CoreGateway {
         val lock = Any()
         val pending = ArrayDeque<LiveEvent>()
         var subscribed = false
-        val shared = MutableSharedFlow<LiveEvent>(
+        var closed = false
+        val shared = MutableSharedFlow<LiveEvent?>(
             replay = 0,
             extraBufferCapacity = LIVE_EVENT_BUFFER,
             onBufferOverflow = BufferOverflow.DROP_OLDEST,
         )
-        val native = mapErrors {
-            bridge.liveConnect(auth.toFfi(), config.toFfi()) { ev ->
-                val mapped = ev.toContract()
-                synchronized(lock) {
+        fun markClosed() {
+            synchronized(lock) {
+                if (!closed) {
+                    closed = true
                     if (subscribed) {
-                        shared.tryEmit(mapped)
-                    } else {
-                        if (pending.size >= LIVE_EVENT_BUFFER) {
-                            pending.removeFirst()
-                        }
-                        pending.addLast(mapped)
+                        shared.tryEmit(null)
                     }
                 }
             }
         }
+        val native = mapErrors {
+            bridge.liveConnect(
+                auth = auth.toFfi(),
+                config = config.toFfi(),
+                onEvent = { ev ->
+                    val mapped = ev.toContract()
+                    synchronized(lock) {
+                        if (!closed) {
+                            if (subscribed) {
+                                shared.tryEmit(mapped)
+                            } else {
+                                if (pending.size >= LIVE_EVENT_BUFFER) {
+                                    pending.removeFirst()
+                                }
+                                pending.addLast(mapped)
+                            }
+                        }
+                    }
+                },
+                onClosed = { markClosed() },
+            )
+        }
         return object : LiveChannel {
-            override val events: Flow<LiveEvent> = shared.onSubscription {
-                val drained = synchronized(lock) {
-                    subscribed = true
-                    if (pending.isEmpty()) {
-                        emptyList()
-                    } else {
-                        pending.toList().also { pending.clear() }
+            override val events: Flow<LiveEvent> = shared
+                .onSubscription {
+                    val (drained, alreadyClosed) = synchronized(lock) {
+                        subscribed = true
+                        val items = if (pending.isEmpty()) {
+                            emptyList()
+                        } else {
+                            pending.toList().also { pending.clear() }
+                        }
+                        items to closed
+                    }
+                    for (event in drained) {
+                        emit(event)
+                    }
+                    if (alreadyClosed) {
+                        emit(null)
                     }
                 }
-                for (event in drained) {
-                    emit(event)
+                .transformWhile { event ->
+                    if (event == null) {
+                        false
+                    } else {
+                        emit(event)
+                        true
+                    }
                 }
-            }
 
             override suspend fun sendAudio(pcm16k: ByteArray) =
                 mapErrors { native.sendAudio(pcm16k) }
@@ -135,7 +167,11 @@ internal class RustCoreGateway(private val bridge: NativeBridge) : CoreGateway {
                 mapErrors { native.sendText(text) }
 
             override suspend fun close() = withContext(NonCancellable) {
-                mapErrors { native.close() }
+                try {
+                    mapErrors { native.close() }
+                } finally {
+                    markClosed()
+                }
             }
         }
     }

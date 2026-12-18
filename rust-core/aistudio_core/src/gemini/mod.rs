@@ -128,7 +128,7 @@ impl GeminiClient {
                 let val: Value = serde_json::from_str(data).map_err(|e| CoreError::Parse {
                     detail: format!("invalid JSON in Gemini SSE chunk: {e}"),
                 })?;
-                if let Some(err_val) = val.get("error") {
+                if let Some(err_val) = val.get("error").filter(|v| !v.is_null()) {
                     return Err(CoreError::from_api_error_value(
                         err_val,
                         "Gemini stream error",
@@ -575,6 +575,44 @@ mod tests {
             .await;
         let models = client.list_models(&auth()).await.unwrap();
         assert_eq!(models.len(), 2);
+    }
+
+    #[tokio::test]
+    async fn stream_generate_ignores_null_error_field() {
+        let server = MockServer::start().await;
+        let client = mock_gemini(&server.uri());
+        let sse = concat!(
+            "data: {\"error\":null,\"candidates\":[{\"content\":{\"parts\":[{\"text\":\"ok\"}]}}]}\n\n",
+            "data: {\"candidates\":[{\"finishReason\":\"STOP\"}]}\n\n",
+        );
+        Mock::given(method("POST"))
+            .and(path("/v1beta/models/gemini-3.8-flash:streamGenerateContent"))
+            .and(query_param("alt", "sse"))
+            .respond_with(
+                ResponseTemplate::new(200)
+                    .insert_header("content-type", "text/event-stream")
+                    .set_body_string(sse),
+            )
+            .mount(&server)
+            .await;
+
+        let req = FfiGenerateRequest {
+            model: "gemini-3.8-flash".to_owned(),
+            ..Default::default()
+        };
+        let mut events = Vec::new();
+        client
+            .stream_generate(&auth(), &req, &CancelToken::new(), |ev| events.push(ev))
+            .await
+            .unwrap();
+        let has_ok = events
+            .iter()
+            .any(|e| matches!(e, FfiStreamEvent::TextDelta { text } if text == "ok"));
+        let has_stop = events
+            .iter()
+            .any(|e| matches!(e, FfiStreamEvent::Finished { reason } if reason == "STOP"));
+        assert!(has_ok);
+        assert!(has_stop);
     }
 
     #[tokio::test]
