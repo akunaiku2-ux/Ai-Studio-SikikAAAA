@@ -89,6 +89,7 @@ data class LiveConfig(
     val model: String, val voiceName: String = "Puck", val responseAudio: Boolean = true,
     val systemInstruction: String? = null, val affectiveDialog: Boolean = false, val proactiveAudio: Boolean = false,
     val withVideo: Boolean = false,
+    val manualActivityDetection: Boolean = false,
 )
 sealed interface LiveEvent {
     data class AudioChunk(val pcm24k: ByteArray) : LiveEvent
@@ -103,6 +104,17 @@ interface LiveChannel {
     suspend fun sendVideoFrame(jpeg: ByteArray)
     suspend fun sendText(text: String)
     suspend fun close()
+    val supportsManualActivity: Boolean get() = false
+    suspend fun beginActivity() {
+        throw CoreError.BadRequest(
+            "Manual activity signaling requires LiveConfig.manualActivityDetection = true.",
+        )
+    }
+    suspend fun endActivity() {
+        throw CoreError.BadRequest(
+            "Manual activity signaling requires LiveConfig.manualActivityDetection = true.",
+        )
+    }
 }
 
 /* ---------- Media ---------- */
