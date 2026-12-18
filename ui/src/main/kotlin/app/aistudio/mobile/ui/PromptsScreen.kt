@@ -140,7 +140,7 @@ private fun AccountPrompts(deps: UiDependencies, accountId: String, appliedSessi
                     TextButton(onClick = { scope.launch { drawer.open() } }) { Text(stringResource(R.string.history)) }
                 },
                 actions = {
-                    if (activeSession != null) TextButton(onClick = { settingsOpen = true }) {
+                    if (activeSession != null) TextButton(enabled = !changingModel, onClick = { settingsOpen = true }) {
                         Text(stringResource(R.string.run_settings_short))
                     }
                     TextButton(enabled = model != null && !creating, onClick = {
@@ -172,7 +172,7 @@ private fun AccountPrompts(deps: UiDependencies, accountId: String, appliedSessi
                         Modifier.padding(24.dp))
                 } else key(id) {
                     ActiveChat(deps, id, activeSession?.tools, openLive = { navigate(StudioDestination.LIVE) },
-                        openRunSettings = { settingsOpen = true })
+                        canOpenRunSettings = !changingModel, openRunSettings = { settingsOpen = true })
                 }
             }
         }
@@ -246,7 +246,8 @@ private fun AccountPrompts(deps: UiDependencies, accountId: String, appliedSessi
 
 @Composable
 private fun ColumnScope.ActiveChat(
-    deps: UiDependencies, sessionId: String, tools: ToolsConfig?, openLive: () -> Unit, openRunSettings: () -> Unit,
+    deps: UiDependencies, sessionId: String, tools: ToolsConfig?, openLive: () -> Unit,
+    canOpenRunSettings: Boolean, openRunSettings: () -> Unit,
 ) {
     val chats = deps.chats
     val preferences by deps.preferences.ui.collectAsState(UiPreferences())
@@ -380,7 +381,7 @@ private fun ColumnScope.ActiveChat(
         contentPadding = PaddingValues(horizontal = 16.dp), horizontalArrangement = Arrangement.spacedBy(8.dp),
     ) {
         items(activeTools, key = { it }) { label ->
-            AssistChip(onClick = openRunSettings, label = { Text(stringResource(label)) })
+            AssistChip(onClick = openRunSettings, enabled = canOpenRunSettings, label = { Text(stringResource(label)) })
         }
     }
     if (attachments.isNotEmpty()) androidx.compose.foundation.lazy.LazyRow(
