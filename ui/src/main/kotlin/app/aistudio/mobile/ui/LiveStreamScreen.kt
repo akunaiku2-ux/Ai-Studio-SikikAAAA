@@ -8,6 +8,8 @@ import androidx.activity.result.contract.ActivityResultContracts
 import androidx.camera.view.PreviewView
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.selection.toggleable
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.material3.*
@@ -94,15 +96,20 @@ internal fun LiveStreamScreen(deps: UiDependencies, onBack: () -> Unit) {
         TextButton(onClick = onBack) { Text(stringResource(R.string.back_to_chat)) }
         Text(stringResource(R.string.live_title), style = MaterialTheme.typography.headlineMedium)
         if (!active) {
-            Text(stringResource(R.string.live_permissions_note))
-            TextButton(enabled = liveModels.isNotEmpty(), onClick = { pickModel = true }) {
-                Text(chosen?.displayName ?: stringResource(R.string.pick_model))
+            Column(
+                Modifier.weight(1f).fillMaxWidth().verticalScroll(rememberScrollState()),
+                verticalArrangement = Arrangement.spacedBy(8.dp),
+            ) {
+                Text(stringResource(R.string.live_permissions_note))
+                TextButton(enabled = liveModels.isNotEmpty(), onClick = { pickModel = true }) {
+                    Text(chosen?.displayName ?: stringResource(R.string.pick_model))
+                }
+                if (liveModels.isEmpty()) Text(stringResource(R.string.chat_no_models))
+                TextButton(onClick = { pickVoice = true }) { Text(stringResource(R.string.live_voice, voice)) }
+                LiveOption(R.string.live_camera, video) { video = it }
+                LiveOption(R.string.live_affective, affective) { affective = it }
+                LiveOption(R.string.live_proactive, proactive) { proactive = it }
             }
-            if (liveModels.isEmpty()) Text(stringResource(R.string.chat_no_models))
-            TextButton(onClick = { pickVoice = true }) { Text(stringResource(R.string.live_voice, voice)) }
-            LiveOption(R.string.live_camera, video) { video = it }
-            LiveOption(R.string.live_affective, affective) { affective = it }
-            LiveOption(R.string.live_proactive, proactive) { proactive = it }
         }
         if (active) {
             if (session != null && video && owner != null) AndroidView(
@@ -112,9 +119,11 @@ internal fun LiveStreamScreen(deps: UiDependencies, onBack: () -> Unit) {
             Text(stringResource(R.string.live_mic_level))
             LinearProgressIndicator(progress = { if (mic.isFinite()) mic.coerceIn(0f, 1f) else 0f }, modifier = Modifier.fillMaxWidth())
         }
-        LazyColumn(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-            items(state.lines) { line ->
-                Text(stringResource(if (line.fromUser) R.string.live_user_line else R.string.live_model_line, line.text))
+        if (active) {
+            LazyColumn(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                items(state.lines) { line ->
+                    Text(stringResource(if (line.fromUser) R.string.live_user_line else R.string.live_model_line, line.text))
+                }
             }
         }
         if (state.interrupted) Text(stringResource(R.string.live_interrupted))
