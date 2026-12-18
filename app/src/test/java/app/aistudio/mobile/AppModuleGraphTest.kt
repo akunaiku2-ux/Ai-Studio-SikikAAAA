@@ -18,7 +18,7 @@ import org.robolectric.annotation.Config
  * Pendekatan @HiltAndroidTest gagal KSP PROCESSING_ERROR (lihat DECISIONS D19).
  */
 @RunWith(RobolectricTestRunner::class)
-@Config(sdk = [35]) // Robolectric 4.15.1 maks SDK 35; :app targetSdk 36
+@Config(sdk = [34]) // runtime dipin offline via Gradle (Issue #47); Robolectric 4.15.1 maks SDK 35 < targetSdk 36
 class AppModuleGraphTest {
 
     @Test

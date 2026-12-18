@@ -7,6 +7,9 @@ import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.camera.view.PreviewView
 import androidx.compose.foundation.layout.*
+import androidx.compose.foundation.selection.toggleable
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.material3.*
@@ -16,6 +19,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.viewinterop.AndroidView
 import androidx.lifecycle.LifecycleOwner
@@ -92,15 +96,20 @@ internal fun LiveStreamScreen(deps: UiDependencies, onBack: () -> Unit) {
         TextButton(onClick = onBack) { Text(stringResource(R.string.back_to_chat)) }
         Text(stringResource(R.string.live_title), style = MaterialTheme.typography.headlineMedium)
         if (!active) {
-            Text(stringResource(R.string.live_permissions_note))
-            TextButton(enabled = liveModels.isNotEmpty(), onClick = { pickModel = true }) {
-                Text(chosen?.displayName ?: stringResource(R.string.pick_model))
+            Column(
+                Modifier.weight(1f).fillMaxWidth().verticalScroll(rememberScrollState()),
+                verticalArrangement = Arrangement.spacedBy(8.dp),
+            ) {
+                Text(stringResource(R.string.live_permissions_note))
+                TextButton(enabled = liveModels.isNotEmpty(), onClick = { pickModel = true }) {
+                    Text(chosen?.displayName ?: stringResource(R.string.pick_model))
+                }
+                if (liveModels.isEmpty()) Text(stringResource(R.string.chat_no_models))
+                TextButton(onClick = { pickVoice = true }) { Text(stringResource(R.string.live_voice, voice)) }
+                LiveOption(R.string.live_camera, video) { video = it }
+                LiveOption(R.string.live_affective, affective) { affective = it }
+                LiveOption(R.string.live_proactive, proactive) { proactive = it }
             }
-            if (liveModels.isEmpty()) Text(stringResource(R.string.chat_no_models))
-            TextButton(onClick = { pickVoice = true }) { Text(stringResource(R.string.live_voice, voice)) }
-            LiveOption(R.string.live_camera, video) { video = it }
-            LiveOption(R.string.live_affective, affective) { affective = it }
-            LiveOption(R.string.live_proactive, proactive) { proactive = it }
         }
         if (active) {
             if (session != null && video && owner != null) AndroidView(
@@ -110,9 +119,11 @@ internal fun LiveStreamScreen(deps: UiDependencies, onBack: () -> Unit) {
             Text(stringResource(R.string.live_mic_level))
             LinearProgressIndicator(progress = { if (mic.isFinite()) mic.coerceIn(0f, 1f) else 0f }, modifier = Modifier.fillMaxWidth())
         }
-        LazyColumn(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-            items(state.lines) { line ->
-                Text(stringResource(if (line.fromUser) R.string.live_user_line else R.string.live_model_line, line.text))
+        if (active) {
+            LazyColumn(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                items(state.lines) { line ->
+                    Text(stringResource(if (line.fromUser) R.string.live_user_line else R.string.live_model_line, line.text))
+                }
             }
         }
         if (state.interrupted) Text(stringResource(R.string.live_interrupted))
@@ -152,10 +163,14 @@ internal fun LiveStreamScreen(deps: UiDependencies, onBack: () -> Unit) {
 }
 
 @Composable
-private fun LiveOption(label: Int, checked: Boolean, onChange: (Boolean) -> Unit) {
-    Row(Modifier.fillMaxWidth().heightIn(min = 48.dp), verticalAlignment = Alignment.CenterVertically) {
+internal fun LiveOption(label: Int, checked: Boolean, onChange: (Boolean) -> Unit) {
+    Row(
+        Modifier.fillMaxWidth().heightIn(min = 48.dp)
+            .toggleable(value = checked, role = Role.Switch, onValueChange = onChange),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
         Text(stringResource(label), Modifier.weight(1f))
-        Switch(checked, onChange)
+        Switch(checked = checked, onCheckedChange = null)
     }
 }
 

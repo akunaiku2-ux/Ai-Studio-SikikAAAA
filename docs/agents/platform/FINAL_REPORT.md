@@ -162,3 +162,55 @@ APK tercatat). Tersisa hanya hal-hal di luar wewenang platform:
 B-1 (Client ID+SHA-1), B-2 (keystore, opsional), B-4 (layar UI, Issue
 #12), B-6 (token AVAIL 7 hari), AGP 9.5 (Issue treaty #29), dan jalur
 instrumentasi (B-7) — semuanya terdokumentasi dengan pemilik yang jelas.
+
+## Addendum-2 (18 Des 2026) — koreksi atas instruksi pemilik proyek
+
+Pemilik proyek menolak penutupan sesi sebelumnya sebagai prematur dan
+memerintahkan "lanjutkan sesuai master prompt". Seluruh Bagian C
+diaudit ulang terhadap repo; temuan berikut dikerjakan berurutan sampai
+tuntas (masing-masing PR kecil, CI hijau, merge sendiri):
+
+- **UI kini sungguhan.** Baris laporan utama yang menyebut
+  "`AiStudioAppRoot` masih stub kosong; designsystem kosong" **tidak lagi
+  berlaku**: agen UI me-merge layar Compose penuh (PR #20) dan gating
+  kapabilitas + toggle Interactions (PR #45). Wiring `:app` tidak berubah
+  (titik masuk tetap `AiStudioAppRoot(deps)`), dan konvergensi CI `main`
+  (Android Build + Rust Core + UI checks) hijau.
+- **Issue #16** (audit RUST): empat temuan integrasi CoreGateway
+  diperbaiki + 7 tes regresi (PR #38).
+- **Issue #9/#4** (RUST/UI): ownership-guard kini mendukung branch
+  `arena/*` via prefix judul PR; `-PskipRustBuild` pada test/lint;
+  `lib/riscv64/**` di excludes (PR #39).
+- **Issue #32** (UI): amandemen treaty aditif 0001 — toggle Interactions
+  per sesi + lima field kapabilitas `ModelInfo` — beserta persistensi
+  Room v2 + migrasi + mapping request + tes (PR #41, DECISIONS D21);
+  RUST mengisi nilai kapabilitas (PR #46, menutup Issue #42).
+- **Issue #44** (UI): `interactionId` di-reset atomik saat mode
+  Interactions atau model berubah (PR #49).
+- **Issue #47** (UI): runtime Robolectric dipin offline via Gradle di
+  `:platform`/`:app` — tes tidak lagi mengunduh `android-all` dari Maven
+  Central saat berjalan (PR #50).
+- **Celah C.5 yang ditemukan audit ulang:** refresh model berkala kini
+  via `ModelRefreshWorker` (WorkManager) dan sesi Live menutup dirinya
+  saat aplikasi masuk latar via `ProcessLifecycleOwner` (PR #43, D23);
+  pencarian sesi diputuskan berbasis judul terindeks (D22).
+- **Dokumentasi ketepatan versi:** RESEARCH.md diselaraskan ke katalog
+  aktual; klarifikasi SHA-1 artefak CI (keystore runner ephemeral) di
+  README_SETUP_GCP; daftar workflow lengkap di README.
+
+**Bukti C.12.3 terkini** (run push `main` setelah PR #43):
+https://github.com/akunaiku2-ux/Ai-Studio-SikikAAAA/actions/runs/50207478743
+— artefak `app-release-apk` = **5.843.847 bytes (5,57 MB)** (tumbuh dari
+3,68 MB era stub karena UI sungguhan + `.so` Rust nyata kini terakit),
+`room-schemas` = 3.869 bytes (skema v2 ter-commit), daftar `.so` tetap
+hanya `lib/arm64-v8a/`.
+
+**Dua putaran audit diri sesi lanjutan:** putaran pertama menemukan
+persis item-item di atas (tiga isu lintas-agen terbuka, dua celah C.5,
+sejumlah staleness dokumentasi) — semuanya dikerjakan; putaran kedua
+memverifikasi ulang kontrak (hanya berubah lewat amandemen aditif 0001),
+katalog vs RESEARCH, dan keadaan akhir `main` sebelum penutupan ini.
+
+Sisa di luar wewenang platform tidak berubah: B-1 (Client ID + SHA-1
+pemilik proyek), B-2 (keystore release opsional), B-6 (token uji 7 hari),
+AGP 9.5 treaty (Issue #29), instrumentasi emulator (blocker ABI B-7).
