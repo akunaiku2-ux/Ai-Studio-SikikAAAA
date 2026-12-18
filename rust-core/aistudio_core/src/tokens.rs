@@ -12,12 +12,17 @@ pub fn estimate_tokens_local(text: &str) -> i32 {
     let mut weight = 0.0f64;
     for ch in text.chars() {
         let code = ch as u32;
-        if ch.is_ascii_alphanumeric() {
+        if ch.is_ascii_alphabetic() {
             weight += 0.25;
+        } else if ch.is_ascii_digit() {
+            // Gemini/Gemma SentencePiece splits each individual ASCII digit into its own token.
+            weight += 1.0;
         } else if ch.is_ascii_whitespace() {
             weight += 0.125;
         } else if ch.is_ascii() {
             weight += 0.45;
+        } else if (0x00C0..=0x024F).contains(&code) {
+            weight += 0.40;
         } else if is_cjk(code) {
             weight += 0.67;
         } else if code > 0xFFFF {
@@ -77,6 +82,9 @@ mod tests {
                 22,
             ),
             ("fn main() { println!(\"hello, world!\"); }", 9, 20),
+            ("1234567890123456", 14, 18),
+            ("{\"id\": 20261217, \"ok\": true}", 12, 22),
+            ("Café résumé naïve über", 6, 12),
             ("こんにちは世界、今日はいい天気ですね。", 9, 18),
             ("🚀🎉🔥✨", 4, 8),
         ];

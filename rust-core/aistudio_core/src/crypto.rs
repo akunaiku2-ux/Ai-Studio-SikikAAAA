@@ -6,7 +6,7 @@
 use aes_gcm::aead::{Aead, KeyInit, OsRng};
 use aes_gcm::{AeadCore, Aes256Gcm, Nonce};
 use sha2::{Digest, Sha256};
-use zeroize::Zeroize;
+use zeroize::Zeroizing;
 
 use crate::error::{CoreError, CoreResult};
 
@@ -17,11 +17,11 @@ const MIN_SEALED_LEN: usize = NONCE_LEN + 16; // nonce + GCM tag
 /// Encrypts `plain` with AES-256-GCM using a 32-byte key and a random 12-byte nonce.
 /// Output layout: `[12-byte nonce][ciphertext + 16-byte authentication tag]`.
 pub fn encrypt(master_key: &[u8], plain: &[u8]) -> CoreResult<Vec<u8>> {
-    let mut key_buf = copy_and_validate_key(master_key)?;
-    let cipher = Aes256Gcm::new_from_slice(&key_buf).map_err(|_| CoreError::BadRequest {
+    let key_buf = copy_and_validate_key(master_key)?;
+    let cipher = Aes256Gcm::new_from_slice(&*key_buf).map_err(|_| CoreError::BadRequest {
         detail: "invalid AES-256 key length".to_owned(),
     })?;
-    key_buf.zeroize();
+    drop(key_buf);
 
     let nonce = Aes256Gcm::generate_nonce(&mut OsRng);
     let ciphertext = cipher
@@ -46,11 +46,11 @@ pub fn decrypt(master_key: &[u8], sealed: &[u8]) -> CoreResult<Vec<u8>> {
             ),
         });
     }
-    let mut key_buf = copy_and_validate_key(master_key)?;
-    let cipher = Aes256Gcm::new_from_slice(&key_buf).map_err(|_| CoreError::BadRequest {
+    let key_buf = copy_and_validate_key(master_key)?;
+    let cipher = Aes256Gcm::new_from_slice(&*key_buf).map_err(|_| CoreError::BadRequest {
         detail: "invalid AES-256 key length".to_owned(),
     })?;
-    key_buf.zeroize();
+    drop(key_buf);
 
     let (nonce_bytes, ciphertext) = sealed.split_at(NONCE_LEN);
     let nonce = Nonce::from_slice(nonce_bytes);
@@ -68,7 +68,7 @@ pub fn sha256_hex(data: &[u8]) -> String {
     hex::encode(hasher.finalize())
 }
 
-fn copy_and_validate_key(key: &[u8]) -> CoreResult<[u8; AES_KEY_LEN]> {
+fn copy_and_validate_key(key: &[u8]) -> CoreResult<Zeroizing<[u8; AES_KEY_LEN]>> {
     if key.len() != AES_KEY_LEN {
         return Err(CoreError::BadRequest {
             detail: format!(
@@ -77,7 +77,7 @@ fn copy_and_validate_key(key: &[u8]) -> CoreResult<[u8; AES_KEY_LEN]> {
             ),
         });
     }
-    let mut buf = [0u8; AES_KEY_LEN];
+    let mut buf = Zeroizing::new([0u8; AES_KEY_LEN]);
     buf.copy_from_slice(key);
     Ok(buf)
 }

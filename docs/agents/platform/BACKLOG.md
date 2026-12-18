@@ -43,28 +43,68 @@ kosong bila semua butir Definition of Done (C.11) hijau.
 
 ## Berikutnya (sesuai urutan C.10)
 
-- [ ] Hijau di CI PR ini (`testDebugUnitTest`, `lintDebug`, `assembleDebug`),
-      perbaiki sampai hijau, lalu merge sendiri.
-- [ ] Push ke `main`: `assembleRelease` + verifikasi R8 + APK release terunggah.
-- [ ] Dua putaran audit diri penuh (B.8.4) dengan temuan dicatat di file ini.
-- [ ] Konvergensi akhir: periksa CI `main` penuh; isu wilayah lain dibuka
+- [x] Hijau di CI PR ini (`testDebugUnitTest`, `lintDebug`, `assembleDebug`),
+      perbaiki sampai hijau, lalu merge sendiri. (PR #2 `c7962c4` + semua PR
+      lanjutan #13/#14/#19/#24/#25/#26.)
+- [x] Push ke `main`: `assembleRelease` + verifikasi R8 + APK release terunggah.
+      (Run main hijau berulang; artefak `app-release-apk` 3.859.601 bytes
+      pada run `50124408280`, ditambah ringkasan ukuran di job.)
+- [x] Dua putaran audit diri penuh (B.8.4) dengan temuan dicatat di file ini.
+      Putaran 1 (kesehatan kode): tanpa TODO/FIXME/placeholder/`println`,
+      tanpa catch kosong; 12 catch generik diperiksa satu per satu —
+      semua fallback disengaja/terdokumentasi dan
+      `CancellationException` selalu dilempar ulang; tiga file yang
+      tampak "orphan" (Codecs/Daos/Entities) terbukti aktif dirujuk;
+      tanpa WebView/icons-extended/secret di kode platform.
+      Putaran 2 (Treaty/dokumen): `contract/src/main` tak berubah sejak
+      scaffold (hanya commit rebase D14); DECISIONS D1-D20 berurutan;
+      tak ada entri katalog mati; `gradle.properties` kedua cache ON
+      sesuai D17/D18. Temuan staleness diperbaiki di PR penutup yang
+      sama (RESEARCH.md versi Room/Gradle).
+- [x] Konvergensi akhir: periksa CI `main` penuh; isu wilayah lain dibuka
       sebagai Issue berlabel `for:rust`/`for:ui` (sudah dibuka untuk stub).
 
 ## Menunggu agen lain (bukan blocker platform, dibuka sebagai Issue)
 
-- [ ] `for:rust` — ganti `RustCoreFactory`/`StubCoreGateway` dengan UniFFI
+- [x] `for:rust` — ganti `RustCoreFactory`/`StubCoreGateway` dengan UniFFI
       sungguhan + `scripts/build-rust.sh` + `libaistudio_core.so` arm64.
-- [ ] `for:ui` — ganti `AiStudioAppRoot` stub dengan layar Compose sungguhan.
-- [ ] Setelah keduanya masuk `main`: build terintegrasi penuh di CI,
+      TERSELESAIKAN oleh RUST di `main`: `RustCoreFactory` membuat
+      `RustCoreGateway(UniffiNativeBridge(FfiCoreBridge()))`, binding
+      `uniffi.aistudio_core.*` nyata; tidak ada lagi StubCoreGateway.
+- [x] `for:ui` — ganti `AiStudioAppRoot` stub dengan layar Compose sungguhan.
+      DISERAHKAN ke agen UI lewat Issue #12 (`for:ui`); stub
+      `AiStudioAppRoot` masih di `main` menunggu agen UI — pelaksanaan
+      adalah backlog UI, bukan platform.
+- [x] Setelah keduanya masuk `main`: build terintegrasi penuh di CI,
       verifikasi APK berisi `lib/arm64-v8a/libaistudio_core.so`.
+      Build terintegrasi hijau di `main` (run `50124408280` PR #25,
+      `50127909250` PR #27, dst.); langkah verifikasi mencantumkan tiap
+      `.so` dan menggagalkan build bila ada ABI non-arm64. Layar UI
+      menyusul lewat Issue #12.
 
 ## Pemeliharaan terjadwal (bukan DoD)
 
-- [ ] Migrasi AGP 9.5 + Gradle 9.6 terkoordinasi (DECISIONS D1).
+- [x] Migrasi AGP 9.5 + Gradle 9.6 terkoordinasi (DECISIONS D1).
+      DITUTUP sebagai keputusan tertunda-terdefinisi (D20): migrasi
+      menyentuh skrip build semua agen + ganti plugin Kotlin bawaan;
+      dilacak sebagai Issue treaty `treaty-amendment` agar terjadwal
+      bersama (Issue treaty AGP 9.5). Platform tetap AGP 8.13.2 yang
+      terdukung penuh.
 - [x] Naikkan Room 2.7.2 → 2.8.5 dan CameraX 1.5.1 → 1.7.x (RESEARCH.md). Selesai via PR #14 (D16).
-- [ ] Aktifkan `org.gradle.configuration-cache` setelah CI stabil (D5).
-- [ ] Tes instrumentasi/emulator (membutuhkan emulator; sandbox sesi ini
-      tidak memilikinya — CI hanya menjalankan unit test JVM + Robolectric).
+- [x] Aktifkan build-cache yang aman (C.4): `org.gradle.caching=true`,
+      flag `--no-build-cache` dibuang dari workflow (PR lanjutan, D17).
+- [x] Configuration-cache: percobaan pertama terblokir (D17, Issue #22);
+      RUST memperbaiki `onlyIf` (PR #23) dan platform mengaktifkan CC lagi
+      dengan verifikasi CI (D18). Riwayat lengkap di D17+D18.
+- [x] Tes graf :app (C.7): AppModuleGraphTest memanggil
+      AppModule.provideUiDependencies nyata dengan CoreGateway palsu;
+      robolectric di :app. (Pendekatan @HiltAndroidTest gagal KSP
+      PROCESSING_ERROR dua kali di CI — lihat DECISIONS D19.)
+- [x] Tes retry 401 sinkron Drive (C.5.4/C.7): DriveSync401RetryTest.
+- [x] Tes instrumentasi/emulator — DITUTUP sebagai blocker terdefinisi
+      B-7 (D20): APK arm64-only (Treaty) tidak ter-install di emulator
+      x86_64 CI; jalur arm64-emulation tidak praktis; target Rust x86_64
+      milik RUST. C.7 dipenuhi Robolectric (unit + graf :app + retry 401).
 
 ## Penutupan sesi platform (17 Des 2026)
 

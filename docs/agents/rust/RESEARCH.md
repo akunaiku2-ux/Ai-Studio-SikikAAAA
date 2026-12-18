@@ -19,7 +19,8 @@ Autentikasi: header HTTP `x-goog-api-key` (dan header `x-goog-api-key` pada hand
 - Perubahan besar Mei/Juni 2026 (skema lama `outputs`/`content.delta` dihapus 8 Juni 2026):
   - Respons memakai array `steps` bertipe (`user_input`, `model_output`, `thought`, `function_call`, `function_result`, serta step tool server-side seperti `google_search_result`, `code_execution_result`).
   - `POST` hanya mengembalikan step keluaran model; `GET` mengembalikan linimasa penuh termasuk `user_input`.
-  - Event SSE: `interaction.created`, `step.start`, `step.delta` (`text`, `thought_signature`, `thought_summary`, `arguments_delta`, `image`, `audio`), `step.stop`, `interaction.status_update`, `interaction.completed`.
+  - Event SSE: `interaction.created`, `step.start`, `step.delta` (`text`, `thought_signature`, `thought_summary`, `arguments_delta`, `image`, `audio`), `step.stop`, `interaction.status_update`, `interaction.completed`. Pada skema resmi 2026: `step.delta` bertipe `thought_summary` membawa teks di `delta.content.text`, sedangkan step unary `thought` menyimpan `summary` sebagai array blok konten `[{"type":"text","text":"..."}]` (parser juga menerima fallback string polos). `generation_config.thinking_summaries` memakai `"auto"` atau `"none"`.
+  - Step/delta `code_execution_call` (`arguments.language`, `arguments.code`) dan `code_execution_result` (`result`, `is_error`) diformat sebagai blok kode berpagar dinamis (panjang pagar melebihi rangkaian `` ` `` terpanjang di isi) agar aman saat keluaran berisi ```` ``` ````.
   - Untuk pertahanan ekstra, parser juga menerima alias lama (`interaction.start`, `content.start/delta/stop`, `interaction.complete`, `outputs`).
 - *Stateful turns*: `previous_interaction_id` membawa riwayat percakapan di server (`store: true` adalah default). Parameter `tools`, `system_instruction`, dan `generation_config` bersifat *interaction-scoped* sehingga wajib dikirim ulang setiap giliran.
 - *Background execution*: `"background": true` mengembalikan status `in_progress`; klien melakukan polling `GET /v1beta/interactions/{id}` hingga `completed` / `requires_action` / `failed` / `cancelled`.
@@ -67,7 +68,7 @@ Autentikasi: header HTTP `x-goog-api-key` (dan header `x-goog-api-key` pada hand
   - `POST /v1beta/models/{model}:generateContent` (wajib `v1beta`) dengan `responseModalities: ["AUDIO"]` dan `speechConfig`:
     - Single-speaker: `voiceConfig.prebuiltVoiceConfig.voiceName`.
     - Multi-speaker: `multiSpeakerVoiceConfig.speakerVoiceConfigs[{speaker, voiceConfig}]`.
-  - Gemini 3.8 TTS mengembalikan `audio/wav` (24 kHz mono PCM 16-bit dengan header RIFF); model 2.5/3.1 sebelumnya mengembalikan PCM mentah (`audio/L16;codec=pcm;rate=24000`). MIME type server diteruskan utuh.
+  - Gemini 3.8 TTS mengembalikan `audio/wav` (24 kHz mono PCM 16-bit *little-endian* dengan header RIFF); mode streaming serta model 2.5/3.1 sebelumnya mengembalikan PCM mentah 16-bit signed *little-endian* (`audio/L16;codec=pcm;rate=24000`, mono default 24 kHz; `rate=` dapat bervariasi). Mulai ADR-014, `audio/l16` dan `audio/pcm` dibungkus header RIFF/WAVE 44-byte menjadi `audio/wav`, sementara format terwadahi lain diteruskan utuh.
 - **Music (Lyria)**:
   - **Penting (Desember 2026)**: `lyria-realtime-exp` / Live Music API resmi dimatikan pada **15 Desember 2026**. Permintaan ke model `realtime` ditolak dengan `CoreError.BadRequest` yang jelas.
   - `lyria-3.5`, `lyria-3-pro-preview`, `lyria-3-clip-preview`: `POST /v1beta/models/{model}:generateContent` dengan `responseModalities: ["AUDIO", "TEXT"]` (default MP3 44.1 kHz stereo; MIME type server diteruskan utuh).
@@ -85,16 +86,16 @@ Autentikasi: header HTTP `x-goog-api-key` (dan header `x-goog-api-key` pada hand
   - Audio PCM 24 kHz: `serverContent.modelTurn.parts[].inlineData`.
   - Transkrip: `serverContent.inputTranscription.text` (user) dan `serverContent.outputTranscription.text` (model).
   - Interupsi & selesai giliran: `serverContent.interrupted`, `serverContent.turnComplete`.
-  - Resumption & pemutusan terencana: `sessionResumptionUpdate.newHandle` dan `goAway` (reconnect dengan `handle`).
+  - Resumption & pemutusan terencana: `sessionResumptionUpdate.newHandle` dan `goAway` (reconnect dengan `handle`). `sessionResumptionUpdate` hanya memperbarui handle bila `resumable != false` dan `newHandle` tidak kosong (selama generasi/tool call, server dapat mengirim `resumable: false` sementara). Handle yang *poisoned* (gagal dial `1007`/`1008` atau putus cepat `1011` di bawah ambang sehat `min(connect_timeout, 5s)`) dibersihkan agar reconnect berikutnya membuka sesi baru yang bersih. `contextWindowCompression` sengaja **tidak** diaktifkan secara default karena bug server `1011` pada sesi audio+video `gemini-3.1-flash-live-preview`.
 - **Catatan timeout 120 detik**: server menutup koneksi tanpa aktivitas klien selama 120 detik dengan kode WS `1008` tanpa `goAway`; frame Ping/Pong WebSocket tidak mereset timer ini (tetapi tetap dikirim berkala untuk mendeteksi TCP half-open di jaringan seluler).
 
 ## 2. Google Drive REST v3 & Skema JSON Prompt AI Studio
 
 - Base URL: `https://www.googleapis.com`, autentikasi `Authorization: Bearer <driveAccessToken>`.
 - Pencarian folder: `GET /drive/v3/files?q=name = 'Google AI Studio' and mimeType = 'application/vnd.google-apps.folder' and trashed = false`.
-- Daftar berpaginasi: `GET /drive/v3/files?q='<id>' in parents and trashed = false&orderBy=modifiedTime desc`.
-- Baca isi: `GET /drive/v3/files/{fileId}?alt=media`.
-- Tulis/update atomik: `POST /upload/drive/v3/files?uploadType=multipart` (baru) atau `PATCH /upload/drive/v3/files/{fileId}?uploadType=multipart` (update).
+- Daftar berpaginasi: `GET /drive/v3/files?q='<id>' in parents and trashed = false and (mimeType = 'application/vnd.google-makersuite.prompt' or mimeType = 'application/json')&orderBy=modifiedTime desc` (menyaring subfolder dan lampiran non-prompt seperti PDF/gambar/Docs di folder `Google AI Studio`, karena prompt asli AI Studio memakai `application/vnd.google-makersuite.prompt`).
+- Baca isi: `GET /drive/v3/files/{fileId}?alt=media` (dengan fallback *best-effort* `GET /drive/v3/files/{fileId}?fields=name` bila JSON prompt tidak memiliki `title`).
+- Tulis/update atomik: `POST /upload/drive/v3/files?uploadType=multipart` (baru, `application/json`) atau `PATCH /upload/drive/v3/files/{fileId}?uploadType=multipart` (update, tanpa field `mimeType` agar `application/vnd.google-makersuite.prompt` asli tetap terjaga).
 - Rename/delete: `PATCH /drive/v3/files/{fileId}` dan `DELETE /drive/v3/files/{fileId}`.
 - Scope `drive.file` hanya melihat file yang dibuat/dibuka aplikasi; fallback impor/ekspor manual disediakan oleh `parsePromptJson` / `serializePromptJson`.
 - Skema JSON asli AI Studio:
@@ -109,7 +110,7 @@ Autentikasi: header HTTP `x-goog-api-key` (dan header `x-goog-api-key` pada hand
 |---|---|---|
 | `uniffi` | `=0.33.0` | Dirilis 2026-11-20. Proc-macro + JNA stabil (`uniffi-bindgen-kotlin-jni` masih eksperimental dengan isu Android `FindClass` #3116). Mendukung enum rekursif & `#[uniffi::export(foreign)]`. |
 | `cargo-ndk` | `4.1.2` | Tag `v4.1.2` di `bbqsrc/cargo-ndk`. |
-| `reqwest` | `0.13.5` | `default-features = false`, fitur `rustls-no-provider`, `json`, `http2`, `charset`, `gzip`, `query` (streaming memakai `response.chunk().await`). Menghindari `aws-lc-sys` dan `native-tls`. |
+| `reqwest` | `0.13.5` | `default-features = false`, fitur `rustls-no-provider`, `json`, `http2`, `gzip`, `query` (fitur `charset` dilepas di ADR-017 untuk memangkas `encoding_rs` + `mime`; streaming memakai `response.chunk().await`, dan `resp.text()` memakai `String::from_utf8_lossy`). Menghindari `aws-lc-sys` dan `native-tls`. |
 | `rustls` | `0.23` | `default-features = false`, fitur `ring`, `std`, `tls12`, `logging` + `webpki-roots = "0.26"` via `tls_backend_preconfigured` agar tidak memanggil `rustls-platform-verifier` (butuh JNI init di Android). |
 | `tokio-tungstenite` | `0.30.0` | `rustls-tls-webpki-roots` (berbagi `rustls 0.23` & `webpki-roots 0.26`, nol duplikasi tabel root CA saat runtime). |
 | `tokio` | `1` | `rt-multi-thread`, `net`, `time`, `sync`, `fs`, `io-util`, `macros`. |
@@ -118,4 +119,4 @@ Autentikasi: header HTTP `x-goog-api-key` (dan header `x-goog-api-key` pada hand
 | `sha2` / `hex` / `base64` / `zeroize` | `0.10` / `0.4` / `0.22` / `1.8` | Kriptografi & encoding murni Rust. |
 | `wiremock` / `proptest` / `tempfile` | `0.6` / `1` / `3` | Dev-dependencies untuk uji tiruan & uji berbasis properti. |
 | `net.java.dev.jna:jna` | `5.19.1` | Dirilis 2026-06-12 (`@aar` untuk Android, JAR untuk unit test JVM). |
-| Gradle / AGP / Kotlin | `8.14.8` / `8.13.2` / `2.2.21` | `compileSdk = 36`, `minSdk = 28`, Java 17 (stabil & kompatibel dengan ekosistem Compose/Hilt/KSP). |
+| Gradle / AGP / Kotlin | `8.14.8` / `8.13.2` / `2.2.20` | `compileSdk = 36`, `minSdk = 28`, Java 17 (scaffold awal `2.2.21`, diselaraskan ke `2.2.20` oleh katalog `libs.versions.toml` `:platform` di PR `#2`). |

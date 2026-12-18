@@ -57,7 +57,7 @@ jobs:
     timeout-minutes: 60
     steps:
       - name: Checkout
-        uses: actions/checkout@v4
+        uses: actions/checkout@v5
 
       - name: Detect Rust build script
         id: rustscript
@@ -70,7 +70,7 @@ jobs:
           fi
 
       - name: Setup Java 17
-        uses: actions/setup-java@v4
+        uses: actions/setup-java@v5
         with:
           distribution: temurin
           java-version: "17"
@@ -146,24 +146,24 @@ jobs:
       - name: Unit tests (semua modul)
         env:
           GOOGLE_WEB_CLIENT_ID: ${{ secrets.GOOGLE_WEB_CLIENT_ID }}
-        run: set -o pipefail; ./gradlew testDebugUnitTest -PGOOGLE_WEB_CLIENT_ID="$GOOGLE_WEB_CLIENT_ID" --stacktrace --no-build-cache 2>&1 | tee /tmp/gradle-test.log
+        run: set -o pipefail; ./gradlew testDebugUnitTest -PGOOGLE_WEB_CLIENT_ID="$GOOGLE_WEB_CLIENT_ID" --stacktrace 2>&1 | tee /tmp/gradle-test.log
 
       - name: Lint debug
         env:
           GOOGLE_WEB_CLIENT_ID: ${{ secrets.GOOGLE_WEB_CLIENT_ID }}
-        run: set -o pipefail; ./gradlew lintDebug -PGOOGLE_WEB_CLIENT_ID="$GOOGLE_WEB_CLIENT_ID" --stacktrace --no-build-cache 2>&1 | tee /tmp/gradle-lint.log
+        run: set -o pipefail; ./gradlew lintDebug -PGOOGLE_WEB_CLIENT_ID="$GOOGLE_WEB_CLIENT_ID" --stacktrace 2>&1 | tee /tmp/gradle-lint.log
 
       - name: Assemble debug (pull request)
         if: github.event_name == 'pull_request'
         env:
           GOOGLE_WEB_CLIENT_ID: ${{ secrets.GOOGLE_WEB_CLIENT_ID }}
-        run: set -o pipefail; ./gradlew clean assembleDebug -PGOOGLE_WEB_CLIENT_ID="$GOOGLE_WEB_CLIENT_ID" --stacktrace --no-build-cache 2>&1 | tee /tmp/gradle-assemble.log
+        run: set -o pipefail; ./gradlew clean assembleDebug -PGOOGLE_WEB_CLIENT_ID="$GOOGLE_WEB_CLIENT_ID" --stacktrace 2>&1 | tee /tmp/gradle-assemble.log
 
       - name: Assemble release + verifikasi R8 (push ke main)
         if: github.event_name == 'push'
         env:
           GOOGLE_WEB_CLIENT_ID: ${{ secrets.GOOGLE_WEB_CLIENT_ID }}
-        run: set -o pipefail; ./gradlew clean assembleRelease -PrustBuildType=release -PGOOGLE_WEB_CLIENT_ID="$GOOGLE_WEB_CLIENT_ID" --stacktrace --no-build-cache 2>&1 | tee /tmp/gradle-assemble.log
+        run: set -o pipefail; ./gradlew clean assembleRelease -PrustBuildType=release -PGOOGLE_WEB_CLIENT_ID="$GOOGLE_WEB_CLIENT_ID" --stacktrace 2>&1 | tee /tmp/gradle-assemble.log
 
       - name: Diagnose assemble output
         if: always()
@@ -171,8 +171,8 @@ jobs:
           GOOGLE_WEB_CLIENT_ID: ${{ secrets.GOOGLE_WEB_CLIENT_ID }}
         run: |
           set +e
-          ./gradlew projects --no-build-cache -PGOOGLE_WEB_CLIENT_ID="$GOOGLE_WEB_CLIENT_ID" 2>&1 | tee /tmp/diag-projects.log
-          ./gradlew :app:assembleDebug --dry-run --no-build-cache -PGOOGLE_WEB_CLIENT_ID="$GOOGLE_WEB_CLIENT_ID" 2>&1 | tee /tmp/diag-dryrun.log
+          ./gradlew projects -PGOOGLE_WEB_CLIENT_ID="$GOOGLE_WEB_CLIENT_ID" 2>&1 | tee /tmp/diag-projects.log
+          ./gradlew :app:assembleDebug --dry-run -PGOOGLE_WEB_CLIENT_ID="$GOOGLE_WEB_CLIENT_ID" 2>&1 | tee /tmp/diag-dryrun.log
           echo "--- projects (annotated) ---"
           grep -E "Project|Root project" /tmp/diag-projects.log | head -n 12 | while IFS= read -r line; do echo "::error::PROJ $line"; done
           echo "--- dryrun package/assemble tasks (annotated) ---"
@@ -222,7 +222,8 @@ jobs:
               with open(summary_path, "a", encoding="utf-8") as fh:
                   fh.write("### APK\n")
                   fh.write(f"- Berkas: {apk.name}\n")
-                  fh.write(f"- Ukuran: {apk.stat().st_size} bytes\n")
+                  size_bytes = apk.stat().st_size
+                  fh.write(f"- Ukuran: {size_bytes} bytes ({size_bytes / 1048576:.2f} MB)\n")
                   if sos:
                       fh.write("- Native libraries: hanya lib/arm64-v8a/\n")
                       for line in sos:
@@ -240,6 +241,8 @@ jobs:
             [ -f "$log" ] || continue
             echo "===== $log (error lines) ====="
             grep -E "^e: |FAILED|What went wrong|Unresolved reference|error:" "$log" | head -n 100
+            echo "===== $log (Caused by — akar kegagalan worker/KSP) ====="
+            grep -E "Caused by:" "$log" | tail -n 20
             echo "===== $log (tail) ====="
             tail -n 60 "$log"
             if [ "$log" = "/tmp/gradle-assemble.log" ]; then
@@ -441,3 +444,25 @@ jobs:
           path: app/build/outputs/apk/release/app-release.apk
           retention-days: 7
           if-no-files-found: error
+
+  secret-scan:
+    name: Secret scan (gitleaks, seluruh riwayat)
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    permissions:
+      contents: read
+    steps:
+      - name: Checkout (full history)
+        uses: actions/checkout@v5
+        with:
+          fetch-depth: 0
+
+      - name: Install gitleaks
+        run: |
+          set -euo pipefail
+          curl -sSL https://github.com/gitleaks/gitleaks/releases/download/v8.21.2/gitleaks_8.21.2_linux_x64.tar.gz | tar xz -C /tmp
+          sudo install -m 0755 /tmp/gitleaks /usr/local/bin/gitleaks
+          gitleaks version
+
+      - name: Scan secrets seluruh riwayat (C.11.5)
+        run: gitleaks git . --config docs/agents/platform/.gitleaks.toml --redact

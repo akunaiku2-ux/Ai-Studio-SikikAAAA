@@ -17,6 +17,7 @@ use crate::types::{FfiMdBlock, FfiMdBlockList, FfiMdInline, FfiMdInlineList, Ffi
 #[derive(Debug, Default)]
 pub struct MarkdownLexer {
     committed_blocks: Vec<FfiMdBlock>,
+    immutable_block_count: usize,
     committed_text: String,
     committed_has_bracket: bool,
     pending: String,
@@ -39,7 +40,7 @@ impl MarkdownLexer {
     pub fn append(&mut self, chunk: &str) -> Vec<FfiMdBlock> {
         if !chunk.is_empty() {
             self.pending.push_str(chunk);
-            self.advance_scanner();
+            self.advance_scanner(false);
         }
         let mut snapshot = self.committed_blocks.clone();
         if !self.pending.is_empty() {
@@ -54,17 +55,29 @@ impl MarkdownLexer {
 
     pub fn finish(&mut self) -> Vec<FfiMdBlock> {
         if !self.pending.is_empty() {
-            self.advance_scanner();
+            self.advance_scanner(true);
             let tail = std::mem::take(&mut self.pending);
             #[cfg(test)]
             {
                 self.total_bytes_parsed += tail.len();
             }
+            self.record_committed_text(&tail);
             self.committed_blocks.extend(parse_markdown(&tail));
-            self.committed_text.push_str(&tail);
             self.reset_pending_state();
         }
         self.committed_blocks.clone()
+    }
+
+    fn record_committed_text(&mut self, segment: &str) {
+        if !self.committed_has_bracket {
+            if segment.contains('[') {
+                self.committed_has_bracket = true;
+                self.immutable_block_count = self.committed_blocks.len();
+                self.committed_text.push_str(segment);
+            }
+        } else {
+            self.committed_text.push_str(segment);
+        }
     }
 
     fn reset_pending_state(&mut self) {
@@ -77,7 +90,7 @@ impl MarkdownLexer {
         self.last_blank_end = None;
     }
 
-    fn advance_scanner(&mut self) {
+    fn advance_scanner(&mut self, eof: bool) {
         let mut candidate_splits: Vec<usize> = Vec::new();
         let mut trigger_full_reparse = false;
 
@@ -96,15 +109,15 @@ impl MarkdownLexer {
                 continue;
             }
 
-            let trimmed = line.trim();
             if self.in_math {
-                if trimmed.contains("$$") {
+                if count_double_dollar(line) % 2 == 1 {
                     self.in_math = false;
                 }
                 self.pending_has_content = true;
                 continue;
             }
 
+            let trimmed = line.trim();
             if trimmed.is_empty() {
                 if self.pending_has_content {
                     self.last_blank_end = Some(line_end);
@@ -115,6 +128,7 @@ impl MarkdownLexer {
             // A retroactive link reference definition can alter earlier `[label]` blocks.
             if looks_like_link_ref_def(line) {
                 self.pending_has_link_def = true;
+                candidate_splits.clear();
                 if self.committed_has_bracket && !self.committed_text.is_empty() {
                     trigger_full_reparse = true;
                     break;
@@ -145,10 +159,24 @@ impl MarkdownLexer {
         }
         self.scan_pos = pos;
 
+        // At EOF, inspect an unterminated trailing line for a retroactive link ref definition.
+        if eof && !trigger_full_reparse && pos < self.pending.len() && self.in_fence.is_none() {
+            let tail_line = self.pending[pos..]
+                .strip_suffix('\r')
+                .unwrap_or(&self.pending[pos..]);
+            if !self.in_math && looks_like_link_ref_def(tail_line) {
+                self.pending_has_link_def = true;
+                candidate_splits.clear();
+                if self.committed_has_bracket && !self.committed_text.is_empty() {
+                    trigger_full_reparse = true;
+                }
+            }
+        }
+
         if trigger_full_reparse {
             let mut full = std::mem::take(&mut self.committed_text);
             full.push_str(&self.pending);
-            self.committed_blocks.clear();
+            self.committed_blocks.truncate(self.immutable_block_count);
             self.committed_has_bracket = false;
             self.pending = full;
             self.reset_pending_state();
@@ -173,13 +201,10 @@ impl MarkdownLexer {
         if let Some((split, parsed)) = commit_at {
             let rest = self.pending.split_off(split);
             let prefix = std::mem::replace(&mut self.pending, rest);
-            if prefix.contains('[') {
-                self.committed_has_bracket = true;
-            }
+            self.record_committed_text(&prefix);
             self.committed_blocks.extend(parsed);
-            self.committed_text.push_str(&prefix);
             self.reset_pending_state();
-            self.advance_scanner();
+            self.advance_scanner(eof);
         }
     }
 }
@@ -258,12 +283,36 @@ fn count_double_dollar(line: &str) -> usize {
     let bytes = line.as_bytes();
     let mut count = 0;
     let mut i = 0;
-    while i + 1 < bytes.len() {
+    while i < bytes.len() {
         if bytes[i] == b'\\' {
             i += 2;
             continue;
         }
-        if bytes[i] == b'$' && bytes[i + 1] == b'$' {
+        if bytes[i] == b'`' {
+            let tick_start = i;
+            while i < bytes.len() && bytes[i] == b'`' {
+                i += 1;
+            }
+            let ticks = i - tick_start;
+            // Skip inline code span if a matching closing backtick run exists on the same line.
+            let mut j = i;
+            while j < bytes.len() {
+                if bytes[j] == b'`' {
+                    let close_start = j;
+                    while j < bytes.len() && bytes[j] == b'`' {
+                        j += 1;
+                    }
+                    if j - close_start == ticks {
+                        i = j;
+                        break;
+                    }
+                } else {
+                    j += 1;
+                }
+            }
+            continue;
+        }
+        if i + 1 < bytes.len() && bytes[i] == b'$' && bytes[i + 1] == b'$' {
             count += 1;
             i += 2;
         } else {
@@ -277,7 +326,7 @@ fn looks_like_link_ref_def(line: &str) -> bool {
     let Some(rest) = strip_up_to_three_spaces(line) else {
         return false;
     };
-    rest.starts_with('[') && rest.contains("]:")
+    rest.contains("]:")
 }
 
 fn starts_multiline_html(line: &str) -> bool {
@@ -306,7 +355,11 @@ fn ends_with_unclosed_code_block(blocks: &[FfiMdBlock]) -> bool {
 }
 
 fn fenced_block_is_closed(src: &str, range: &Range<usize>) -> bool {
-    let slice = src.get(range.start..range.end).unwrap_or_default();
+    let line_start = src
+        .get(..range.start)
+        .and_then(|s| s.rfind('\n'))
+        .map_or(0, |i| i + 1);
+    let slice = src.get(line_start..range.end).unwrap_or_default();
     let trimmed_end = slice.trim_end_matches(['\r', '\n']);
     let mut lines = trimmed_end.lines();
     let Some(first_raw) = lines.next() else {
@@ -315,18 +368,34 @@ fn fenced_block_is_closed(src: &str, range: &Range<usize>) -> bool {
     let Some(last_raw) = lines.last() else {
         return false;
     };
-    let first = strip_container_prefix(first_raw);
+    let first_line = first_raw.strip_suffix('\r').unwrap_or(first_raw);
+    let last_line = last_raw.strip_suffix('\r').unwrap_or(last_raw);
+    let (first_stripped, quote_depth, list_indent) = strip_opening_container(first_line);
+    let first_indent = first_stripped.bytes().take_while(|&b| b == b' ').count();
+    let extra_indent = first_indent.saturating_sub(3);
+    let first = &first_stripped[extra_indent..];
     let Some((fc, flen)) = parse_opening_fence(first) else {
         return true;
     };
-    let last = strip_container_prefix(last_raw);
+    let last_after_quotes = strip_n_blockquotes(last_line, quote_depth);
+    let last_leading = last_after_quotes.bytes().take_while(|&b| b == b' ').count();
+    let container_indent = list_indent.saturating_add(extra_indent);
+    let trim_last = last_leading.min(container_indent);
+    let last = &last_after_quotes[trim_last..];
     is_closing_fence(last, fc, flen)
 }
 
-fn strip_container_prefix(mut line: &str) -> &str {
+/// Strips blockquote (`>`) and list item (`- `, `* `, `+ `, `1. `, `1) `) container markers from
+/// an opening fence line, returning `(remaining, quote_depth, list_columns)`.
+fn strip_opening_container(mut line: &str) -> (&str, usize, usize) {
+    let mut quote_depth = 0usize;
+    let mut list_indent = 0usize;
     loop {
-        let trimmed = line.trim_start_matches([' ', '\t']);
+        let leading_spaces = line.bytes().take_while(|&b| b == b' ').count();
+        let trimmed = &line[leading_spaces..];
         if let Some(after) = trimmed.strip_prefix('>') {
+            quote_depth += 1;
+            list_indent = 0;
             line = after.strip_prefix(' ').unwrap_or(after);
             continue;
         }
@@ -335,6 +404,7 @@ fn strip_container_prefix(mut line: &str) -> &str {
             .or_else(|| trimmed.strip_prefix("* "))
             .or_else(|| trimmed.strip_prefix("+ "))
         {
+            list_indent = list_indent.saturating_add(leading_spaces + 2);
             line = after;
             continue;
         }
@@ -342,12 +412,25 @@ fn strip_container_prefix(mut line: &str) -> &str {
         if digits > 0 {
             let rest = &trimmed[digits..];
             if let Some(after) = rest.strip_prefix(". ").or_else(|| rest.strip_prefix(") ")) {
+                list_indent = list_indent.saturating_add(leading_spaces + digits + 2);
                 line = after;
                 continue;
             }
         }
-        return line.strip_suffix('\r').unwrap_or(line);
+        return (line, quote_depth, list_indent);
     }
+}
+
+fn strip_n_blockquotes(mut line: &str, count: usize) -> &str {
+    for _ in 0..count {
+        let trimmed = line.trim_start_matches([' ', '\t']);
+        if let Some(after) = trimmed.strip_prefix('>') {
+            line = after.strip_prefix(' ').unwrap_or(after);
+        } else {
+            break;
+        }
+    }
+    line
 }
 
 enum InlineContainer {
@@ -511,9 +594,12 @@ impl<'a> AstBuilder<'a> {
                 self.push_text(&format!("${latex}$"));
             }
             Event::DisplayMath(latex) => {
-                let is_table_cell =
-                    matches!(self.blocks.last(), Some(BlockContainer::TableCell(_)));
-                if is_table_cell {
+                let keep_inline = !self.inlines.is_empty()
+                    || matches!(
+                        self.blocks.last(),
+                        Some(BlockContainer::TableCell(_) | BlockContainer::Heading { .. })
+                    );
+                if keep_inline {
                     self.push_text(&format!("$${latex}$$"));
                 } else {
                     let flushed = match self.blocks.last_mut() {
@@ -767,6 +853,16 @@ mod tests {
     }
 
     #[test]
+    fn single_append_resolves_link_ref_def_after_multiple_paragraphs() {
+        let doc = "See [ref]\n\nMiddle paragraph.\n\n[ref]: https://example.com\n";
+        let mut lexer = MarkdownLexer::new();
+        let snap = lexer.append(doc);
+        let expected = parse_markdown(doc);
+        assert_eq!(snap, expected);
+        assert_eq!(lexer.finish(), expected);
+    }
+
+    #[test]
     fn handles_retroactive_link_reference_definition() {
         let mut lexer = MarkdownLexer::new();
         lexer.append("See [guide] for details.\n\nAnother paragraph.\n\n");
@@ -776,6 +872,57 @@ mod tests {
             "See [guide] for details.\n\nAnother paragraph.\n\n[guide]: https://example.com\n",
         );
         assert_eq!(inc, full);
+
+        // Multiline link reference definition.
+        let ml = "See [long\nlabel].\n\nMiddle.\n\n[long\nlabel]: https://example.com\n";
+        let mut ml_lexer = MarkdownLexer::new();
+        ml_lexer.append("See [long\nlabel].\n\nMiddle.\n\n");
+        ml_lexer.append("[long\nlabel]: https://example.com\n");
+        assert_eq!(ml_lexer.finish(), parse_markdown(ml));
+
+        // 4-space-indented fenced code block inside list continuation is reported closed.
+        let nested = "- item\n\n    ```rust\n    let x = 1;\n    ```\n";
+        let blocks = parse_markdown(nested);
+        assert!(!ends_with_unclosed_code_block(&blocks));
+
+        // 4-space-indented backticks inside an unindented fence remain unclosed.
+        let unclosed = "```rust\n    ```\n";
+        assert!(ends_with_unclosed_code_block(&parse_markdown(unclosed)));
+
+        // Unclosed fence whose last line contains container markers must remain unclosed.
+        assert!(ends_with_unclosed_code_block(&parse_markdown(
+            "```rust\n> ```\n"
+        )));
+        assert!(ends_with_unclosed_code_block(&parse_markdown(
+            "```rust\n- ```\n"
+        )));
+
+        // Nested list-item fenced block closed at the list's content column is reported closed.
+        let nested_item = "- outer\n  - ```rust\n    let x = 1;\n    ```\n";
+        assert!(!ends_with_unclosed_code_block(&parse_markdown(nested_item)));
+
+        // Trailing link ref definition at EOF without a final newline still resolves.
+        let eof_doc = "Intro.\n\nSee [eof] now.\n\nMiddle.\n\n[eof]: https://example.com";
+        let mut eof_lexer = MarkdownLexer::new();
+        eof_lexer.append("Intro.\n\nSee [eof] now.\n\nMiddle.\n\n");
+        eof_lexer.append("[eof]: https://example.com");
+        assert_eq!(eof_lexer.finish(), parse_markdown(eof_doc));
+
+        // DisplayMath inside a heading stays inline rather than reordering before the heading.
+        let heading_math = parse_markdown("# Title $$x^2$$");
+        assert!(matches!(
+            heading_math.as_slice(),
+            [FfiMdBlock::Heading { level: 1, .. }]
+        ));
+
+        // Escaped `$$` and inline code `` `$$` `` do not falsely toggle math state.
+        assert_eq!(count_double_dollar("use `$$` literally and \\$$ here"), 0);
+        assert_eq!(count_double_dollar("b$$ and $$c"), 2);
+
+        // Documents without `[` do not duplicate committed text in memory.
+        let mut plain_lexer = MarkdownLexer::new();
+        plain_lexer.append("First paragraph.\n\nSecond paragraph.\n\n");
+        assert!(plain_lexer.committed_text.is_empty());
     }
 
     fn markdown_block_strategy() -> impl Strategy<Value = String> {
@@ -803,8 +950,14 @@ mod tests {
         fn incremental_matches_single_pass_across_random_splits(
             parts in prop::collection::vec(markdown_block_strategy(), 1..15),
             raw_cuts in prop::collection::vec(any::<usize>(), 0..30),
+            trim_trailing_nl in any::<bool>(),
         ) {
-            let doc = parts.concat();
+            let mut doc = parts.concat();
+            if trim_trailing_nl {
+                while doc.ends_with(['\n', '\r']) {
+                    doc.pop();
+                }
+            }
             let char_offsets: Vec<usize> = doc.char_indices().map(|(i, _)| i).chain(std::iter::once(doc.len())).collect();
             let mut cuts: Vec<usize> = raw_cuts
                 .into_iter()

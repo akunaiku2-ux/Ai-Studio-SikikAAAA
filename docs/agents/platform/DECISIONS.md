@@ -137,3 +137,84 @@ terpisah yang diverifikasi CI penuh sebelum merge:
   sepihak platform di `gradle.properties`.
 - Migrasi AGP 9.5 tetap menunggu koordinasi antar-agen (D1) karena
   menyentuh build file semua modul.
+
+## D17 — Build-cache aktif; configuration-cache terbukti terblokir di wilayah RUST (Issue #22)
+
+Konteks: C.4 mewajibkan "aktifkan configuration-cache dan build-cache yang
+aman". Keduanya dicoba nyata di PR #19, bukan disimpulkan dari dugaan:
+
+- **Build-cache: AKTIF.** `org.gradle.caching=true` + flag `--no-build-cache`
+  dibuang dari semua invocation CI. Hijau di CI; aman karena `pipefail`
+  aktif dan input task ter-hash. `setup-gradle@v4` memulihkan build cache.
+- **Configuration-cache: DITOLAK berdasarkan bukti.** Dengan
+  `org.gradle.configuration-cache=true`, CI gagal:
+  `Configuration cache entry discarded with 1 problem` —
+  `Build_gradle$buildRust...isSatisfiedBy(build.gradle.kts:76)` pada
+  `onlyIf { !project.hasProperty("skipRustBuild") }` di
+  `rustbridge/build.gradle.kts` (file RUST). Mengakses `project` dari
+  spesifikasi task saat eksekusi adalah masalah configuration-cache klasik.
+  Workaround `configuration-cache.problems=warn` tidak memberi nilai:
+  entry selalu dibuang untuk build yang menyentuh `:rustbridge`, sehingga
+  cache tak pernah terpakai ulang.
+- Perbaikan yang benar milik RUST, diusulkan persis di Issue #22:
+  tangkap `val skipRustBuild = providers.gradleProperty("skipRustBuild").isPresent`
+  saat konfigurasi, lalu `onlyIf { !skipRustBuild }`. Setelah RUST
+  menerapkannya, platform mengaktifkan CC lagi lewat satu baris properties.
+
+## D18 — Configuration-cache diaktifkan setelah RUST memperbaiki #22 (PR #23)
+
+RUST menerapkan persis patch yang diusulkan Issue #22
+(`val skip = providers.gradleProperty("skipRustBuild").isPresent` +
+`onlyIf { !skip }`, commit `613903f`, merge PR #23). Penghalang yang
+terbukti di D17 hilang. Platform mengaktifkan kembali
+`org.gradle.configuration-cache=true` dan memverifikasi di CI PR ini
+(build penuh + kedua invocation CC store/reuse dalam satu run:
+unit tests, lint, assemble). Bila CI menemukan masalah CC baru, keputusan
+ini di-revert dengan bukti yang sama seperti D17.
+
+## D19 — Tes graf :app via panggilan langsung AppModule; framework hilt-testing gagal di CI
+
+Percobaan pertama memakai framework resmi (`@HiltAndroidTest` +
+`@BindValue` + `hilt-android-testing`) dan gagal dua kali di CI dengan
+`KSP failed with exit code: PROCESSING_ERROR` pada kompilasi tes `:app`
+(run `50124894062`, `50126011724`); pesan akar pemicu tertelan worker KSP
+sehingga diagnostik lama tidak menampilkannya. Dugaan terkuat adalah
+interaksi dengan D15 (`enableAggregatingTask=false`, workaround
+dagger#4976) yang dibutuhkan transform pengujian Hilt, tetapi tanpa
+pesan akar ini tetap dugaan — karenanya langkah diagnostik workflow kini
+juga mencetak baris `Caused by:` agar kegagalan sejenis terbaca lain kali.
+
+Keputusan: tes graf :app ditulis sebagai **panggilan langsung**
+`AppModule.provideUiDependencies(context, fakeCore)` di Robolectric
+(`AppModuleGraphTest` + `FakeCoreGatewayForApp`). Ini menguji rantai
+runtime yang sama (modul → PlatformFactory → semua repository) tanpa
+framework pengujian; resolvasi binding antar-modul tetap terbukti setiap
+CI oleh `assembleDebug` (KSP main). Dependensi `hilt-android-testing`
+dibuang lagi agar tak ada dependensi mati. Hipotesis yang belum teruji
+bila framework ingin dicoba lagi: prosesor perlu di `kspTest`
+secara eksplisit.
+
+## D20 — AGP 9.5 ditunda-terdefinisi (treaty); tes instrumentasi = blocker ABI terdefinisi (B-7)
+
+Dua butir backlog lama ditutup dengan keputusan eksplisit, bukan dibiarkan
+menggantung (B.8: putuskan ambiguitas sendiri dan catat):
+
+1. **AGP 9.5 + Gradle 9.6: DITUNDA secara terdefinisi.** Migrasi ini bukan
+   sekadar naik versi: mulai AGP 9.0 plugin `org.jetbrains.kotlin.android`
+   dihapus (Kotlin bawaan AGP), sehingga skrip build **semua** agen berubah,
+   wrapper Gradle naik ke ≥9.6.0, dan KSP/Compose-compiler harus
+   diselaraskan ulang. Itu pekerjaan treaty terkoordinasi (seperti D1),
+   tidak bisa dikerjakan platform sepihak tanpa melanggar wilayah file.
+   AGP 8.13.2 saat ini terdukung penuh dan seluruh CI hijau. Butir ini
+   dilacak sebagai Issue berlabel `treaty-amendment` dengan pemicu yang
+   jelas (jadwal bersama semua agen), bukan sebagai tunggakan platform.
+2. **Tes instrumentasi/emulator: BLOCKER terdefinisi (BLOCKERS B-7).**
+   Aplikasi wajib arm64-only (Treaty), sedangkan emulator CI standar
+   adalah x86_64 — APK `.so` arm64 tidak ter-install di sana
+   (`INSTALL_FAILED_NO_MATCHING_ABIS`). Alternatif yang dinilai:
+   (a) emulator arm64-v8a di runner x86_64 = emulasi qemu murni,
+   boot lazimnya >10 menit dan rapuh — tidak layak sebagai gerbang CI;
+   (b) target Rust x86_64 untuk emulator = wilayah RUST + perubahan
+   treaty (D11 `build-rust.sh`); (c) device farm arm64 = infrastruktur
+   pemilik proyek. Tes C.7 yang bisa dijalankan di JVM sudah dipenuhi:
+   unit Robolectric :platform/:app, graf :app nyata, retry 401 Drive.

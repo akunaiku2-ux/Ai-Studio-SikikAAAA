@@ -60,3 +60,45 @@ pernah diedit oleh platform.
   tidak ada kredensial lain di job ini.
 - Komentar diagnostik PR kini memuat baris error kompilasi, error lint,
   suite tes gagal dari XML, dan ekor log — kegagalan tidak lagi senyap.
+
+## Audit ulang folder `.github/workflows/` (C.8.3, 17 Des 2026 — pasca-RUST)
+
+Folder kini berisi tiga workflow; diverifikasi tidak ada konflik atau
+duplikasi berbahaya:
+
+| Workflow | Pemilik | Pemicu | Job |
+|---|---|---|---|
+| `android-build.yml` | Platform | push+PR ke `main` (path filter semua modul + gradle + dirinya) | `build`, `secret-scan` |
+| `rust-core.yml` | RUST | push+PR ke `main` (path filter rust-core/rustbridge/skrip) | `rust-checks`, `android-bridge` |
+| `ownership-guard.yml` | Treaty | PR ke `main` | `guard` |
+
+Temuan:
+
+1. **Tidak ada tabrakan nama artefak.** `android-build.yml` mengunggah
+   `app-debug-apk`, `app-release-apk`, `room-schemas`; `rust-core.yml`
+   mengunggah `libaistudio_core-arm64-v8a-{debug,release}` dan
+   `rustbridge-junit-report`.
+2. **Overlap kompilasi Rust adalah desain, bukan konflik (D11).**
+   `rust-core.yml:android-bridge` menjalankan `scripts/build-rust.sh`
+   lalu mengompilasi/menguji `:rustbridge` dengan `-PskipRustBuild`;
+   `android-build.yml` menjalankan skrip yang sama secara kondisional
+   bila `.so` belum ada lalu membangun APK penuh. Keduanya memakai
+   `Swatinem/rust-cache` sehingga biayanya terbatas; dan sejak perbaikan
+   RUST (`613903f`) kompatibel configuration-cache di kedua sisi.
+3. **Permissions terkecil per berkas.** `android-build.yml`:
+   `contents: write` hanya untuk commit-back skema Room saat push ke
+   `main` + `pull-requests: write` untuk komentar diagnostik;
+   `secret-scan` read-only. `rust-core.yml` dan ownership-guard
+   read-only (guard ditambah `pull-requests: read` untuk label).
+4. **Concurrency** dengan `cancel-in-progress` terpasang di ketiga
+   workflow — run usang dibatalkan, tidak menumpuk.
+5. **Path filter sehat**: perubahan docs tidak memicu build; perubahan
+   workflow sendiri selalu memicu workflow-nya.
+6. **Versi action menyimpang antar-wilayah** (checkout v4 di
+   platform/treaty vs v7 di RUST; setup-java v4 vs v6). CI menandai v4
+   sebagai Node20-deprecated (dipaksa runtime Node24, tetap berfungsi).
+   Platform menaikkan `actions/checkout` dan `actions/setup-java` di
+   `android-build.yml` ke v5 (berkas wilayah platform); berkas agen
+   lain tidak disentuh — penyeragaman penuh adalah urusan treaty.
+7. `ui-checks.yml` dari agen UI masih belum ada di folder; bila UI
+   membuatnya, audit ini diulang untuk berkas tersebut (catatan lama).

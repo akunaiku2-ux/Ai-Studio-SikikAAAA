@@ -78,14 +78,65 @@ impl CoreError {
             Self::RateLimited { .. } | Self::Network { .. } | Self::Timeout
         )
     }
+
+    /// Maps a structured Google API `{"code", "status", "message"}` error object (e.g. from a
+    /// mid-stream SSE payload, long-running operation, or Interactions API error) to `CoreError`.
+    pub fn from_api_error_value(err_val: &Value, fallback: &str) -> Self {
+        let obj = err_val.as_object();
+        let raw_msg = obj
+            .and_then(|m| m.get("message"))
+            .and_then(Value::as_str)
+            .filter(|s| !s.trim().is_empty())
+            .or_else(|| err_val.as_str().filter(|s| !s.trim().is_empty()))
+            .unwrap_or(fallback);
+        let status_str = obj
+            .and_then(|m| m.get("status"))
+            .and_then(Value::as_str)
+            .filter(|s| !s.trim().is_empty());
+        let formatted = match status_str {
+            Some(st) if !raw_msg.starts_with(st) => format!("{st}: {raw_msg}"),
+            _ => raw_msg.to_owned(),
+        };
+        let detail = sanitize_error_text(formatted.trim());
+        let code = obj.and_then(|m| m.get("code")).and_then(Value::as_i64);
+        match code {
+            Some(400 | 404 | 409 | 413 | 422) => return Self::BadRequest { detail },
+            Some(401) => return Self::Unauthorized { detail },
+            Some(403) => return Self::Forbidden { detail },
+            Some(408 | 504) => return Self::Timeout,
+            Some(429) => {
+                return Self::RateLimited {
+                    retry_after_seconds: None,
+                };
+            }
+            Some(500..=599) => return Self::Network { detail },
+            _ => {}
+        }
+        match status_str.unwrap_or("") {
+            "INVALID_ARGUMENT"
+            | "NOT_FOUND"
+            | "ALREADY_EXISTS"
+            | "FAILED_PRECONDITION"
+            | "OUT_OF_RANGE" => Self::BadRequest { detail },
+            "UNAUTHENTICATED" => Self::Unauthorized { detail },
+            "PERMISSION_DENIED" => Self::Forbidden { detail },
+            "RESOURCE_EXHAUSTED" => Self::RateLimited {
+                retry_after_seconds: None,
+            },
+            "DEADLINE_EXCEEDED" => Self::Timeout,
+            "UNAVAILABLE" => Self::Network { detail },
+            _ => Self::Internal { detail },
+        }
+    }
 }
 
 pub fn parse_retry_after(headers: &HeaderMap) -> Option<i32> {
-    let raw = headers
-        .get(reqwest::header::RETRY_AFTER)?
-        .to_str()
-        .ok()?
-        .trim();
+    let raw = headers.get(reqwest::header::RETRY_AFTER)?.to_str().ok()?;
+    parse_retry_after_str(raw)
+}
+
+pub fn parse_retry_after_str(raw: &str) -> Option<i32> {
+    let raw = raw.trim();
     if let Ok(secs) = raw.parse::<i64>() {
         return i32::try_from(secs.max(0)).ok();
     }
@@ -94,7 +145,84 @@ pub fn parse_retry_after(headers: &HeaderMap) -> Option<i32> {
             return i32::try_from(secs_f.ceil() as i64).ok();
         }
     }
-    None
+    parse_imf_fixdate_delay_secs(raw)
+}
+
+fn days_in_month(year: i64, month: u32) -> u32 {
+    match month {
+        1 | 3 | 5 | 7 | 8 | 10 | 12 => 31,
+        4 | 6 | 9 | 11 => 30,
+        2 => {
+            let is_leap = (year % 4 == 0 && year % 100 != 0) || (year % 400 == 0);
+            if is_leap {
+                29
+            } else {
+                28
+            }
+        }
+        _ => 0,
+    }
+}
+
+/// Parses an RFC 9110 IMF-fixdate (e.g. `Wed, 21 Oct 2026 07:28:00 GMT`) into a
+/// non-negative delay in seconds relative to `SystemTime::now()`.
+fn parse_imf_fixdate_delay_secs(raw: &str) -> Option<i32> {
+    let (_, rest) = raw.split_once(',')?;
+    let mut parts = rest.split_ascii_whitespace();
+    let day: u32 = parts.next()?.parse().ok()?;
+    let mon: u32 = match parts.next()? {
+        "Jan" => 1,
+        "Feb" => 2,
+        "Mar" => 3,
+        "Apr" => 4,
+        "May" => 5,
+        "Jun" => 6,
+        "Jul" => 7,
+        "Aug" => 8,
+        "Sep" => 9,
+        "Oct" => 10,
+        "Nov" => 11,
+        "Dec" => 12,
+        _ => return None,
+    };
+    let year: i64 = parts.next()?.parse().ok()?;
+    let time = parts.next()?;
+    let tz = parts.next()?;
+    if tz != "GMT"
+        || parts.next().is_some()
+        || !(1970..=9999).contains(&year)
+        || day == 0
+        || day > days_in_month(year, mon)
+    {
+        return None;
+    }
+    let mut tparts = time.split(':');
+    let hour: u32 = tparts.next()?.parse().ok()?;
+    let min: u32 = tparts.next()?.parse().ok()?;
+    let sec: u32 = tparts.next()?.parse().ok()?;
+    if tparts.next().is_some() || hour > 23 || min > 59 || sec > 60 {
+        return None;
+    }
+    let days = days_from_civil(year, mon, day);
+    let target =
+        days * 86_400 + i64::from(hour) * 3_600 + i64::from(min) * 60 + i64::from(sec.min(59));
+    let now = std::time::SystemTime::now()
+        .duration_since(std::time::UNIX_EPOCH)
+        .ok()?
+        .as_secs() as i64;
+    let delta = (target - now).max(0);
+    i32::try_from(delta).ok().or(Some(i32::MAX))
+}
+
+/// Howard Hinnant's civil-to-days algorithm (days since 1970-01-01).
+fn days_from_civil(year: i64, month: u32, day: u32) -> i64 {
+    let y = year - i64::from(month <= 2);
+    let era = y.div_euclid(400);
+    let yoe = y.rem_euclid(400);
+    let m = i64::from(month);
+    let doy = (153 * (m + if m > 2 { -3 } else { 9 }) + 2) / 5 + i64::from(day) - 1;
+    let doe = yoe * 365 + yoe / 4 - yoe / 100 + doy;
+    era * 146_097 + doe - 719_468
 }
 
 fn extract_api_error_message(body: &str) -> Option<String> {
@@ -103,12 +231,13 @@ fn extract_api_error_message(body: &str) -> Option<String> {
         return None;
     }
     if let Ok(val) = serde_json::from_str::<Value>(trimmed) {
-        if let Some(msg) = val
+        let root = val.as_array().and_then(|arr| arr.first()).unwrap_or(&val);
+        if let Some(msg) = root
             .get("error")
             .and_then(|e| e.get("message"))
             .and_then(Value::as_str)
         {
-            if let Some(status) = val
+            if let Some(status) = root
                 .get("error")
                 .and_then(|e| e.get("status"))
                 .and_then(Value::as_str)
@@ -117,7 +246,12 @@ fn extract_api_error_message(body: &str) -> Option<String> {
             }
             return Some(msg.to_owned());
         }
-        if let Some(msg) = val.get("message").and_then(Value::as_str) {
+        if let Some(msg) = root.get("error").and_then(Value::as_str) {
+            if !msg.trim().is_empty() {
+                return Some(msg.to_owned());
+            }
+        }
+        if let Some(msg) = root.get("message").and_then(Value::as_str) {
             return Some(msg.to_owned());
         }
     }
@@ -125,20 +259,126 @@ fn extract_api_error_message(body: &str) -> Option<String> {
     Some(truncated)
 }
 
-/// Strip potential `key=...` query tokens from error text so secrets are never surfaced in logs.
+/// Strip potential secret tokens (`key=...`, `api_key=...`, `apikey=...`, `access_token=...`,
+/// `x-goog-api-key: ...`, `Bearer ...`) from error text so credentials are never surfaced in UI
+/// strings or logs.
 pub fn sanitize_error_text(input: &str) -> String {
-    let mut out = String::with_capacity(input.len());
-    let mut rest = input;
-    while let Some(pos) = rest.find("key=") {
-        out.push_str(&rest[..pos]);
-        out.push_str("key=[REDACTED]");
-        let after = &rest[pos + 4..];
-        let end = after
-            .find(|c: char| c == '&' || c.is_whitespace() || c == ')' || c == '"')
-            .unwrap_or(after.len());
-        rest = &after[end..];
+    let mut s = input.to_owned();
+    for needle in [
+        "x-goog-api-key=",
+        "access_token=",
+        "api_key=",
+        "apikey=",
+        "key=",
+    ] {
+        s = redact_param_value(&s, needle);
     }
-    out.push_str(rest);
+    s = redact_header_value(&s, "x-goog-api-key:");
+    redact_bearer_token(&s)
+}
+
+const REDACTED_MARKER: &str = "[REDACTED]";
+
+fn is_token_delimiter(c: char) -> bool {
+    c.is_whitespace() || matches!(c, '&' | ')' | '"' | '\'' | ',' | '}' | ']' | '>' | ';')
+}
+
+fn is_key_boundary(input: &str, start: usize) -> bool {
+    match input[..start].chars().next_back() {
+        None => true,
+        Some(c) => !c.is_ascii_alphanumeric(),
+    }
+}
+
+fn redact_param_value(input: &str, needle_lower: &str) -> String {
+    let lower = input.to_ascii_lowercase();
+    let mut out = String::with_capacity(input.len());
+    let mut cursor = 0;
+    while let Some(rel) = lower[cursor..].find(needle_lower) {
+        let start = cursor + rel;
+        let match_end = start + needle_lower.len();
+        if !is_key_boundary(input, start) {
+            out.push_str(&input[cursor..match_end]);
+            cursor = match_end;
+            continue;
+        }
+        out.push_str(&input[cursor..match_end]);
+        let after = &input[match_end..];
+        if after.starts_with(REDACTED_MARKER) {
+            out.push_str(REDACTED_MARKER);
+            cursor = match_end + REDACTED_MARKER.len();
+        } else {
+            out.push_str(REDACTED_MARKER);
+            let end = after.find(is_token_delimiter).unwrap_or(after.len());
+            cursor = match_end + end;
+        }
+    }
+    out.push_str(&input[cursor..]);
+    out
+}
+
+fn redact_header_value(input: &str, header_lower: &str) -> String {
+    let lower = input.to_ascii_lowercase();
+    let mut out = String::with_capacity(input.len());
+    let mut cursor = 0;
+    while let Some(rel) = lower[cursor..].find(header_lower) {
+        let start = cursor + rel;
+        let header_end = start + header_lower.len();
+        if !is_key_boundary(input, start) {
+            out.push_str(&input[cursor..header_end]);
+            cursor = header_end;
+            continue;
+        }
+        let after_colon = &input[header_end..];
+        let ws_len = after_colon
+            .bytes()
+            .take_while(|&b| b == b' ' || b == b'\t')
+            .count();
+        out.push_str(&input[cursor..header_end + ws_len]);
+        let val_slice = &after_colon[ws_len..];
+        if val_slice.starts_with(REDACTED_MARKER) {
+            out.push_str(REDACTED_MARKER);
+            cursor = header_end + ws_len + REDACTED_MARKER.len();
+        } else {
+            let end = val_slice
+                .find(is_token_delimiter)
+                .unwrap_or(val_slice.len());
+            if end > 0 {
+                out.push_str(REDACTED_MARKER);
+            }
+            cursor = header_end + ws_len + end;
+        }
+    }
+    out.push_str(&input[cursor..]);
+    out
+}
+
+fn redact_bearer_token(input: &str) -> String {
+    const PREFIX: &str = "bearer ";
+    let lower = input.to_ascii_lowercase();
+    let mut out = String::with_capacity(input.len());
+    let mut cursor = 0;
+    while let Some(rel) = lower[cursor..].find(PREFIX) {
+        let start = cursor + rel;
+        let prefix_end = start + PREFIX.len();
+        let after_one = &input[prefix_end..];
+        let extra_ws = after_one.bytes().take_while(|&b| b == b' ').count();
+        out.push_str(&input[cursor..prefix_end + extra_ws]);
+        let tok_slice = &after_one[extra_ws..];
+        if tok_slice.starts_with(REDACTED_MARKER) {
+            out.push_str(REDACTED_MARKER);
+            cursor = prefix_end + extra_ws + REDACTED_MARKER.len();
+        } else {
+            let end = tok_slice
+                .find(is_token_delimiter)
+                .unwrap_or(tok_slice.len());
+            if end > 0 {
+                out.push_str(REDACTED_MARKER);
+            }
+            cursor = prefix_end + extra_ws + end;
+        }
+    }
+    out.push_str(&input[cursor..]);
     out
 }
 
@@ -203,5 +443,63 @@ mod tests {
             sanitize_error_text(raw),
             "error sending request for url (https://example.com/v1?key=[REDACTED]&alt=sse)"
         );
+        let auth = "Authorization: Bearer dummy_bearer_tok, access_token=tok_xyz;";
+        assert_eq!(
+            sanitize_error_text(auth),
+            "Authorization: Bearer [REDACTED], access_token=[REDACTED];"
+        );
+        assert_eq!(
+            sanitize_error_text("X-Goog-Api-Key: sec_val&API_KEY=abc&monkey=keep Bearer  tok2"),
+            "X-Goog-Api-Key: [REDACTED]&API_KEY=[REDACTED]&monkey=keep Bearer  [REDACTED]"
+        );
+    }
+
+    #[test]
+    fn parses_http_date_retry_after_and_array_error() {
+        let mut headers = HeaderMap::new();
+        headers.insert(
+            reqwest::header::RETRY_AFTER,
+            HeaderValue::from_static("Thu, 01 Jan 1970 00:00:00 GMT"),
+        );
+        assert_eq!(parse_retry_after(&headers), Some(0));
+
+        headers.insert(
+            reqwest::header::RETRY_AFTER,
+            HeaderValue::from_static("Fri, 31 Dec 2099 23:59:59 GMT"),
+        );
+        assert!(parse_retry_after(&headers).is_some_and(|s| s > 0));
+        assert_eq!(parse_retry_after_str("Sun, 31 Feb 2099 00:00:00 GMT"), None);
+        assert_eq!(parse_retry_after_str("Thu, 01 Jan 2099 -5:00:00 GMT"), None);
+        assert!(parse_retry_after_str("Fri, 29 Feb 2096 00:00:00 GMT").is_some());
+        assert_eq!(days_from_civil(1970, 1, 1), 0);
+        assert_eq!(days_from_civil(2026, 12, 17), 20_804);
+
+        let arr_err = CoreError::from_http(
+            StatusCode::BAD_REQUEST,
+            &HeaderMap::new(),
+            r#"[{"error":{"status":"INVALID_ARGUMENT","message":"bad stream"}}]"#,
+        );
+        assert!(matches!(
+            arr_err,
+            CoreError::BadRequest { detail } if detail == "INVALID_ARGUMENT: bad stream"
+        ));
+        let rl = serde_json::json!({
+            "code": 429,
+            "status": "RESOURCE_EXHAUSTED",
+            "message": "slow"
+        });
+        assert!(matches!(
+            CoreError::from_api_error_value(&rl, "fallback"),
+            CoreError::RateLimited {
+                retry_after_seconds: None
+            }
+        ));
+        assert!(matches!(
+            CoreError::from_api_error_value(
+                &serde_json::json!({"code": 401, "message": "bad key=xyz"}),
+                "fallback"
+            ),
+            CoreError::Unauthorized { detail } if detail == "bad key=[REDACTED]"
+        ));
     }
 }

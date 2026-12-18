@@ -9,6 +9,11 @@ on:
       - "contract/**"
       - "scripts/build-rust.sh"
       - "gradle/rust.versions.toml"
+      - "gradle/libs.versions.toml"
+      - "gradle.properties"
+      - "build.gradle.kts"
+      - "settings.gradle.kts"
+      - "gradle/wrapper/**"
       - ".github/workflows/rust-core.yml"
   pull_request:
     branches: [main]
@@ -18,6 +23,11 @@ on:
       - "contract/**"
       - "scripts/build-rust.sh"
       - "gradle/rust.versions.toml"
+      - "gradle/libs.versions.toml"
+      - "gradle.properties"
+      - "build.gradle.kts"
+      - "settings.gradle.kts"
+      - "gradle/wrapper/**"
       - ".github/workflows/rust-core.yml"
 
 concurrency:
@@ -46,7 +56,12 @@ jobs:
         with:
           workspaces: "rust-core -> target"
 
-      - name: Check formatting, Clippy, tests, and TLS tree
+      - name: Install cargo-audit
+        uses: taiki-e/install-action@v2
+        with:
+          tool: cargo-audit
+
+      - name: Check formatting, Clippy, tests, TLS tree, and audit
         run: |
           set -uo pipefail
           emit_gz() {
@@ -80,6 +95,7 @@ jobs:
           echo "=== cargo clippy (--lib, no dev-dep unification) ==="
           if ! (
             cargo clippy --manifest-path rust-core/Cargo.toml --lib --message-format=short -- -D warnings &&
+            cargo clippy --manifest-path rust-core/Cargo.toml --features bindgen-cli --bin uniffi-bindgen --message-format=short -- -D warnings &&
             cargo clippy --manifest-path rust-core/Cargo.toml --all-targets --message-format=short -- -D warnings
           ) >/tmp/clippy.log 2>&1; then
             FAILED=1
@@ -102,17 +118,58 @@ jobs:
             echo "::notice title=RustTestSummary::${SUMMARY}"
           fi
 
-          echo "=== TLS dependency audit ==="
+          echo "=== TLS dependency audit (host + aarch64-linux-android) ==="
           for forbidden in openssl openssl-sys native-tls aws-lc-sys; do
             if cargo tree --manifest-path rust-core/Cargo.toml -p aistudio_core -i "$forbidden" >/tmp/tree.log 2>&1; then
               FAILED=1
-              echo "ERROR: forbidden crate '$forbidden' found!"
+              echo "ERROR: forbidden crate '$forbidden' found on host target!"
               cat /tmp/tree.log
               emit_gz error "TLS_${forbidden}" /tmp/tree.log
+            elif ! grep -q "did not match any packages" /tmp/tree.log; then
+              FAILED=1
+              echo "ERROR: cargo tree failed unexpectedly while checking '$forbidden' on host:"
+              cat /tmp/tree.log
+              emit_gz error "TLS_ERR_${forbidden}" /tmp/tree.log
             else
-              echo "OK: '$forbidden' is NOT in dependency tree."
+              echo "OK: '$forbidden' is NOT in host dependency tree."
+            fi
+            if cargo tree --manifest-path rust-core/Cargo.toml -p aistudio_core --target aarch64-linux-android -i "$forbidden" >/tmp/tree_android.log 2>&1; then
+              FAILED=1
+              echo "ERROR: forbidden crate '$forbidden' found on aarch64-linux-android target!"
+              cat /tmp/tree_android.log
+              emit_gz error "TLS_ANDROID_${forbidden}" /tmp/tree_android.log
+            elif ! grep -q "did not match any packages" /tmp/tree_android.log; then
+              FAILED=1
+              echo "ERROR: cargo tree failed unexpectedly while checking '$forbidden' on android:"
+              cat /tmp/tree_android.log
+              emit_gz error "TLS_ANDROID_ERR_${forbidden}" /tmp/tree_android.log
+            else
+              echo "OK: '$forbidden' is NOT in aarch64-linux-android dependency tree."
             fi
           done
+
+          echo "=== Size hygiene & advisory provenance ==="
+          {
+            echo "--- encoding_rs (android, expected absent) ---"
+            cargo tree --manifest-path rust-core/Cargo.toml -p aistudio_core -e normal --target aarch64-linux-android -i encoding_rs 2>&1 || true
+            echo "--- basic-toml (all edges, provenance for RUSTSEC-2026-0374) ---"
+            cargo tree --manifest-path rust-core/Cargo.toml -p aistudio_core -e all --features bindgen-cli -i basic-toml 2>&1 || true
+          } > /tmp/tree_diag.log
+          cat /tmp/tree_diag.log
+          emit_gz notice TREE_DIAG /tmp/tree_diag.log
+
+          echo "=== cargo audit (RustSec) ==="
+          test -f rust-core/Cargo.lock || cargo generate-lockfile --manifest-path rust-core/Cargo.toml
+          if cargo audit --file rust-core/Cargo.lock --color never >/tmp/audit.log 2>&1; then
+            echo "OK: cargo audit clean (0 vulnerabilities)"
+            tail -c 4000 /tmp/audit.log > /tmp/audit_tail.log
+            emit_gz notice CARGO_AUDIT /tmp/audit_tail.log
+          else
+            FAILED=1
+            cat /tmp/audit.log
+            tail -c 16000 /tmp/audit.log > /tmp/audit_tail.log
+            emit_gz error CARGO_AUDIT /tmp/audit_tail.log
+          fi
 
           exit "$FAILED"
 
@@ -180,6 +237,19 @@ jobs:
             exit 1
           fi
           cat /tmp/build_rust.log
+          echo "=== Verifying idempotent rebuild (C.2.4) ==="
+          if ! ./scripts/build-rust.sh "$BUILD_PROFILE" >/tmp/build_rust_2.log 2>&1 || ! grep -q "Up-to-date:" /tmp/build_rust_2.log; then
+            echo "ERROR: second build-rust.sh invocation was not idempotent!"
+            cat /tmp/build_rust_2.log
+            python3 - <<'PY'
+          import base64, gzip, pathlib
+          data = pathlib.Path("/tmp/build_rust_2.log").read_bytes()[-16000:]
+          enc = base64.b64encode(gzip.compress(data, 9)).decode("ascii")
+          print(f"::error title=BUILD_RUST_IDEMPOTENCY::{enc}")
+          PY
+            exit 1
+          fi
+          echo "OK: idempotent rebuild hit Up-to-date fast path."
 
       - name: Verify arm64-v8a exclusivity, size, and ELF metadata
         run: |
@@ -252,11 +322,11 @@ jobs:
           print("::notice title=RustbridgeTests::" + "; ".join(parts))
           PY
 
-      - name: Compile :rustbridge release Kotlin (push to main)
+      - name: Bundle & inspect :rustbridge release AAR (push to main)
         if: github.event_name == 'push'
         run: |
           set -uo pipefail
-          if ! ./gradlew :rustbridge:compileReleaseKotlin -PskipRustBuild --no-daemon >/tmp/gradle_rel.log 2>&1; then
+          if ! ./gradlew :rustbridge:bundleReleaseAar -PskipRustBuild --no-daemon >/tmp/gradle_rel.log 2>&1; then
             cat /tmp/gradle_rel.log
             python3 - <<'PY'
           import base64, gzip, pathlib
@@ -266,6 +336,18 @@ jobs:
           PY
             exit 1
           fi
+          AAR="rustbridge/build/outputs/aar/rustbridge-release.aar"
+          test -f "$AAR"
+          JNI_ENTRIES="$((unzip -Z1 "$AAR" | grep '^jni/' | grep -v '/$' || true) | sort | paste -sd, -)"
+          if [[ "$JNI_ENTRIES" != "jni/arm64-v8a/libaistudio_core.so" ]]; then
+            echo "::error title=AAR_ABI_CHECK::Unexpected JNI entries in release AAR: ${JNI_ENTRIES}"
+            exit 1
+          fi
+          if ! unzip -Z1 "$AAR" | grep -qx "proguard.txt"; then
+            echo "::error title=AAR_PROGUARD_CHECK::Missing proguard.txt (consumer-rules.pro) in release AAR"
+            exit 1
+          fi
+          echo "::notice title=RustbridgeReleaseAar::$(stat -c%s "$AAR") bytes; jni=${JNI_ENTRIES}; proguard.txt=present"
 
       - name: Upload libaistudio_core.so artifact
         uses: actions/upload-artifact@v7

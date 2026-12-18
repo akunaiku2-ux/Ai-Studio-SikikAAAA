@@ -7,6 +7,7 @@ pub mod codec;
 
 use std::sync::Arc;
 
+use bytes::Bytes;
 use reqwest::header::CONTENT_TYPE;
 use serde::Deserialize;
 use serde_json::{json, Value};
@@ -68,6 +69,16 @@ impl DriveClient {
         Ok(body.files.into_iter().next().map(|f| f.id))
     }
 
+    fn require_non_empty_id<'a>(value: &'a str, label: &str) -> CoreResult<&'a str> {
+        let trimmed = value.trim();
+        if trimmed.is_empty() {
+            return Err(CoreError::BadRequest {
+                detail: format!("missing or empty Drive {label}"),
+            });
+        }
+        Ok(trimmed)
+    }
+
     pub async fn list(
         &self,
         auth: &FfiAuthContext,
@@ -75,6 +86,7 @@ impl DriveClient {
         page_token: Option<&str>,
     ) -> CoreResult<FfiDriveListPage> {
         let token = Self::require_token(auth)?;
+        let folder_id = Self::require_non_empty_id(folder_id, "folderId")?;
         let url = format!("{}/drive/v3/files", self.cfg.drive_base_url);
         let query = format!(
             "'{}' in parents and trashed = false and (mimeType = '{}' or mimeType = '{}')",
@@ -118,26 +130,58 @@ impl DriveClient {
         file_id: &str,
     ) -> CoreResult<FfiStudioPrompt> {
         let token = Self::require_token(auth)?;
+        let file_id = Self::require_non_empty_id(file_id, "fileId")?;
         let encoded_id = encode_path_segment(file_id);
         let url = format!("{}/drive/v3/files/{encoded_id}", self.cfg.drive_base_url);
 
         let text = with_retry(&self.cfg, || async {
-            let resp = self
-                .http
-                .get(&url)
-                .bearer_auth(token)
-                .timeout(self.cfg.request_timeout)
-                .query(&[("alt", "media")])
-                .send()
-                .await
-                .map_err(CoreError::from_reqwest)?;
-            let status = resp.status();
-            let headers = resp.headers().clone();
-            let body = resp.text().await.map_err(CoreError::from_reqwest)?;
-            if !status.is_success() {
-                return Err(CoreError::from_http(status, &headers, &body));
+            let mut current_url = url.clone();
+            let mut attach_token = true;
+            let mut first_hop = true;
+            for _ in 0..4 {
+                let mut rb = self
+                    .http
+                    .get(&current_url)
+                    .timeout(self.cfg.request_timeout);
+                if attach_token {
+                    rb = rb.bearer_auth(token);
+                }
+                if first_hop {
+                    rb = rb.query(&[("alt", "media")]);
+                    first_hop = false;
+                }
+                let resp = rb.send().await.map_err(CoreError::from_reqwest)?;
+                let status = resp.status();
+                let headers = resp.headers().clone();
+                if status.is_redirection() {
+                    let Some(loc) = headers
+                        .get(reqwest::header::LOCATION)
+                        .and_then(|v| v.to_str().ok())
+                    else {
+                        return Err(CoreError::from_http(status, &headers, ""));
+                    };
+                    let base = url::Url::parse(&current_url).map_err(|e| CoreError::Network {
+                        detail: format!("invalid redirect base URL: {e}"),
+                    })?;
+                    let next = base.join(loc).map_err(|e| CoreError::Network {
+                        detail: format!("invalid redirect Location URL: {e}"),
+                    })?;
+                    attach_token = crate::gemini::media::is_same_origin_host(
+                        &self.cfg.drive_base_url,
+                        next.as_str(),
+                    );
+                    current_url = next.into();
+                    continue;
+                }
+                let body = resp.text().await.map_err(CoreError::from_reqwest)?;
+                if !status.is_success() {
+                    return Err(CoreError::from_http(status, &headers, &body));
+                }
+                return Ok(body);
             }
-            Ok(body)
+            Err(CoreError::Network {
+                detail: "too many redirects reading Drive file".to_owned(),
+            })
         })
         .await?;
 
@@ -182,22 +226,27 @@ impl DriveClient {
     ) -> CoreResult<FfiDriveFileMeta> {
         let token = Self::require_token(auth)?;
         let payload_json = codec::serialize_prompt_json(prompt)?;
-        let target_id = file_id.filter(|s| !s.is_empty());
+        let target_id = file_id.map(str::trim).filter(|s| !s.is_empty());
         let metadata: Value = if target_id.is_some() {
             // Preserve the existing file's mimeType (e.g. Google AI Studio's prompt MIME).
             json!({ "name": name })
         } else {
+            let folder_id = Self::require_non_empty_id(folder_id, "folderId")?;
             json!({ "name": name, "parents": [folder_id], "mimeType": JSON_MIME })
         };
         let meta_str = serde_json::to_string(&metadata).map_err(|e| CoreError::Parse {
             detail: format!("failed to serialize Drive metadata: {e}"),
         })?;
 
-        let boundary = format!(
+        let mut boundary = format!(
             "aistudio_{}",
             &crate::crypto::sha256_hex(payload_json.as_bytes())[..24]
         );
-        let multipart_body = build_multipart_related(&boundary, &meta_str, &payload_json);
+        while meta_str.contains(&boundary) || payload_json.contains(&boundary) {
+            boundary.push('x');
+        }
+        let multipart_body =
+            Bytes::from(build_multipart_related(&boundary, &meta_str, &payload_json));
         let content_type = format!("multipart/related; boundary={boundary}");
 
         let (is_update, url) = match target_id {
@@ -243,6 +292,7 @@ impl DriveClient {
         new_name: &str,
     ) -> CoreResult<()> {
         let token = Self::require_token(auth)?;
+        let file_id = Self::require_non_empty_id(file_id, "fileId")?;
         let url = format!(
             "{}/drive/v3/files/{}",
             self.cfg.drive_base_url,
@@ -263,6 +313,7 @@ impl DriveClient {
 
     pub async fn delete(&self, auth: &FfiAuthContext, file_id: &str) -> CoreResult<()> {
         let token = Self::require_token(auth)?;
+        let file_id = Self::require_non_empty_id(file_id, "fileId")?;
         let url = format!(
             "{}/drive/v3/files/{}",
             self.cfg.drive_base_url,
@@ -416,6 +467,15 @@ mod tests {
         assert!(matches!(
             client.find_studio_folder(&FfiAuthContext::default()).await,
             Err(CoreError::Unauthorized { .. })
+        ));
+        // Empty folderId / fileId -> BadRequest without hitting the collection endpoint
+        assert!(matches!(
+            client.list(&auth(), "  ", None).await,
+            Err(CoreError::BadRequest { .. })
+        ));
+        assert!(matches!(
+            client.delete(&auth(), "").await,
+            Err(CoreError::BadRequest { .. })
         ));
 
         Mock::given(method("GET"))
@@ -578,5 +638,33 @@ mod tests {
         let patch_body = String::from_utf8_lossy(&patch_req.body);
         let first_part = patch_body.split("\r\n--aistudio_").next().unwrap_or("");
         assert!(!first_part.contains("mimeType"));
+    }
+
+    #[tokio::test]
+    async fn drive_read_prompt_strips_bearer_across_cross_origin_redirect() {
+        let api_server = MockServer::start().await;
+        let dl_server = MockServer::start().await;
+        let client = test_client(&api_server.uri());
+        let dl_url = format!("{}/blob/p2", dl_server.uri());
+
+        Mock::given(method("GET"))
+            .and(path("/drive/v3/files/p2"))
+            .and(query_param("alt", "media"))
+            .respond_with(ResponseTemplate::new(302).insert_header("location", dl_url.as_str()))
+            .mount(&api_server)
+            .await;
+        Mock::given(method("GET"))
+            .and(path("/blob/p2"))
+            .respond_with(
+                ResponseTemplate::new(200).set_body_json(json!({ "title": "Redirected" })),
+            )
+            .mount(&dl_server)
+            .await;
+
+        let prompt = client.read_prompt(&auth(), "p2").await.unwrap();
+        assert_eq!(prompt.title, "Redirected");
+        let dl_reqs = dl_server.received_requests().await.unwrap();
+        assert_eq!(dl_reqs.len(), 1);
+        assert!(!dl_reqs[0].headers.contains_key("authorization"));
     }
 }

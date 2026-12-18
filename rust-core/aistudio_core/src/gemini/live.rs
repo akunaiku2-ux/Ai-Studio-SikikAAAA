@@ -4,6 +4,7 @@
 )]
 
 use std::sync::Arc;
+use std::time::{Duration, Instant};
 
 use base64::engine::general_purpose::STANDARD as BASE64;
 use base64::Engine;
@@ -17,9 +18,10 @@ use tokio_tungstenite::tungstenite::protocol::frame::coding::CloseCode;
 use tokio_tungstenite::tungstenite::protocol::CloseFrame;
 use tokio_tungstenite::tungstenite::{ClientRequestBuilder, Error as WsError, Message};
 use tokio_tungstenite::{connect_async, MaybeTlsStream, WebSocketStream};
+use zeroize::Zeroizing;
 
-use crate::error::{sanitize_error_text, CoreError, CoreResult};
-use crate::gemini::wire::{normalize_model_path, strip_model_prefix};
+use crate::error::{parse_retry_after_str, sanitize_error_text, CoreError, CoreResult};
+use crate::gemini::wire::{normalize_model_path, require_model_path, strip_model_prefix};
 use crate::gemini::{sleep_or_cancel, GeminiClient, API_KEY_HEADER};
 use crate::runtime::{install_crypto_provider, RuntimeConfig};
 use crate::types::{CancelToken, FfiAuthContext, FfiLiveConfig, FfiLiveEvent};
@@ -40,6 +42,13 @@ enum LiveCommand {
 pub struct LiveSessionHandle {
     tx: mpsc::Sender<LiveCommand>,
     cancel: Arc<CancelToken>,
+}
+
+impl Drop for LiveSessionHandle {
+    fn drop(&mut self) {
+        self.cancel.cancel();
+        let _ = self.tx.try_send(LiveCommand::Close);
+    }
 }
 
 impl LiveSessionHandle {
@@ -108,7 +117,7 @@ pub async fn connect<F>(
 where
     F: Fn(FfiLiveEvent) + Send + Sync + 'static,
 {
-    let api_key = GeminiClient::require_api_key(auth)?.to_owned();
+    let api_key = Zeroizing::new(GeminiClient::require_api_key(auth)?.to_owned());
     let ws = dial_and_setup(&cfg, &api_key, &live_cfg, None).await?;
     let (tx, rx) = mpsc::channel(OUTBOUND_CHANNEL_CAPACITY);
     let cancel = CancelToken::new();
@@ -127,6 +136,7 @@ async fn dial_and_setup(
     live_cfg: &FfiLiveConfig,
     resume_handle: Option<&str>,
 ) -> CoreResult<WsStream> {
+    let _ = require_model_path(&live_cfg.model)?;
     install_crypto_provider();
     let url = format!(
         "{}{LIVE_WS_PATH}",
@@ -146,9 +156,13 @@ async fn dial_and_setup(
     let setup_str = serde_json::to_string(&setup_payload).map_err(|e| CoreError::Parse {
         detail: format!("failed to encode live setup: {e}"),
     })?;
-    ws.send(Message::Text(setup_str.into()))
-        .await
-        .map_err(map_ws_error)?;
+    tokio::time::timeout(
+        cfg.connect_timeout,
+        ws.send(Message::Text(setup_str.into())),
+    )
+    .await
+    .map_err(|_| CoreError::Timeout)?
+    .map_err(map_ws_error)?;
 
     // Wait for `setupComplete` before resolving `liveConnect`.
     tokio::time::timeout(cfg.connect_timeout, async {
@@ -172,18 +186,22 @@ async fn dial_and_setup(
                     let _ = ws.send(Message::Pong(payload)).await;
                 }
                 Message::Close(frame) => {
+                    let code = frame.as_ref().map(|f| u16::from(f.code));
                     let detail = match frame {
                         Some(f) => {
-                            let code = u16::from(f.code);
+                            let c = u16::from(f.code);
                             let reason = sanitize_error_text(f.reason.as_str());
                             if reason.is_empty() {
-                                format!("live setup closed (ws close {code})")
+                                format!("live setup closed (ws close {c})")
                             } else {
-                                format!("live setup closed (ws close {code}: {reason})")
+                                format!("live setup closed (ws close {c}: {reason})")
                             }
                         }
                         None => "server closed live connection during setup".to_owned(),
                     };
+                    if matches!(code, Some(1003 | 1007 | 1009)) {
+                        return Err(CoreError::BadRequest { detail });
+                    }
                     return Err(CoreError::Network { detail });
                 }
                 _ => {}
@@ -254,10 +272,34 @@ fn build_setup_message(cfg: &FfiLiveConfig, resume_handle: Option<&str>) -> Valu
     json!({ "setup": Value::Object(setup) })
 }
 
+async fn close_ws_gracefully(ws: &mut WsStream) {
+    let _ = tokio::time::timeout(Duration::from_secs(2), async {
+        let _ = ws
+            .send(Message::Close(Some(CloseFrame {
+                code: CloseCode::Normal,
+                reason: "client closed".into(),
+            })))
+            .await;
+        let _ = ws.close(None).await;
+    })
+    .await;
+}
+
+async fn send_ws_with_timeout(
+    ws: &mut WsStream,
+    msg: Message,
+    timeout: Duration,
+) -> CoreResult<()> {
+    tokio::time::timeout(timeout, ws.send(msg))
+        .await
+        .map_err(|_| CoreError::Timeout)?
+        .map_err(map_ws_error)
+}
+
 async fn run_session_loop<F>(
     mut ws: WsStream,
     cfg: Arc<RuntimeConfig>,
-    api_key: String,
+    api_key: Zeroizing<String>,
     live_cfg: FfiLiveConfig,
     mut rx: mpsc::Receiver<LiveCommand>,
     cancel: Arc<CancelToken>,
@@ -267,47 +309,55 @@ async fn run_session_loop<F>(
 {
     let mut resume_handle: Option<String> = None;
     let mut reconnects: usize = 0;
+    let mut used_resume_handle = false;
+    let min_healthy = cfg.connect_timeout.min(Duration::from_secs(5));
 
     loop {
+        let connected_at = Instant::now();
         let mut ping_interval = tokio::time::interval(cfg.ws_ping_interval);
         ping_interval.tick().await; // skip immediate tick
         let mut wants_reconnect = false;
-        let mut last_error: Option<CoreError> = None;
+        let mut last_error: Option<CoreError>;
+        let mut close_code: Option<u16> = None;
 
         loop {
             tokio::select! {
                 biased;
                 () = cancel.cancelled() => {
-                    let _ = ws.send(Message::Close(Some(CloseFrame {
-                        code: CloseCode::Normal,
-                        reason: "client closed".into(),
-                    }))).await;
-                    let _ = ws.close(None).await;
+                    close_ws_gracefully(&mut ws).await;
                     return;
                 }
                 cmd = rx.recv() => {
                     match cmd {
                         Some(LiveCommand::Json(txt)) => {
-                            if let Err(e) = ws.send(Message::Text(txt.into())).await {
-                                last_error = Some(map_ws_error(e));
+                            if let Err(e) = send_ws_with_timeout(
+                                &mut ws,
+                                Message::Text(txt.into()),
+                                cfg.connect_timeout,
+                            )
+                            .await
+                            {
+                                last_error = Some(e);
                                 wants_reconnect = true;
                                 break;
                             }
                         }
                         Some(LiveCommand::Close) | None => {
                             cancel.cancel();
-                            let _ = ws.send(Message::Close(Some(CloseFrame {
-                                code: CloseCode::Normal,
-                                reason: "client closed".into(),
-                            }))).await;
-                            let _ = ws.close(None).await;
+                            close_ws_gracefully(&mut ws).await;
                             return;
                         }
                     }
                 }
                 _ = ping_interval.tick() => {
-                    if let Err(e) = ws.send(Message::Ping(Bytes::new())).await {
-                        last_error = Some(map_ws_error(e));
+                    if let Err(e) = send_ws_with_timeout(
+                        &mut ws,
+                        Message::Ping(Bytes::new()),
+                        cfg.connect_timeout,
+                    )
+                    .await
+                    {
+                        last_error = Some(e);
                         wants_reconnect = true;
                         break;
                     }
@@ -321,6 +371,9 @@ async fn run_session_loop<F>(
                                 &mut resume_handle,
                                 &on_event,
                             ) {
+                                last_error = Some(CoreError::Network {
+                                    detail: "live session ended after server goAway".to_owned(),
+                                });
                                 wants_reconnect = true;
                                 break;
                             }
@@ -333,27 +386,47 @@ async fn run_session_loop<F>(
                                     &mut resume_handle,
                                     &on_event,
                                 ) {
+                                    last_error = Some(CoreError::Network {
+                                        detail: "live session ended after server goAway".to_owned(),
+                                    });
                                     wants_reconnect = true;
                                     break;
                                 }
                             }
                         }
                         Some(Ok(Message::Ping(payload))) => {
-                            let _ = ws.send(Message::Pong(payload)).await;
+                            let _ = send_ws_with_timeout(
+                                &mut ws,
+                                Message::Pong(payload),
+                                cfg.connect_timeout,
+                            )
+                            .await;
                         }
                         Some(Ok(Message::Close(frame))) => {
                             if cancel.is_cancelled() {
                                 return;
                             }
                             let code = frame.as_ref().map(|f| u16::from(f.code)).unwrap_or(1000);
+                            close_code = Some(code);
                             if code == 1000 && !wants_reconnect {
                                 cancel.cancel();
                                 return;
                             }
                             let reason = frame
-                                .map(|f| format!("ws close {code}: {}", f.reason))
+                                .map(|f| {
+                                    let r = sanitize_error_text(f.reason.as_str());
+                                    if r.is_empty() {
+                                        format!("ws close {code}")
+                                    } else {
+                                        format!("ws close {code}: {r}")
+                                    }
+                                })
                                 .unwrap_or_else(|| format!("ws close {code}"));
-                            last_error = Some(CoreError::Network { detail: reason });
+                            last_error = if matches!(code, 1003 | 1007 | 1009) {
+                                Some(CoreError::BadRequest { detail: reason })
+                            } else {
+                                Some(CoreError::Network { detail: reason })
+                            };
                             if matches!(code, 1001 | 1006 | 1011 | 1012 | 1013) {
                                 wants_reconnect = true;
                             }
@@ -383,6 +456,14 @@ async fn run_session_loop<F>(
         if cancel.is_cancelled() {
             return;
         }
+        let session_elapsed = connected_at.elapsed();
+        if session_elapsed >= min_healthy {
+            reconnects = 0;
+        } else if used_resume_handle && close_code == Some(1011) {
+            // Drop potentially poisoned resumption handle when a resumed session dies immediately
+            // with 1011 (Internal error), so the next attempt can open a clean session.
+            resume_handle = None;
+        }
         if !wants_reconnect || reconnects >= cfg.ws_max_reconnects {
             cancel.cancel();
             if let Some(err) = last_error {
@@ -391,7 +472,7 @@ async fn run_session_loop<F>(
             return;
         }
 
-        let _ = ws.close(None).await;
+        let _ = tokio::time::timeout(Duration::from_secs(2), ws.close(None)).await;
         let reconnected = loop {
             if cancel.is_cancelled() {
                 return;
@@ -404,20 +485,41 @@ async fn run_session_loop<F>(
             if sleep_or_cancel(backoff, &cancel).await.is_err() {
                 return;
             }
+            let attempt_with_handle = resume_handle.is_some();
             let dial_res = tokio::select! {
                 biased;
                 () = cancel.cancelled() => return,
                 res = dial_and_setup(&cfg, &api_key, &live_cfg, resume_handle.as_deref()) => res,
             };
             match dial_res {
-                Ok(new_ws) => break Some(new_ws),
-                Err(err) => last_error = Some(err),
+                Ok(new_ws) => {
+                    used_resume_handle = attempt_with_handle;
+                    break Some(new_ws);
+                }
+                Err(err) => {
+                    let expired_handle = attempt_with_handle
+                        && matches!(
+                            &err,
+                            CoreError::BadRequest { detail } | CoreError::Network { detail }
+                                if detail.contains("ws close 1007")
+                                    || detail.contains("ws close 1008")
+                        );
+                    if expired_handle {
+                        resume_handle = None;
+                        last_error = Some(err);
+                        continue;
+                    }
+                    let retryable = err.is_retryable();
+                    last_error = Some(err);
+                    if !retryable {
+                        break None;
+                    }
+                }
             }
         };
         match reconnected {
             Some(new_ws) => {
                 ws = new_ws;
-                reconnects = 0;
             }
             None => {
                 cancel.cancel();
@@ -446,13 +548,23 @@ fn handle_server_json<F: Fn(FfiLiveEvent)>(
         return false;
     };
 
-    if let Some(handle) = val
+    if let Some(update) = val
         .get("sessionResumptionUpdate")
-        .and_then(|u| u.get("newHandle"))
-        .and_then(Value::as_str)
-        .filter(|s| !s.is_empty())
+        .and_then(Value::as_object)
     {
-        *resume_handle = Some(handle.to_owned());
+        let resumable = update
+            .get("resumable")
+            .and_then(Value::as_bool)
+            .unwrap_or(true);
+        if resumable {
+            if let Some(handle) = update
+                .get("newHandle")
+                .and_then(Value::as_str)
+                .filter(|s| !s.is_empty())
+            {
+                *resume_handle = Some(handle.to_owned());
+            }
+        }
     }
 
     if let Some(sc) = val.get("serverContent").and_then(Value::as_object) {
@@ -477,7 +589,11 @@ fn handle_server_json<F: Fn(FfiLiveEvent)>(
                     let is_audio = inline
                         .get("mimeType")
                         .and_then(Value::as_str)
-                        .is_none_or(|m| m.to_ascii_lowercase().starts_with("audio/"));
+                        .is_none_or(|m| {
+                            m.as_bytes()
+                                .get(..6)
+                                .is_some_and(|p| p.eq_ignore_ascii_case(b"audio/"))
+                        });
                     if is_audio {
                         if let Some(b64) = inline.get("data").and_then(Value::as_str) {
                             if let Ok(bytes) = BASE64.decode(b64.trim()) {
@@ -539,8 +655,8 @@ fn map_ws_error(err: WsError) -> CoreError {
         WsError::Http(resp) => {
             let code = resp.status().as_u16();
             match code {
-                400 => CoreError::BadRequest {
-                    detail: "live WebSocket HTTP 400".to_owned(),
+                400 | 404 | 422 => CoreError::BadRequest {
+                    detail: format!("live WebSocket HTTP {code}"),
                 },
                 401 => CoreError::Unauthorized {
                     detail: "live WebSocket HTTP 401".to_owned(),
@@ -548,9 +664,17 @@ fn map_ws_error(err: WsError) -> CoreError {
                 403 => CoreError::Forbidden {
                     detail: "live WebSocket HTTP 403".to_owned(),
                 },
-                429 => CoreError::RateLimited {
-                    retry_after_seconds: None,
-                },
+                408 | 504 => CoreError::Timeout,
+                429 => {
+                    let retry_after_seconds = resp
+                        .headers()
+                        .get("retry-after")
+                        .and_then(|v| v.to_str().ok())
+                        .and_then(parse_retry_after_str);
+                    CoreError::RateLimited {
+                        retry_after_seconds,
+                    }
+                }
                 _ => CoreError::Network {
                     detail: format!("live WebSocket HTTP {code}"),
                 },
@@ -566,7 +690,6 @@ fn map_ws_error(err: WsError) -> CoreError {
 mod tests {
     use super::*;
     use std::sync::Mutex;
-    use std::time::Duration;
     use tokio::net::TcpListener;
     use tokio_tungstenite::accept_async;
 
@@ -694,15 +817,27 @@ mod tests {
     async fn close_succeeds_even_when_outbound_channel_is_full() {
         let (tx, _rx) = mpsc::channel(1);
         tx.send(LiveCommand::Json("{}".to_owned())).await.unwrap();
+        let cancel = CancelToken::new();
         let handle = LiveSessionHandle {
             tx,
-            cancel: CancelToken::new(),
+            cancel: Arc::clone(&cancel),
         };
         tokio::time::timeout(Duration::from_millis(200), handle.close())
             .await
             .expect("close must not block when outbound channel is full")
             .unwrap();
         assert!(handle.send_text("after".to_owned()).await.is_err());
+        assert!(cancel.is_cancelled());
+
+        // Dropping a handle also flips its CancelToken immediately.
+        let (tx2, _rx2) = mpsc::channel(1);
+        let cancel2 = CancelToken::new();
+        let handle2 = LiveSessionHandle {
+            tx: tx2,
+            cancel: Arc::clone(&cancel2),
+        };
+        drop(handle2);
+        assert!(cancel2.is_cancelled());
     }
 
     #[tokio::test]
@@ -774,7 +909,7 @@ mod tests {
         let modern = build_setup_message(
             &FfiLiveConfig {
                 model: "gemini-4-live".to_owned(),
-                ..base
+                ..base.clone()
             },
             None,
         );
@@ -782,5 +917,100 @@ mod tests {
             .get("enableAffectiveDialog")
             .is_none());
         assert!(modern["setup"].get("proactivity").is_none());
+
+        // sessionResumptionUpdate with resumable=false must keep the prior valid handle.
+        let mut handle = Some("prev-handle".to_owned());
+        handle_server_json(
+            r#"{"sessionResumptionUpdate":{"resumable":false,"newHandle":""}}"#,
+            &base,
+            &mut handle,
+            &|_| {},
+        );
+        assert_eq!(handle.as_deref(), Some("prev-handle"));
+        handle_server_json(
+            r#"{"sessionResumptionUpdate":{"resumable":true,"newHandle":"next-handle"}}"#,
+            &base,
+            &mut handle,
+            &|_| {},
+        );
+        assert_eq!(handle.as_deref(), Some("next-handle"));
+    }
+
+    #[tokio::test]
+    async fn reconnect_stops_immediately_on_non_retryable_401() {
+        use std::sync::atomic::{AtomicUsize, Ordering};
+        use tokio::io::AsyncWriteExt;
+
+        let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
+        let addr = listener.local_addr().unwrap();
+        let attempts = Arc::new(AtomicUsize::new(0));
+        let attempts_c = Arc::clone(&attempts);
+
+        tokio::spawn(async move {
+            // Connection 1 succeeds then sends goAway.
+            let (stream1, _) = listener.accept().await.unwrap();
+            attempts_c.fetch_add(1, Ordering::SeqCst);
+            let mut ws1 = accept_async(stream1).await.unwrap();
+            let _ = ws1.next().await;
+            let _ = ws1
+                .send(Message::Text(r#"{"setupComplete":{}}"#.into()))
+                .await;
+            let _ = ws1.send(Message::Text(r#"{"goAway":{}}"#.into())).await;
+
+            // Subsequent connections get HTTP 401.
+            while let Ok((mut sock, _)) = listener.accept().await {
+                attempts_c.fetch_add(1, Ordering::SeqCst);
+                let mut buf = [0u8; 1024];
+                let _ = tokio::io::AsyncReadExt::read(&mut sock, &mut buf).await;
+                let _ = sock
+                    .write_all(b"HTTP/1.1 401 Unauthorized\r\nContent-Length: 0\r\n\r\n")
+                    .await;
+            }
+        });
+
+        let cfg = Arc::new(RuntimeConfig {
+            gemini_ws_base_url: format!("ws://{addr}"),
+            retry_base_delay: Duration::from_millis(5),
+            ws_ping_interval: Duration::from_secs(60),
+            ws_max_reconnects: 5,
+            ..Default::default()
+        });
+        let failed = Arc::new(Mutex::new(None::<CoreError>));
+        let failed_c = Arc::clone(&failed);
+        let notify = Arc::new(tokio::sync::Notify::new());
+        let notify_c = Arc::clone(&notify);
+        let _session = connect(
+            cfg,
+            &FfiAuthContext {
+                api_key: Some("k".to_owned()),
+                drive_access_token: None,
+            },
+            FfiLiveConfig {
+                model: "gemini-3.8-live".to_owned(),
+                voice_name: "Puck".to_owned(),
+                response_audio: true,
+                system_instruction: None,
+                affective_dialog: false,
+                proactive_audio: false,
+                with_video: false,
+            },
+            move |ev| {
+                if let FfiLiveEvent::Failed { error } = ev {
+                    *failed_c.lock().unwrap() = Some(error);
+                    notify_c.notify_one();
+                }
+            },
+        )
+        .await
+        .unwrap();
+
+        tokio::time::timeout(Duration::from_secs(3), notify.notified())
+            .await
+            .expect("expected Failed event after 401 on reconnect");
+        assert!(matches!(
+            failed.lock().unwrap().as_ref(),
+            Some(CoreError::Unauthorized { .. })
+        ));
+        assert_eq!(attempts.load(Ordering::SeqCst), 2);
     }
 }
