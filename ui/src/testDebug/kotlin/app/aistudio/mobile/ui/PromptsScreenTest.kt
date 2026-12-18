@@ -12,6 +12,7 @@ import app.aistudio.mobile.contract.ChatRepository
 import app.aistudio.mobile.contract.ChatUiEvent
 import app.aistudio.mobile.contract.Part
 import app.aistudio.mobile.contract.UiDependencies
+import app.aistudio.mobile.contract.ToolsConfig
 import kotlinx.coroutines.flow.filter
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.runBlocking
@@ -89,6 +90,21 @@ class PromptsScreenTest {
         compose.waitForIdle()
         compose.onNodeWithText(label(R.string.chat_start)).assertIsDisplayed()
         compose.onAllNodesWithText("draf pribadi").assertCountEquals(0)
+    }
+
+    @Test fun activeToolChipOpensRunSettings() {
+        val deps = FakeUiDependencies(CatalogScenario.NORMAL)
+        compose.setContent { AiStudioAppRoot(deps) }
+        compose.onNodeWithText(label(R.string.new_chat)).performClick()
+        runBlocking {
+            val session = deps.chats.sessions().first().first()
+            deps.chats.updateSession(session.copy(tools = ToolsConfig(googleSearch = true)))
+        }
+        compose.waitUntil(timeoutMillis = 10_000) {
+            compose.onAllNodesWithText(label(R.string.run_search)).fetchSemanticsNodes().isNotEmpty()
+        }
+        compose.onNodeWithText(label(R.string.run_search)).performClick()
+        compose.onNodeWithText(label(R.string.run_settings)).assertIsDisplayed()
     }
 
     @Test fun runSettingsSaveUpdatesTheRepository() {
