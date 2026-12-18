@@ -32,4 +32,15 @@ class MarkdownLinkTest {
         assertEquals("outer inner", text.text)
         assertEquals(1, text.getLinkAnnotations(0, text.length).size)
     }
+
+    @Test fun safeLinkInvokesTheProvidedHandlerWithItsOwnUrl() {
+        var opened: String? = null
+        val text = styled(listOf(MdInline.Link("https://example.org/guide", listOf(MdInline.Text("Guide")))), Color.Blue) {
+            opened = it
+        }
+        val link = text.getLinkAnnotations(0, text.length).single().item
+        requireNotNull(link.linkInteractionListener).onClick(link)
+        assertEquals("https://example.org/guide", opened)
+    }
+
 }
