@@ -17,7 +17,7 @@ use crate::gemini::{sleep_or_cancel, GeminiClient};
 use crate::sse::SseParser;
 use crate::types::{
     CancelToken, FfiAuthContext, FfiCitation, FfiContent, FfiGenerateRequest, FfiGenerateResult,
-    FfiPart, FfiStreamEvent, FfiUsageInfo,
+    FfiPart, FfiSafetySetting, FfiStreamEvent, FfiUsageInfo,
 };
 
 pub async fn generate(
@@ -520,12 +520,44 @@ fn build_interaction_body(req: &FfiGenerateRequest, stream: bool) -> CoreResult<
         }
     }
 
+    let safety: Vec<Value> = req
+        .settings
+        .safety
+        .iter()
+        .filter_map(map_interaction_safety_setting)
+        .collect();
+    if !safety.is_empty() {
+        root.insert("safety_settings".to_owned(), Value::Array(safety));
+    }
+
     let tools = build_interaction_tools(&req.tools)?;
     if !tools.is_empty() {
         root.insert("tools".to_owned(), Value::Array(tools));
     }
 
     Ok(Value::Object(root))
+}
+
+fn map_interaction_safety_setting(s: &FfiSafetySetting) -> Option<Value> {
+    let raw_cat = s.category.trim().to_ascii_lowercase();
+    let cat = raw_cat.strip_prefix("harm_category_").unwrap_or(&raw_cat);
+    let known_cat = cat == "harassment"
+        || cat == "hate_speech"
+        || cat == "sexually_explicit"
+        || cat == "dangerous_content"
+        || cat == "jailbreak";
+    if !known_cat {
+        return None;
+    }
+    let raw_thr = s.threshold.trim().to_ascii_lowercase();
+    let threshold = match raw_thr.as_str() {
+        "block_low_and_above" => "block_low_and_above",
+        "block_medium_and_above" => "block_medium_and_above",
+        "block_only_high" => "block_only_high",
+        "off" | "block_none" => "off",
+        _ => return None,
+    };
+    Some(json!({ "type": cat, "threshold": threshold }))
 }
 
 fn content_to_interaction_steps(content: &FfiContent) -> Vec<Value> {
@@ -1105,6 +1137,42 @@ mod tests {
         assert_eq!(built.len(), 1);
         assert_eq!(built[0]["type"], "function");
         assert_eq!(built[0]["name"], "get_weather");
+    }
+
+    #[test]
+    fn build_interaction_body_maps_safety_settings() {
+        let mut req = FfiGenerateRequest {
+            model: "gemini-4-hydrogen".to_owned(),
+            use_interactions_api: true,
+            ..Default::default()
+        };
+        req.settings.safety = vec![
+            FfiSafetySetting {
+                category: "HARM_CATEGORY_HATE_SPEECH".to_owned(),
+                threshold: "BLOCK_LOW_AND_ABOVE".to_owned(),
+            },
+            FfiSafetySetting {
+                category: "HARM_CATEGORY_HARASSMENT".to_owned(),
+                threshold: "BLOCK_NONE".to_owned(),
+            },
+            FfiSafetySetting {
+                category: "HARM_CATEGORY_UNSPECIFIED".to_owned(),
+                threshold: "OFF".to_owned(),
+            },
+            FfiSafetySetting {
+                category: "jailbreak".to_owned(),
+                threshold: "BLOCK_ONLY_HIGH".to_owned(),
+            },
+        ];
+        let body = build_interaction_body(&req, false).unwrap();
+        assert_eq!(
+            body["safety_settings"],
+            json!([
+                { "type": "hate_speech", "threshold": "block_low_and_above" },
+                { "type": "harassment", "threshold": "off" },
+                { "type": "jailbreak", "threshold": "block_only_high" },
+            ])
+        );
     }
 
     #[tokio::test]

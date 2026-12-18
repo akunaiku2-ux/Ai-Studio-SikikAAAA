@@ -602,11 +602,13 @@ fn format_code_execution_part(raw: &Value) -> Option<String> {
     None
 }
 
-#[derive(Debug, Deserialize)]
+#[derive(Debug, Default, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct ModelWire {
     #[serde(default)]
     pub name: String,
+    #[serde(default)]
+    pub base_model_id: Option<String>,
     #[serde(default)]
     pub display_name: String,
     pub description: Option<String>,
@@ -618,11 +620,50 @@ pub struct ModelWire {
     pub supported_generation_methods: Vec<String>,
 }
 
-/// Classifies Gemini `models.list` entries using API metadata (`thinking`,
-/// `supportedGenerationMethods`) with defensive name heuristics as fallback (ADR-007).
+/// Extracts `(major, minor)` from a `gemini-<major>[.<minor>]` identifier delimited by `-` or EOL.
+fn parse_gemini_version(id: &str) -> Option<(u32, u32)> {
+    let rest = id.strip_prefix("gemini-")?;
+    let major_end = rest.bytes().take_while(u8::is_ascii_digit).count();
+    if major_end == 0 {
+        return None;
+    }
+    let major: u32 = rest[..major_end].parse().ok()?;
+    let after_major = &rest[major_end..];
+    if let Some(after_dot) = after_major.strip_prefix('.') {
+        let minor_end = after_dot.bytes().take_while(u8::is_ascii_digit).count();
+        if minor_end == 0 {
+            return None;
+        }
+        let after_minor = &after_dot[minor_end..];
+        if !after_minor.is_empty() && !after_minor.starts_with('-') {
+            return None;
+        }
+        let minor: u32 = after_dot[..minor_end].parse().ok()?;
+        Some((major, minor))
+    } else if after_major.is_empty() || after_major.starts_with('-') {
+        Some((major, 0))
+    } else {
+        None
+    }
+}
+
+/// Classifies Gemini `models.list` entries using API metadata (`thinking`, `baseModelId`,
+/// `supportedGenerationMethods`) with conservative family classification (ADR-007, ADR-019).
+///
+/// The five precision capability flags follow Treaty Amendment 0001 semantics: `false` means
+/// unconfirmed (UI disables the corresponding control rather than guessing).
 pub fn classify_model(wire: ModelWire) -> FfiModelInfo {
     let id = strip_model_prefix(&wire.name).to_owned();
     let lower = id.to_ascii_lowercase();
+    let base_lower = wire
+        .base_model_id
+        .as_deref()
+        .map(strip_model_prefix)
+        .map(str::to_ascii_lowercase)
+        .filter(|s| !s.is_empty());
+    let base_ref = base_lower.as_deref();
+    let version = parse_gemini_version(&lower).or_else(|| base_ref.and_then(parse_gemini_version));
+
     let has_methods = !wire.supported_generation_methods.is_empty();
     let supports_method = |target: &str| {
         wire.supported_generation_methods
@@ -641,32 +682,46 @@ pub fn classify_model(wire: ModelWire) -> FfiModelInfo {
         || lower == "aqa"
         || lower.contains("aqa-")
         || (has_methods && can_embed && !can_generate && !can_bidi && !can_predict);
-    let is_media = lower.contains("imagen")
+    let is_tts = lower.contains("-tts");
+    let is_transcribe = lower.contains("transcribe");
+    let is_translate = lower.contains("live-translate");
+    let is_image_gen =
+        lower.contains("imagen") || lower.contains("-image") || lower.contains("nano-banana");
+    let is_live = lower.contains("-live")
+        || lower.contains("native-audio")
+        || (has_methods && can_bidi && !can_generate);
+    let is_media = is_image_gen
         || lower.contains("veo")
         || lower.contains("lyria")
-        || lower.contains("-image")
-        || lower.contains("nano-banana")
-        || lower.contains("-tts")
-        || lower.contains("-live")
-        || lower.contains("native-audio")
+        || is_tts
+        || is_live
         || (has_methods && !can_generate && (can_bidi || can_predict));
+
+    let is_nano_banana_levels =
+        lower.contains("nano-banana-3") || lower.contains("nano-banana-2.1");
+    let is_robotics_levels = lower.contains("robotics-er-2");
+    let is_robotics_budget = lower.contains("robotics-er-1.");
+    let is_legacy_image = is_image_gen && version.is_some_and(|v| v < (3, 0));
+
     let supports_thinking = match wire.thinking {
         Some(flag) => flag,
         None => {
             !is_embedding
+                && !is_transcribe
+                && !is_translate
+                && !is_legacy_image
                 && !lower.contains("imagen")
                 && !lower.contains("veo")
                 && !lower.contains("lyria")
-                && !lower.contains("-tts")
-                && !lower.contains("-live")
+                && !is_tts
+                && !is_live
                 && (lower.contains("thinking")
-                    || lower.contains("gemini-2.5")
-                    || lower.contains("gemini-3")
-                    || lower.contains("gemini-4")
-                    || lower.contains("nano-banana-3"))
+                    || version.is_some_and(|v| v >= (2, 5))
+                    || is_nano_banana_levels)
         }
     };
     let supports_multimodal = !is_embedding
+        && !is_transcribe
         && (lower.starts_with("gemini-")
             || lower.starts_with("learnlm")
             || lower.starts_with("veo")
@@ -675,8 +730,58 @@ pub fn classify_model(wire: ModelWire) -> FfiModelInfo {
     let is_fast = !is_embedding
         && (lower.contains("flash")
             || lower.contains("lite")
+            || lower.contains("hydrogen")
             || lower.contains("carbon")
             || lower.contains("argon"));
+
+    // `GET /v1beta/models` only exposes `thinking`, `baseModelId`, and
+    // `supportedGenerationMethods`; derive precision flags strictly for confirmed families.
+    let is_gemini_family =
+        lower.starts_with("gemini-") || base_ref.is_some_and(|b| b.starts_with("gemini-"));
+    let is_38_live_no_levels = (lower.starts_with("gemini-3.8-live")
+        || base_ref.is_some_and(|b| b.starts_with("gemini-3.8-live")))
+        && !lower.contains("extended-thinking")
+        && !base_ref.is_some_and(|b| b.contains("extended-thinking"));
+    let supports_thinking_levels = supports_thinking
+        && !is_38_live_no_levels
+        && !is_transcribe
+        && !is_translate
+        && (version.is_some_and(|v| v >= (3, 0)) || is_nano_banana_levels || is_robotics_levels);
+    let supports_thinking_budget = supports_thinking
+        && !supports_thinking_levels
+        && !is_transcribe
+        && !is_translate
+        && !is_image_gen
+        && (version == Some((2, 5)) || is_robotics_budget);
+
+    let is_known_alias = lower == "gemini-flash-latest"
+        || lower == "gemini-pro-latest"
+        || lower == "gemini-flash-lite-latest";
+    let is_confirmed_version = version.is_some_and(|v| v >= (2, 0)) || is_known_alias;
+    let is_gemini_generate = is_gemini_family
+        && is_confirmed_version
+        && !is_embedding
+        && !is_media
+        && !is_transcribe
+        && !is_translate
+        && (!has_methods || can_generate);
+    let is_confirmed_gemini_chat = is_gemini_generate
+        && !lower.contains("2.0-flash-lite")
+        && !lower.contains("omni-")
+        && !lower.contains("robotics-")
+        && !lower.contains("computer-use");
+    let is_standard_live_chat = is_live
+        && is_gemini_family
+        && version.is_some_and(|v| v >= (2, 0))
+        && !is_transcribe
+        && !is_translate
+        && (!has_methods || can_bidi);
+
+    let supports_tools = is_confirmed_gemini_chat || is_standard_live_chat;
+    let supports_media_resolution =
+        supports_multimodal && (is_confirmed_gemini_chat || is_standard_live_chat);
+    let supports_safety_settings = is_gemini_generate;
+
     let display_name = if wire.display_name.is_empty() {
         id.clone()
     } else {
@@ -692,6 +797,11 @@ pub fn classify_model(wire: ModelWire) -> FfiModelInfo {
         supports_multimodal,
         is_media,
         is_fast,
+        supports_thinking_levels,
+        supports_thinking_budget,
+        supports_tools,
+        supports_media_resolution,
+        supports_safety_settings,
     }
 }
 
@@ -751,11 +861,10 @@ mod tests {
         let flash = classify_model(ModelWire {
             name: "models/gemini-3.8-flash".to_owned(),
             display_name: "Gemini 3.8 Flash".to_owned(),
-            description: None,
             input_token_limit: Some(1_048_576),
             output_token_limit: Some(65_536),
-            thinking: None,
             supported_generation_methods: vec!["generateContent".to_owned()],
+            ..Default::default()
         });
         assert_eq!(flash.id, "gemini-3.8-flash");
         assert!(
@@ -763,40 +872,216 @@ mod tests {
                 && flash.supports_multimodal
                 && flash.is_fast
                 && !flash.is_media
+                && flash.supports_thinking_levels
+                && !flash.supports_thinking_budget
+                && flash.supports_tools
+                && flash.supports_media_resolution
+                && flash.supports_safety_settings
         );
 
         let veo = classify_model(ModelWire {
             name: "models/veo-3".to_owned(),
-            display_name: String::new(),
-            description: None,
-            input_token_limit: None,
-            output_token_limit: None,
-            thinking: None,
             supported_generation_methods: vec!["predictLongRunning".to_owned()],
+            ..Default::default()
         });
-        assert!(veo.is_media && !veo.supports_thinking);
+        assert!(
+            veo.is_media
+                && !veo.supports_thinking
+                && !veo.supports_thinking_levels
+                && !veo.supports_thinking_budget
+                && !veo.supports_tools
+                && !veo.supports_media_resolution
+                && !veo.supports_safety_settings
+        );
 
         let emb = classify_model(ModelWire {
             name: "models/text-embedding-004".to_owned(),
             display_name: "Embed".to_owned(),
-            description: None,
-            input_token_limit: None,
-            output_token_limit: None,
-            thinking: None,
             supported_generation_methods: vec!["embedContent".to_owned()],
+            ..Default::default()
         });
-        assert!(!emb.supports_thinking && !emb.supports_multimodal && !emb.is_fast);
+        assert!(
+            !emb.supports_thinking
+                && !emb.supports_multimodal
+                && !emb.is_fast
+                && !emb.supports_tools
+                && !emb.supports_media_resolution
+                && !emb.supports_safety_settings
+        );
 
         let native_audio = classify_model(ModelWire {
             name: "models/gemini-2.5-flash-native-audio-preview".to_owned(),
             display_name: "Native Audio".to_owned(),
-            description: None,
-            input_token_limit: None,
-            output_token_limit: None,
-            thinking: None,
             supported_generation_methods: vec!["bidiGenerateContent".to_owned()],
+            ..Default::default()
         });
         assert!(native_audio.is_media);
+    }
+
+    #[test]
+    fn classifies_precision_model_capabilities() {
+        let caps = |m: &FfiModelInfo| {
+            (
+                m.supports_thinking_levels,
+                m.supports_thinking_budget,
+                m.supports_tools,
+                m.supports_media_resolution,
+                m.supports_safety_settings,
+            )
+        };
+        let gen_methods = vec!["generateContent".to_owned()];
+        let bidi_methods = vec!["bidiGenerateContent".to_owned()];
+
+        // Gemini 4 Hydrogen: fast + levels + full tools/media/safety.
+        let hydrogen = classify_model(ModelWire {
+            name: "models/gemini-4-hydrogen".to_owned(),
+            supported_generation_methods: gen_methods.clone(),
+            ..Default::default()
+        });
+        assert!(hydrogen.is_fast);
+        assert_eq!(caps(&hydrogen), (true, false, true, true, true));
+
+        // Gemini 2.5 uses thinkingBudget (never thinkingLevel on generateContent).
+        let g25_lite = classify_model(ModelWire {
+            name: "models/gemini-2.5-flash-lite".to_owned(),
+            thinking: Some(true),
+            supported_generation_methods: gen_methods.clone(),
+            ..Default::default()
+        });
+        assert_eq!(caps(&g25_lite), (false, true, true, true, true));
+
+        // Explicit `thinking: false` overrides generation heuristic.
+        let g25_no_think = classify_model(ModelWire {
+            name: "models/gemini-2.5-flash".to_owned(),
+            thinking: Some(false),
+            supported_generation_methods: gen_methods.clone(),
+            ..Default::default()
+        });
+        assert!(!g25_no_think.supports_thinking);
+        assert_eq!(caps(&g25_no_think), (false, false, true, true, true));
+
+        // Unversioned alias uses baseModelId when present, stays conservative otherwise.
+        let alias_resolved = classify_model(ModelWire {
+            name: "models/gemini-flash-latest".to_owned(),
+            base_model_id: Some("gemini-3.8-flash".to_owned()),
+            supported_generation_methods: gen_methods.clone(),
+            ..Default::default()
+        });
+        assert_eq!(caps(&alias_resolved), (true, false, true, true, true));
+
+        let alias_unknown = classify_model(ModelWire {
+            name: "models/gemini-flash-latest".to_owned(),
+            supported_generation_methods: gen_methods.clone(),
+            ..Default::default()
+        });
+        assert_eq!(caps(&alias_unknown), (false, false, true, true, true));
+
+        // Live models: gemini-3.8-live forbids thinkingLevel; extended-thinking & 4-live allow it.
+        let g4_live = classify_model(ModelWire {
+            name: "models/gemini-4-live".to_owned(),
+            thinking: Some(true),
+            supported_generation_methods: bidi_methods.clone(),
+            ..Default::default()
+        });
+        assert_eq!(caps(&g4_live), (true, false, true, true, false));
+
+        let g38_live = classify_model(ModelWire {
+            name: "models/gemini-3.8-live".to_owned(),
+            thinking: Some(true),
+            supported_generation_methods: bidi_methods.clone(),
+            ..Default::default()
+        });
+        assert_eq!(caps(&g38_live), (false, false, true, true, false));
+
+        let g38_live_et = classify_model(ModelWire {
+            name: "models/gemini-3.8-live-extended-thinking".to_owned(),
+            thinking: Some(true),
+            supported_generation_methods: bidi_methods.clone(),
+            ..Default::default()
+        });
+        assert_eq!(caps(&g38_live_et), (true, false, true, true, false));
+
+        let g25_live = classify_model(ModelWire {
+            name: "models/gemini-2.5-flash-native-audio-preview".to_owned(),
+            thinking: Some(true),
+            supported_generation_methods: bidi_methods,
+            ..Default::default()
+        });
+        assert_eq!(caps(&g25_live), (false, true, true, true, false));
+
+        // Nano Banana & robotics thinking variants.
+        let nb3 = classify_model(ModelWire {
+            name: "models/gemini-nano-banana-3".to_owned(),
+            supported_generation_methods: gen_methods.clone(),
+            ..Default::default()
+        });
+        assert!(nb3.is_media);
+        assert_eq!(caps(&nb3), (true, false, false, false, false));
+
+        let rob1 = classify_model(ModelWire {
+            name: "models/gemini-robotics-er-1.6-preview".to_owned(),
+            thinking: Some(true),
+            supported_generation_methods: gen_methods.clone(),
+            ..Default::default()
+        });
+        assert_eq!(caps(&rob1), (false, true, false, false, false));
+
+        let rob2 = classify_model(ModelWire {
+            name: "models/gemini-robotics-er-2-preview".to_owned(),
+            thinking: Some(true),
+            supported_generation_methods: gen_methods.clone(),
+            ..Default::default()
+        });
+        assert_eq!(caps(&rob2), (true, false, false, false, false));
+
+        let g20_flash = classify_model(ModelWire {
+            name: "models/gemini-2.0-flash".to_owned(),
+            supported_generation_methods: gen_methods.clone(),
+            ..Default::default()
+        });
+        assert_eq!(caps(&g20_flash), (false, false, true, true, true));
+
+        let embed_only = classify_model(ModelWire {
+            name: "models/gemini-4-hydrogen".to_owned(),
+            supported_generation_methods: vec!["embedContent".to_owned()],
+            ..Default::default()
+        });
+        assert!(!embed_only.supports_thinking);
+        assert_eq!(caps(&embed_only), (false, false, false, false, false));
+
+        // Legacy 2.0, transcribe, live-translate, 2.5 image, gemma, unknown stay conservative.
+        let g20_lite = classify_model(ModelWire {
+            name: "models/gemini-2.0-flash-lite".to_owned(),
+            supported_generation_methods: gen_methods.clone(),
+            ..Default::default()
+        });
+        assert_eq!(caps(&g20_lite), (false, false, false, false, true));
+
+        let transcribe = classify_model(ModelWire {
+            name: "models/gemini-3.5-transcribe".to_owned(),
+            supported_generation_methods: gen_methods.clone(),
+            ..Default::default()
+        });
+        assert!(!transcribe.supports_thinking && !transcribe.supports_multimodal);
+        assert_eq!(caps(&transcribe), (false, false, false, false, false));
+
+        for name in [
+            "models/gemini-4-live-translate",
+            "models/gemini-2.5-flash-image",
+            "models/gemini-3.8-flash-tts",
+            "models/gemini-1.5-pro-002",
+            "models/gemma-3-27b-it",
+            "models/deep-research-max-preview-04-2026",
+            "models/gemini-future-unknown",
+            "models/custom-model",
+        ] {
+            let m = classify_model(ModelWire {
+                name: name.to_owned(),
+                supported_generation_methods: gen_methods.clone(),
+                ..Default::default()
+            });
+            assert_eq!(caps(&m), (false, false, false, false, false), "{name}");
+        }
     }
 
     #[test]

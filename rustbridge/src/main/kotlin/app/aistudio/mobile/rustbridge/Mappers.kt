@@ -232,6 +232,11 @@ internal fun FfiModelInfo.toContract(): ModelInfo = ModelInfo(
     supportsMultimodal = supportsMultimodal,
     isMedia = isMedia,
     isFast = isFast,
+    supportsThinkingLevels = supportsThinkingLevels,
+    supportsThinkingBudget = supportsThinkingBudget,
+    supportsTools = supportsTools,
+    supportsMediaResolution = supportsMediaResolution,
+    supportsSafetySettings = supportsSafetySettings,
 )
 
 internal fun FfiUploadEvent.toContract(): UploadEvent = when (this) {

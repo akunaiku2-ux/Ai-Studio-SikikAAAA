@@ -32,6 +32,7 @@ import kotlinx.coroutines.flow.toList
 import kotlinx.coroutines.test.runTest
 import org.junit.Assert.assertArrayEquals
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Assert.fail
@@ -421,6 +422,53 @@ class RustCoreGatewayTest {
     }
 
     @Test
+    fun mapsModelInfoCapabilities() {
+        val a = FfiModelInfo(
+            id = "m-a",
+            displayName = "A",
+            description = null,
+            inputTokenLimit = null,
+            outputTokenLimit = null,
+            supportsThinking = true,
+            supportsMultimodal = true,
+            isMedia = false,
+            isFast = true,
+            supportsThinkingLevels = true,
+            supportsThinkingBudget = false,
+            supportsTools = true,
+            supportsMediaResolution = false,
+            supportsSafetySettings = true,
+        ).toContract()
+        assertTrue(a.supportsThinkingLevels)
+        assertFalse(a.supportsThinkingBudget)
+        assertTrue(a.supportsTools)
+        assertFalse(a.supportsMediaResolution)
+        assertTrue(a.supportsSafetySettings)
+
+        val b = FfiModelInfo(
+            id = "m-b",
+            displayName = "B",
+            description = "desc",
+            inputTokenLimit = 10,
+            outputTokenLimit = 5,
+            supportsThinking = true,
+            supportsMultimodal = false,
+            isMedia = false,
+            isFast = false,
+            supportsThinkingLevels = false,
+            supportsThinkingBudget = true,
+            supportsTools = false,
+            supportsMediaResolution = true,
+            supportsSafetySettings = false,
+        ).toContract()
+        assertFalse(b.supportsThinkingLevels)
+        assertTrue(b.supportsThinkingBudget)
+        assertFalse(b.supportsTools)
+        assertTrue(b.supportsMediaResolution)
+        assertFalse(b.supportsSafetySettings)
+    }
+
+    @Test
     fun guardLiveSendMapsClosedAndDestroyedHandleToNetwork() {
         val open = AtomicBoolean(false)
         var ran = false
@@ -500,7 +548,22 @@ class RustCoreGatewayTest {
         override suspend fun countTokens(auth: FfiAuthContext, req: FfiGenerateRequest) = FfiTokenCount(99)
         override fun estimateTokensLocal(text: String) = 7
         override suspend fun listModels(auth: FfiAuthContext) = listOf(
-            FfiModelInfo("gemini-4-argon", "Argon", null, 1000, 500, true, true, false, true),
+            FfiModelInfo(
+                id = "gemini-4-argon",
+                displayName = "Argon",
+                description = null,
+                inputTokenLimit = 1000,
+                outputTokenLimit = 500,
+                supportsThinking = true,
+                supportsMultimodal = true,
+                isMedia = false,
+                isFast = true,
+                supportsThinkingLevels = true,
+                supportsThinkingBudget = false,
+                supportsTools = true,
+                supportsMediaResolution = true,
+                supportsSafetySettings = true,
+            ),
         )
 
         override fun startUploadFile(
