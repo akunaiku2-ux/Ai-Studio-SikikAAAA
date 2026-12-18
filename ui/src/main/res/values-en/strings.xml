@@ -214,11 +214,9 @@
     <string name="guide_safety">Safety</string>
     <string name="guide_safety_description">Safety thresholds control when a content category is blocked. Available options and applicable policies may vary by model and service.</string>
     <string name="guide_interactions">Interactions API</string>
-    <string name="guide_interactions_description">Interactions API stores conversation context on the server. To preserve context, enable this mode only in a new chat; start a new chat when changing modes.</string>
+    <string name="guide_interactions_description">Interactions API stores conversation context on the server. Changing mode or model starts a new interaction using the chat history.</string>
     <string name="chat_attachment_type">Attachment: %1$s</string>
     <string name="run_interactions">Use Interactions API</string>
-    <string name="run_interactions_note">Stateful mode stores context on the server. Start a new chat when changing modes.</string>
-    <string name="run_interactions_new_chat">To preserve context, enable Interactions only in a new chat without messages.</string>
+    <string name="run_interactions_note">Stateful mode stores context on the server. Changing mode or model starts a new interaction with the chat history.</string>
     <string name="run_capability_unknown">Model support is not confirmed. Saved values are preserved.</string>
-    <string name="run_interactions_model_locked">While Interactions is active, start a new chat to change models and keep context consistent.</string>
 </resources>

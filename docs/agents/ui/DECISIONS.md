@@ -38,3 +38,7 @@ Implementasi Platform yang terintegrasi menyimpan pesan pengguna ke history teta
 ## Amandemen 0001 — capability dan Interactions
 
 Run Settings menggunakan lima flag kapabilitas kontrak. Nilai `false` berarti belum terkonfirmasi, bukan bukti tidak didukung: kontrol dinonaktifkan dengan penjelasan dan nilai tersimpan tidak ditimpa. Mode level dan budget masing-masing digerbangkan independen. Toggle Interactions disimpan melalui `ChatSession` dan `updateSession`; untuk menghindari penggunaan ID server yang usang (issue #44), hanya chat yang history-nya terkonfirmasi kosong boleh mengaktifkannya. Mode yang sudah aktif tetap dapat dimatikan; buat chat baru untuk mengaktifkan kembali. Kegagalan memuat history diperlakukan konservatif. Ini mitigasi UI, bukan perbaikan lintas repository.
+
+## Setelah Platform #49 — lepas pembatasan mode
+
+Platform kini menghapus `interactionId` secara atomik ketika mode atau model berubah, dan menguji perubahan ulang setelah beberapa giliran (#44). Pembatasan UI yang hanya mengizinkan aktivasi pada chat kosong dan mengunci pemilih model dicabut. Pesan bantuan menjelaskan bahwa perubahan mode atau model memulai interaksi stateful baru dengan riwayat chat. Tes UI mencakup aktivasi setelah pesan ada dan pergantian model saat mode aktif.
