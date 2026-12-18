@@ -11,6 +11,7 @@
     <string name="preference_error">Pengaturan tidak dapat disimpan. Coba lagi.</string>
     <string name="back_to_chat">Kembali ke chat</string>
     <string name="search_history">Cari riwayat</string>
+    <string name="drawer_chat">Prompt &amp; Chat</string>
     <string name="history">Riwayat</string>
     <string name="pick_model">Pilih model</string>
     <string name="new_chat">Chat baru</string>

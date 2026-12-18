@@ -11,6 +11,7 @@
     <string name="preference_error">Could not save the setting. Try again.</string>
     <string name="back_to_chat">Back to chat</string>
     <string name="search_history">Search history</string>
+    <string name="drawer_chat">Prompts &amp; Chat</string>
     <string name="history">History</string>
     <string name="pick_model">Choose model</string>
     <string name="new_chat">New chat</string>
