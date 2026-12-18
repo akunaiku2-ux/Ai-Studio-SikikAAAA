@@ -74,7 +74,7 @@ internal fun AccountSettings(deps: UiDependencies, account: Account?) {
             style = MaterialTheme.typography.titleMedium)
         SegmentedGroup(DriveScopeMode.entries, driveMode, {
             stringResource(if (it == DriveScopeMode.DRIVE_FILE_ONLY) R.string.settings_drive_file else R.string.settings_drive_full)
-        }, { if (!pending) driveMode = it })
+        }, { driveMode = it }, enabled = !pending)
         Text(stringResource(R.string.settings_drive_permission_note))
         Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
             TextButton(enabled = activity != null && !pending, onClick = {
