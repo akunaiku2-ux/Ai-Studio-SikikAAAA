@@ -720,9 +720,9 @@ mod tests {
             .mount(&s3)
             .await;
         let redir_err = c3.read_prompt(&auth(), "p3").await.unwrap_err();
-        assert!(matches!(
-            redir_err,
-            CoreError::Internal { detail } if detail.contains("302")
-        ));
+        assert!(
+            matches!(&redir_err, CoreError::Internal { detail } if detail.contains("302")),
+            "expected Internal 302, got {redir_err:?}"
+        );
     }
 }
