@@ -1335,7 +1335,9 @@ mod tests {
             let (s, _) = l1.accept().await.unwrap();
             let mut ws = accept_async(s).await.unwrap();
             let _ = ws.next().await;
-            let _ = ws.send(Message::Text(r#"{"setupComplete":{}}"#.into())).await;
+            let _ = ws
+                .send(Message::Text(r#"{"setupComplete":{}}"#.into()))
+                .await;
             while ws.next().await.is_some() {}
         });
         let cfg1 = Arc::new(RuntimeConfig {
@@ -1345,9 +1347,15 @@ mod tests {
         });
         let closed1 = Arc::new(tokio::sync::Notify::new());
         let closed1_c = Arc::clone(&closed1);
-        let sess = connect_with_close(cfg1, &auth, make_live_cfg(), |_| {}, move || {
-            closed1_c.notify_one();
-        })
+        let sess = connect_with_close(
+            cfg1,
+            &auth,
+            make_live_cfg(),
+            |_| {},
+            move || {
+                closed1_c.notify_one();
+            },
+        )
         .await
         .unwrap();
         sess.close_now();
@@ -1368,7 +1376,9 @@ mod tests {
                 let mut ws = accept_async(s).await.unwrap();
                 let _ = ws.next().await;
                 if n == 1 {
-                    let _ = ws.send(Message::Text(r#"{"setupComplete":{}}"#.into())).await;
+                    let _ = ws
+                        .send(Message::Text(r#"{"setupComplete":{}}"#.into()))
+                        .await;
                     let _ = ws
                         .send(Message::Close(Some(CloseFrame {
                             code: CloseCode::Error,
