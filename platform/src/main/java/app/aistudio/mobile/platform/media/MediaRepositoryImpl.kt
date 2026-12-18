@@ -81,12 +81,23 @@ class MediaRepositoryImpl(
         }
         val uri: Uri = appContext.contentResolver.insert(collection, values)
             ?: throw IllegalStateException("MediaStore menolak membuat berkas baru.")
-        appContext.contentResolver.openOutputStream(uri)?.use { out ->
-            out.write(bytes)
-        } ?: throw IllegalStateException("Tidak dapat membuka berkas tujuan di MediaStore.")
-        values.clear()
-        values.put(MediaStore.MediaColumns.IS_PENDING, 0)
-        appContext.contentResolver.update(uri, values, null, null)
+        try {
+            val out = appContext.contentResolver.openOutputStream(uri)
+                ?: throw IllegalStateException("Tidak dapat membuka berkas tujuan di MediaStore.")
+            out.use { stream -> stream.write(bytes) }
+            values.clear()
+            values.put(MediaStore.MediaColumns.IS_PENDING, 0)
+            val published = appContext.contentResolver.update(uri, values, null, null)
+            if (published != 1) {
+                throw IllegalStateException("MediaStore gagal menerbitkan berkas tujuan.")
+            }
+        } catch (t: Throwable) {
+            // Baris IS_PENDING yang gagal (stream null, tulis/tutup gagal,
+            // publikasi ditolak, atau coroutine dibatalkan) dihapus agar
+            // tidak menjadi entri yatim di galeri (Issue #130).
+            runCatching { appContext.contentResolver.delete(uri, null, null) }
+            throw t
+        }
         return uri.toString()
     }
 
@@ -102,7 +113,7 @@ class MediaRepositoryImpl(
         val dir = File(baseDir, "AIStudioMobile/$typeDir")
         dir.mkdirs()
         val file = File(dir, safeName)
-        FileOutputStream(file).use { it.write(bytes) }
+        writeBytesDeletingOnFailure(file, bytes)
         return scanFile(file).toString()
     }
 
@@ -140,6 +151,20 @@ class MediaRepositoryImpl(
             else -> mimeType.substringAfterLast('/', "bin")
         }
         return "$base.$extension"
+    }
+}
+
+/**
+ * Tulis berkas biner; bila gagal di tengah (buka/tulis/tutup, termasuk
+ * pembatalan pemanggil), berkas parsial dihapus agar tidak tertinggal
+ * (Issue #130, jalur API 26–28).
+ */
+internal fun writeBytesDeletingOnFailure(file: File, bytes: ByteArray) {
+    try {
+        FileOutputStream(file).use { it.write(bytes) }
+    } catch (t: Throwable) {
+        runCatching { file.delete() }
+        throw t
     }
 }
 

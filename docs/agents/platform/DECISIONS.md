@@ -540,3 +540,58 @@ penangan tiruan Robolectric; tes baru
 memastikan tanpa penangan terlempar `CoreError` aman. Tanpa
 perubahan kontrak (tanda tangan tetap `Unit`, error lewat
 exception yang sudah ditangkap UI).
+
+## D32 — MediaStore: baris pending yatim dibersihkan, publikasi divalidasi (Issue #130, C.5.9)
+
+`saveViaMediaStore` menyisipkan baris `IS_PENDING=1` lalu
+melempar apa adanya bila stream null atau tulis/tutup gagal —
+baris pending tertinggal sebagai entri yatim di galeri; dan
+hasil `update()` penerbitan diabaikan sehingga kegagalan
+publish dilaporkan sukses. Kini seluruh penulisan+penerbitan
+dibungkus try/catch: kegagalan apa pun (termasuk pembatalan)
+menghapus baris yang baru disisipkan sebelum melempar ulang,
+dan `update` wajib mengembalikan tepat 1. Jalur berkas
+eksternal API 26–28 memperoleh helper yang sama
+(`writeBytesDeletingOnFailure`): kegagalan tulis menghapus
+berkas parsial. Tes memakai `ContentProvider` palsu
+terregister (`FakeMediaProviderForTest`): sukses (pending→
+terbit, tanpa delete), stream null, tulis gagal (`/dev/full`),
+update=0 — masing-masing memverifikasi delete tercatat; plus
+tes helper berkas untuk jalur eksternal. Kegagalan `close()`
+stream jatuh pada catch yang sama dengan kegagalan tulis
+(tested via jalur tulis). Tanpa perubahan kontrak.
+
+## D33 — Semantik templat bawaan: override + tombstone per akun; PK komposit (Issue #147, C.5.1/C.5.3/C.5.7)
+
+Issue #147 menunjukkan dua cacat pada `TemplateRepositoryImpl`:
+daftar memancarkan `(BUILTINS + user).distinctBy { id }` sehingga
+edit templat bawaan (UI mempertahankan id) tersembunyi di balik
+versi bawaan, dan hapus bawaan tidak bertahan; serta
+`TemplateEntity` ber-PK global `id` dengan upsert REPLACE sehingga
+dua akun yang menyimpan id sama saling menimpa baris (pelanggaran
+isolasi C.5.1/C.5.3).
+
+Keputusan (wilayah platform saja, tanpa perubahan kontrak — UI
+tidak perlu berubah karena mempertahankan id saat edit adalah
+persis perilaku override ini):
+
+- **Override per akun**: baris pengguna ber-id sama dengan bawaan
+  menaungi bawaan tersebut di daftar akun itu; `save` juga
+  menghapus tombstone id tersebut (kebangkitan sebagai override).
+- **Tombstone per akun**: tabel baru `template_tombstones`
+  `(accountId, templateId)` mencatat penghapusan bawaan; daftar
+  menyembunyikan bawaan yang ter-tombstone. `delete` menghapus
+  baris override bila ada lalu mencatat tombstone untuk id bawaan.
+  `signOut` ikut membersihkan tombstone akun.
+- **PK komposit** `(id, accountId)` pada `templates` (skema v4,
+  `MIGRATION_3_4` membuat ulang tabel dengan salinan baris utuh)
+  menutup penimpaan lintas akun secara struktural.
+
+Tes: `templateEdit_shadowsBuiltinForAccount`,
+`templateDelete_hidesBuiltinOnlyForAccount`,
+`templateDeleteAfterEdit_removesBuiltinCompletely`,
+`templateSaveAfterDelete_resurrectsBuiltinAsOverride`,
+`templateSameIdAcrossAccounts_doesNotOverwrite`,
+`signOut_clearsTemplateTombstones`, dan
+`migration3to4_compositePkPreservesRowsAndAllowsSameIdAcrossAccounts`
+di `RoomMigrationTest`.

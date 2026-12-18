@@ -6,11 +6,15 @@
     <string name="theme_dark">Gelap</string>
     <string name="theme_dusk">Senja</string>
     <string name="theme_oled">OLED murni</string>
+    <string name="dynamic_color_unavailable">Warna dinamis memerlukan Android 12 atau lebih baru.</string>
+    <string name="dynamic_color_palette_note">Warna dinamis tidak digunakan pada tema Senja atau OLED.</string>
+    <string name="settings_accent_dynamic_note">Warna dinamis sedang digunakan. Matikan untuk memakai aksen tersimpan.</string>
     <string name="dynamic_color">Warna dinamis</string>
     <string name="reduce_motion">Kurangi animasi</string>
     <string name="preference_error">Pengaturan tidak dapat disimpan. Coba lagi.</string>
     <string name="back_to_chat">Kembali ke chat</string>
     <string name="search_history">Cari riwayat</string>
+    <string name="drawer_chat">Prompt &amp; Chat</string>
     <string name="history">Riwayat</string>
     <string name="pick_model">Pilih model</string>
     <string name="new_chat">Chat baru</string>
@@ -121,6 +125,7 @@
     <string name="media_generate">Buat media</string>
     <string name="media_preview">Pratinjau hasil media</string>
     <string name="media_preview_failure">Pratinjau media tidak tersedia.</string>
+    <string name="media_results_temporary">Hasil bersifat sementara dan hilang saat meninggalkan atau memuat ulang layar. Simpan hasil yang diperlukan.</string>
     <string name="media_no_results">Model tidak mengembalikan hasil.</string>
     <string name="media_failure">Gagal membuat media. Periksa model dan jaringan.</string>
     <string name="media_cancelled">Pembuatan media dihentikan.</string>

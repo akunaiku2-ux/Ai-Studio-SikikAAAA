@@ -5,26 +5,35 @@ import app.aistudio.mobile.contract.RunSettings
 import app.aistudio.mobile.contract.TemplateRepository
 import app.aistudio.mobile.platform.data.db.AiStudioDatabase
 import app.aistudio.mobile.platform.data.db.TemplateEntity
+import app.aistudio.mobile.platform.data.db.TemplateTombstoneEntity
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.flatMapLatest
 import kotlinx.coroutines.flow.flowOf
-import kotlinx.coroutines.flow.map
 
 class TemplateRepositoryImpl(
     private val db: AiStudioDatabase,
     private val authProvider: AuthProvider,
 ) : TemplateRepository {
 
+    // Semantik bawaan vs pengguna (Issue #147/D33) bersifat override per akun:
+    // baris pengguna ber-id sama dengan bawaan MENIMPA versi bawaan di daftar
+    // akun tersebut (edit bawaan terlihat), dan bawaan yang tombstone-nya ada
+    // disembunyikan (hapus bawaan bertahan). Tanpa akun aktif: bawaan utuh.
     @OptIn(ExperimentalCoroutinesApi::class)
     override val templates: Flow<List<PromptTemplate>> =
         db.accountDao().observeActive().flatMapLatest { account ->
             if (account == null) {
                 flowOf(BUILTINS)
             } else {
-                db.templateDao().observeForAccount(account.id).map { user ->
-                    (BUILTINS + user.map { it.toDomain() }).distinctBy { it.id }
-                }
+                db.templateDao().observeForAccount(account.id)
+                    .combine(db.templateDao().observeTombstoneIds(account.id)) { user, tombstonedIds ->
+                        val userTemplates = user.map { it.toDomain() }
+                        val userIds = userTemplates.map { it.id }.toSet()
+                        val tombstoned = tombstonedIds.toSet()
+                        BUILTINS.filter { it.id !in userIds && it.id !in tombstoned } + userTemplates
+                    }
             }
         }
 
@@ -42,14 +51,21 @@ class TemplateRepositoryImpl(
                 settings = t.settings,
             ),
         )
+        // Menyimpan id yang sebelumnya dihapus (termasuk bawaan) membangkitkan
+        // templat itu sebagai override pengguna akun ini.
+        db.templateDao().deleteTombstone(accountId, t.id)
     }
 
     override suspend fun delete(id: String) {
-        // Templat bawaan tidak ada di Room; delete hanya berdampak pada templat
-        // pengguna milik akun aktif (isolasi per akun, C.5.3) — tanpa akun
-        // aktif tidak ada yang boleh terhapus.
+        // Isolasi per akun (C.5.3): tanpa akun aktif tidak ada yang terhapus.
+        // Baris pengguna (termasuk override atas bawaan) dihapus; bila id itu
+        // bawaan, tombstone dicatat agar versi bawaannya ikut tersembunyi
+        // untuk akun ini — bukan muncul kembali seperti sebelumnya (#147).
         val accountId = authProvider.activeAccountId() ?: return
         db.templateDao().deleteForAccountAndId(accountId, id)
+        if (BUILTINS.any { it.id == id }) {
+            db.templateDao().upsertTombstone(TemplateTombstoneEntity(accountId = accountId, templateId = id))
+        }
     }
 
     private fun TemplateEntity.toDomain(): PromptTemplate = PromptTemplate(

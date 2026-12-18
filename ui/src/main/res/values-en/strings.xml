@@ -6,11 +6,15 @@
     <string name="theme_dark">Dark</string>
     <string name="theme_dusk">Dusk</string>
     <string name="theme_oled">Pure OLED</string>
+    <string name="dynamic_color_unavailable">Dynamic color requires Android 12 or later.</string>
+    <string name="dynamic_color_palette_note">Dynamic color is not used for Dusk or OLED themes.</string>
+    <string name="settings_accent_dynamic_note">Dynamic color is in use. Turn it off to use your saved accent.</string>
     <string name="dynamic_color">Dynamic color</string>
     <string name="reduce_motion">Reduce motion</string>
     <string name="preference_error">Could not save the setting. Try again.</string>
     <string name="back_to_chat">Back to chat</string>
     <string name="search_history">Search history</string>
+    <string name="drawer_chat">Prompts &amp; Chat</string>
     <string name="history">History</string>
     <string name="pick_model">Choose model</string>
     <string name="new_chat">New chat</string>
@@ -121,6 +125,7 @@
     <string name="media_generate">Generate media</string>
     <string name="media_preview">Generated media preview</string>
     <string name="media_preview_failure">Media preview is unavailable.</string>
+    <string name="media_results_temporary">Results are temporary and are lost when you leave or reload this screen. Save any results you need.</string>
     <string name="media_no_results">The model returned no results.</string>
     <string name="media_failure">Could not generate media. Check the model and network.</string>
     <string name="media_cancelled">Media generation stopped.</string>

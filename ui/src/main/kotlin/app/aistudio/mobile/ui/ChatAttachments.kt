@@ -12,6 +12,9 @@ import androidx.compose.runtime.*
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.semantics.LiveRegionMode
+import androidx.compose.ui.semantics.liveRegion
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.unit.dp
 import app.aistudio.mobile.contract.ChatRepository
 import app.aistudio.mobile.contract.Part
@@ -61,25 +64,30 @@ internal fun AttachmentPicker(
                     temp = created
                     created to source.write(context, created) { copyContext.ensureActive() }
                 }
-                var result: UploadEvent.Done? = null
-                chats.upload(file.absolutePath, metadata.mime, metadata.name).collect { event ->
-                    when (event) {
-                        is UploadEvent.Progress -> progress = uploadFraction(event.sentBytes, event.totalBytes)
-                        is UploadEvent.Done -> result = event
+                deliverCompletedUpload(upload = {
+                    coroutineContext.ensureActive()
+                    var result: UploadEvent.Done? = null
+                    chats.upload(file.absolutePath, metadata.mime, metadata.name).collect { event ->
+                        coroutineContext.ensureActive()
+                        when (event) {
+                            is UploadEvent.Progress -> progress = uploadFraction(event.sentBytes, event.totalBytes)
+                            is UploadEvent.Done -> result = event
+                        }
                     }
-                }
-                val done = result ?: error("Upload completed without a file URI")
-                onUploaded(PendingAttachment(UUID.randomUUID().toString(), done.name, Part.FileData(done.mimeType, done.fileUri)))
+                    result ?: error("Upload completed without a file URI")
+                }, onUploaded = onUploaded)
             } catch (e: CancellationException) {
                 throw e
             } catch (_: AttachmentLimitExceeded) {
+                coroutineContext.ensureActive()
                 error = R.string.attachment_limit
             } catch (_: Exception) {
+                coroutineContext.ensureActive()
                 error = R.string.attachment_error
             } finally {
-                withContext(kotlinx.coroutines.NonCancellable + Dispatchers.IO) { temp?.delete() }
-                job = null
-                onBusy(false)
+                cleanupAttachmentAndReset(cleanup = {
+                    try { temp?.delete() } catch (_: SecurityException) { /* Best effort. */ }
+                }, reset = { job = null; onBusy(false) })
             }
         }
         job?.start()
@@ -108,7 +116,8 @@ internal fun AttachmentPicker(
         if (job != null) {
             StudioProgress(Modifier.fillMaxWidth(), fraction = progress)
         }
-        error?.let { Text(stringResource(it), color = MaterialTheme.colorScheme.error) }
+        error?.let { Text(stringResource(it), Modifier.semantics { liveRegion = LiveRegionMode.Polite },
+            color = MaterialTheme.colorScheme.error) }
     }
     if (show) AiModalSheet({ show = false }) {
         val close = LocalSheetClose.current
@@ -125,6 +134,23 @@ internal fun AttachmentPicker(
                 catch (_: SecurityException) { error = R.string.attachment_camera_unavailable }
             }) { Text(stringResource(R.string.attachment_camera)) }
         }
+    }
+}
+
+/** A non-cooperative uploader may return after cancellation; never attach that stale result. */
+internal suspend fun deliverCompletedUpload(
+    upload: suspend () -> UploadEvent.Done,
+    onUploaded: (PendingAttachment) -> Unit,
+) {
+    val done = upload()
+    coroutineContext.ensureActive()
+    onUploaded(PendingAttachment(UUID.randomUUID().toString(), done.name, Part.FileData(done.mimeType, done.fileUri)))
+}
+
+/** Return from IO inside NonCancellable before resetting UI; a cancelled caller must not skip reset. */
+internal suspend fun cleanupAttachmentAndReset(cleanup: suspend () -> Unit, reset: () -> Unit) {
+    withContext(kotlinx.coroutines.NonCancellable) {
+        try { withContext(Dispatchers.IO) { cleanup() } } finally { reset() }
     }
 }
 

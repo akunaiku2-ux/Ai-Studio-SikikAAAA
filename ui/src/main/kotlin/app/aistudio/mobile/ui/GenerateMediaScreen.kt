@@ -29,6 +29,8 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.NonCancellable
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.ensureActive
+import kotlin.coroutines.coroutineContext
 import kotlinx.coroutines.withContext
 import java.io.File
 
@@ -97,7 +99,7 @@ internal fun GenerateMediaScreen(deps: UiDependencies, onBack: () -> Unit) {
         }
         if (busy) {
             StudioProgress(Modifier.fillMaxWidth(), fraction = progress)
-            TextButton(onClick = { generation?.cancel() }) { Text(stringResource(R.string.stop_chat)) }
+            TextButton(onClick = { notice = R.string.media_cancelled; generation?.cancel() }) { Text(stringResource(R.string.stop_chat)) }
         } else Button(enabled = request != null && !saving, onClick = {
             val task = request ?: return@Button
             notice = null
@@ -106,19 +108,22 @@ internal fun GenerateMediaScreen(deps: UiDependencies, onBack: () -> Unit) {
             generation = scope.launch(start = kotlinx.coroutines.CoroutineStart.LAZY) {
                 try {
                     deps.media.generate(task).collect { event ->
+                        coroutineContext.ensureActive()
                         when (event) {
                             is MediaEvent.Progress -> progress = event.fraction?.takeIf { it.isFinite() }?.coerceIn(0f, 1f)
                             is MediaEvent.Result -> results = results + event
                         }
                     }
+                    coroutineContext.ensureActive()
                     if (results.isEmpty()) notice = R.string.media_no_results
                 } catch (e: CancellationException) { throw e }
-                catch (e: Exception) { notice = mediaGenerationErrorMessage(e) }
+                catch (e: Exception) { coroutineContext.ensureActive(); notice = mediaGenerationErrorMessage(e) }
                 finally { generation = null }
             }
             generation?.start()
         }) { Text(stringResource(R.string.media_generate)) }
         notice?.let { Text(stringResource(it), Modifier.semantics { liveRegion = LiveRegionMode.Polite }) }
+        if (results.isNotEmpty()) Text(stringResource(R.string.media_results_temporary))
         results.forEachIndexed { index, result -> key(index) {
             MediaPreview(result, index, results.size > 1)
             Button(enabled = !saving, onClick = {
@@ -126,9 +131,10 @@ internal fun GenerateMediaScreen(deps: UiDependencies, onBack: () -> Unit) {
                 scope.launch {
                     try {
                         deps.media.saveToGallery(result.mimeType, result.bytes, "AI-Studio-${System.currentTimeMillis()}-${index + 1}")
+                        coroutineContext.ensureActive()
                         notice = R.string.media_saved
                     } catch (e: CancellationException) { throw e }
-                    catch (_: Exception) { notice = R.string.media_save_failure }
+                    catch (_: Exception) { coroutineContext.ensureActive(); notice = R.string.media_save_failure }
                     finally { saving = false }
                 }
             }) { Text(if (results.size > 1) stringResource(R.string.media_save_numbered, index + 1) else stringResource(R.string.media_save)) }

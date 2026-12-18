@@ -73,7 +73,9 @@ internal fun LiveStreamScreen(deps: UiDependencies, onBack: () -> Unit) {
             var channel: LiveChannel? = null
             try {
                 val opened = repository.start(config)
+                // Record ownership before checking cancellation so the late channel is still closed.
                 channel = opened
+                coroutineContext.ensureActive()
                 session = opened
                 opened.events.collect { event -> state = state.apply(event) }
             } catch (e: CancellationException) {
@@ -174,7 +176,7 @@ internal fun LiveStreamScreen(deps: UiDependencies, onBack: () -> Unit) {
             TextButton(onClick = { connection?.cancel() }) { Text(stringResource(R.string.live_end)) }
         }
     }
-    if (pickModel) ModelPicker(liveModels, onDismiss = { pickModel = false }, onSelectChatModel = { modelId = it }, title = R.string.pick_model, liveMode = true)
+    if (pickModel) ModelPicker(liveModels, onDismiss = { pickModel = false }, onSelectChatModel = { modelId = it }, title = R.string.pick_model, liveMode = true, selectedId = chosen?.id)
     if (pickVoice) AiModalSheet({ pickVoice = false }) {
         val close = LocalSheetClose.current
         listOf("Puck", "Charon", "Kore", "Fenrir", "Aoede").forEach { name ->

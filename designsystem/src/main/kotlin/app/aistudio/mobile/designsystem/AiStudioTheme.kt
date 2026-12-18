@@ -38,9 +38,8 @@ public fun AiStudioTheme(
     val actual = if (palette != StudioPalette.SYSTEM) palette else
         if (isSystemInDarkTheme()) StudioPalette.DARK else StudioPalette.LIGHT
     val dark = actual != StudioPalette.LIGHT
-    val useDynamic = dynamicColor && Build.VERSION.SDK_INT >= 31 &&
-        (actual == StudioPalette.LIGHT || actual == StudioPalette.DARK)
-    val colors = if (useDynamic) {
+    val useDynamic = usesDynamicColor(actual, dynamicColor, Build.VERSION.SDK_INT)
+    val colors = if (Build.VERSION.SDK_INT >= 31 && useDynamic) {
         if (dark) dynamicDarkColorScheme(context) else dynamicLightColorScheme(context)
     } else studioColors(actual, accentId)
     CompositionLocalProvider(LocalReduceAnimations provides reduceAnimations) {
@@ -85,3 +84,8 @@ internal fun studioColors(palette: StudioPalette, accentId: String): ColorScheme
         },
     )
 }
+
+/** System resolves to Light or Dark; Dusk and OLED always use the controlled palette. */
+public fun usesDynamicColor(palette: StudioPalette, enabled: Boolean, sdkInt: Int): Boolean =
+    enabled && sdkInt >= 31 &&
+        (palette == StudioPalette.SYSTEM || palette == StudioPalette.LIGHT || palette == StudioPalette.DARK)

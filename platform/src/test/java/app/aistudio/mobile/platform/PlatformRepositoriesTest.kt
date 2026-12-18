@@ -2,10 +2,18 @@ package app.aistudio.mobile.platform
 
 import android.Manifest
 import android.app.Application
+import android.content.ContentProvider
+import android.content.ContentUris
+import android.content.ContentValues
 import android.content.Context
 import android.content.Intent
 import android.content.pm.ActivityInfo
 import android.content.pm.ResolveInfo
+import android.database.Cursor
+import android.database.MatrixCursor
+import android.net.Uri
+import android.os.ParcelFileDescriptor
+import android.provider.MediaStore
 import androidx.core.content.FileProvider
 import androidx.room.Room
 import androidx.test.core.app.ApplicationProvider
@@ -36,6 +44,7 @@ import app.aistudio.mobile.platform.data.db.ChatMessageEntity
 import app.aistudio.mobile.platform.data.db.ChatSessionEntity
 import app.aistudio.mobile.platform.diagnostics.DiagnosticsRepositoryImpl
 import app.aistudio.mobile.platform.media.normalizeMimeType
+import app.aistudio.mobile.platform.media.writeBytesDeletingOnFailure
 import app.aistudio.mobile.platform.secure.SecureStore
 import kotlinx.coroutines.async
 import kotlinx.coroutines.delay
@@ -54,6 +63,7 @@ import org.junit.Test
 import org.junit.runner.RunWith
 import org.robolectric.RobolectricTestRunner
 import org.robolectric.Shadows.shadowOf
+import org.robolectric.shadows.ShadowContentResolver
 import org.robolectric.annotation.Config
 import java.io.File
 
@@ -626,6 +636,120 @@ class PlatformRepositoriesTest {
         assertEquals("image/png", normalizeMimeType(" IMAGE/PNG "))
     }
 
+    // Issue #130: baris MediaStore IS_PENDING wajib dibersihkan bila stream
+    // null, tulis gagal, atau publikasi (update) ditolak — bukan yatim abadi.
+    @Test
+    fun saveToGallery_success_publishesPendingRow() = runBlocking {
+        val provider = installFakeMediaProvider()
+        val uri = deps().media.saveToGallery("image/png", byteArrayOf(1, 2, 3), "foto")
+        assertTrue(uri.startsWith("content://media"))
+        assertEquals(1, provider.insertedValues.size)
+        assertEquals(
+            1,
+            provider.insertedValues.single().getAsInteger(MediaStore.MediaColumns.IS_PENDING),
+        )
+        assertEquals(1, provider.updateValues.size)
+        assertEquals(
+            0,
+            provider.updateValues.single().getAsInteger(MediaStore.MediaColumns.IS_PENDING),
+        )
+        assertTrue(provider.deletedUris.isEmpty())
+    }
+
+    @Test
+    fun saveToGallery_openFailure_deletesPendingRow() = runBlocking {
+        val provider = installFakeMediaProvider()
+        provider.failOpen = true
+        try {
+            deps().media.saveToGallery("image/png", byteArrayOf(1), "foto")
+            fail("buka stream yang gagal harus terpropagasi")
+        } catch (e: java.io.FileNotFoundException) {
+            // Provider menolak membuka stream (FNFE) — platform membersihkan
+            // baris pending lalu meneruskan kegagalan apa adanya.
+        }
+        assertEquals(1, provider.deletedUris.size)
+        assertTrue(provider.updateValues.isEmpty())
+    }
+
+    @Test
+    fun saveToGallery_writeFailure_deletesPendingRow() = runBlocking {
+        val provider = installFakeMediaProvider()
+        provider.failWrite = true
+        try {
+            deps().media.saveToGallery("image/png", byteArrayOf(1, 2, 3), "foto")
+            fail("tulis yang gagal harus terpropagasi")
+        } catch (e: java.io.IOException) {
+            // ENOSPC dari /dev/full — kegagalan tulis asli, bukan yatim.
+        }
+        assertEquals(1, provider.deletedUris.size)
+        assertTrue(provider.updateValues.isEmpty())
+    }
+
+    @Test
+    fun saveToGallery_publishRejected_deletesPendingRow() = runBlocking {
+        val provider = installFakeMediaProvider()
+        provider.updateResult = 0
+        try {
+            deps().media.saveToGallery("image/png", byteArrayOf(1), "foto")
+            fail("update publikasi 0 harus gagal")
+        } catch (e: IllegalStateException) {
+            assertEquals("MediaStore gagal menerbitkan berkas tujuan.", e.message)
+        }
+        assertEquals(1, provider.deletedUris.size)
+    }
+
+    // Issue #130: jalur berkas eksternal (API 26–28) — kegagalan tulis tidak
+    // menyisakan berkas parsial.
+    @Test
+    fun writeExternalBytes_failureLeavesNoPartialFile() {
+        val dir = File(context.cacheDir, "uji-media-gagal").apply {
+            deleteRecursively()
+            mkdirs()
+        }
+        try {
+            val blocker = File(dir, "penghalang").apply { writeText("x") }
+            val target = File(blocker, "berkas.bin")
+            try {
+                writeBytesDeletingOnFailure(target, byteArrayOf(1, 2, 3))
+                fail("target tak tertuliskah harus gagal")
+            } catch (e: java.io.IOException) {
+                assertEquals(false, target.exists())
+            }
+        } finally {
+            dir.deleteRecursively()
+        }
+    }
+
+    @Test
+    fun writeExternalBytes_successWritesAllBytes() {
+        val dir = File(context.cacheDir, "uji-media-sukses").apply {
+            deleteRecursively()
+            mkdirs()
+        }
+        try {
+            val target = File(dir, "berkas.bin")
+            writeBytesDeletingOnFailure(target, byteArrayOf(9, 8, 7))
+            assertTrue(target.readBytes().contentEquals(byteArrayOf(9, 8, 7)))
+        } finally {
+            dir.deleteRecursively()
+        }
+    }
+
+    private fun installFakeMediaProvider(): FakeMediaProviderForTest {
+        val provider = FakeMediaProviderForTest()
+        // attachInfo eksplisit ber-authority: registerProviderInternal versi
+        // Robolectric ini tidak mengisi authority pada ProviderInfo sehingga
+        // transport menolak dengan SecurityException.
+        val info = android.content.pm.ProviderInfo().apply {
+            authority = "media"
+            packageName = context.packageName
+            name = FakeMediaProviderForTest::class.java.name
+        }
+        provider.attachInfo(context, info)
+        ShadowContentResolver.registerProviderInternal("media", provider)
+        return provider
+    }
+
     // Issue #16.4: close() menutup channel inti (NonCancellable) sebelum scope batal.
     @Test
     fun liveClose_closesUnderlyingChannel() = runBlocking {
@@ -768,6 +892,123 @@ class PlatformRepositoriesTest {
         assertTrue(ids.contains("builtin-ringkas"))
     }
 
+    // Issue #147: edit templat bawaan (UI mempertahankan id) menaungi versi
+    // bawaan untuk akun itu — bukan tersembunyi di balik presedensi bawaan.
+    @Test
+    fun templateEdit_shadowsBuiltinForAccount() = runBlocking {
+        seedActiveAccount()
+        val deps = deps()
+        deps.templates.save(
+            PromptTemplate(
+                id = "builtin-ringkas", title = "Ringkas versi saya", category = "Produktivitas",
+                systemInstruction = null, userPrompt = "Ringkas gaya saya:", settings = RunSettings(),
+            ),
+        )
+        val templates = deps.templates.templates.first()
+        val ringkas = templates.filter { it.id == "builtin-ringkas" }
+        assertEquals(1, ringkas.size)
+        assertEquals("Ringkas versi saya", ringkas.single().title)
+        assertTrue(templates.any { it.id == "builtin-formal" })
+    }
+
+    // Issue #147: menghapus templat bawaan menyembunyikannya untuk akun itu
+    // saja (tombstone per akun) — akun lain tetap melihat bawaan utuh.
+    @Test
+    fun templateDelete_hidesBuiltinOnlyForAccount() = runBlocking {
+        seedActiveAccount()
+        insertAccount("acc-2", "dua@contoh.id", active = false)
+        val deps = deps()
+
+        deps.templates.delete("builtin-ringkas")
+        assertTrue(deps.templates.templates.first().none { it.id == "builtin-ringkas" })
+        assertTrue(deps.templates.templates.first().any { it.id == "builtin-formal" })
+
+        deps.accounts.switchTo("acc-2")
+        assertTrue(deps.templates.templates.first().any { it.id == "builtin-ringkas" })
+    }
+
+    // Issue #147: edit lalu hapus bawaan menghilangkan templat itu sepenuhnya
+    // (baris override terhapus DAN tombstone mencegah bawaan muncul kembali).
+    @Test
+    fun templateDeleteAfterEdit_removesBuiltinCompletely() = runBlocking {
+        seedActiveAccount()
+        val deps = deps()
+        deps.templates.save(
+            PromptTemplate(
+                id = "builtin-ringkas", title = "Suntingan", category = "Produktivitas",
+                systemInstruction = null, userPrompt = "X", settings = RunSettings(),
+            ),
+        )
+        deps.templates.delete("builtin-ringkas")
+        assertTrue(deps.templates.templates.first().none { it.id == "builtin-ringkas" })
+    }
+
+    // Issue #147: menyimpan ulang id bawaan yang sudah dihapus membangkitkannya
+    // sebagai override pengguna (tombstone dibersihkan oleh save).
+    @Test
+    fun templateSaveAfterDelete_resurrectsBuiltinAsOverride() = runBlocking {
+        seedActiveAccount()
+        val deps = deps()
+        deps.templates.delete("builtin-formal")
+        assertTrue(deps.templates.templates.first().none { it.id == "builtin-formal" })
+
+        deps.templates.save(
+            PromptTemplate(
+                id = "builtin-formal", title = "Formal versi saya", category = "Menulis",
+                systemInstruction = null, userPrompt = "Y", settings = RunSettings(),
+            ),
+        )
+        val formal = deps.templates.templates.first().single { it.id == "builtin-formal" }
+        assertEquals("Formal versi saya", formal.title)
+    }
+
+    // Issue #147: PK komposit (id, accountId) — templat ber-id sama di dua akun
+    // tidak lagi saling menimpa lintas akun (sebelumnya PK global + REPLACE).
+    @Test
+    fun templateSameIdAcrossAccounts_doesNotOverwrite() = runBlocking {
+        seedActiveAccount()
+        insertAccount("acc-2", "dua@contoh.id", active = false)
+        val deps = deps()
+
+        deps.templates.save(
+            PromptTemplate(
+                id = "t-bersama", title = "Punya Satu", category = "Umum",
+                systemInstruction = null, userPrompt = "Satu", settings = RunSettings(),
+            ),
+        )
+        deps.accounts.switchTo("acc-2")
+        deps.templates.save(
+            PromptTemplate(
+                id = "t-bersama", title = "Punya Dua", category = "Umum",
+                systemInstruction = null, userPrompt = "Dua", settings = RunSettings(),
+            ),
+        )
+        assertEquals(
+            "Punya Dua",
+            deps.templates.templates.first().single { it.id == "t-bersama" }.title,
+        )
+
+        deps.accounts.switchTo("acc-1")
+        assertEquals(
+            "Punya Satu",
+            deps.templates.templates.first().single { it.id == "t-bersama" }.title,
+        )
+    }
+
+    // Issue #147: signOut menghapus tombstone akun — akun yang sama masuk lagi
+    // melihat templat bawaan utuh (tidak ada status hapus yang tertinggal).
+    @Test
+    fun signOut_clearsTemplateTombstones() = runBlocking {
+        seedActiveAccount()
+        val deps = deps()
+        deps.templates.delete("builtin-belajar")
+        assertTrue(deps.templates.templates.first().none { it.id == "builtin-belajar" })
+
+        deps.accounts.signOut("acc-1")
+        insertAccount("acc-1", "satu@contoh.id", active = true)
+        assertTrue(deps.templates.templates.first().any { it.id == "builtin-belajar" })
+    }
+
     // Issue #44: ganti mode Interactions (atau model) me-reset interactionId tersimpan;
     // giliran pertama setelah reset memulai interaksi stateful baru (previous=null).
     @Test
@@ -807,4 +1048,66 @@ class PlatformRepositoriesTest {
             updatedAtMillis = updatedAtMillis,
             driveFileId = driveFileId,
         )
+}
+
+/**
+ * Provider MediaStore palsu deterministik untuk tes Issue #130: mencatat
+ * insert/update/delete dan menyuntikkan kegagalan buka-stream (FNFE →
+ * openOutputStream null), tulis (/dev/full → ENOSPC), dan update=0.
+ */
+private class FakeMediaProviderForTest : ContentProvider() {
+    var failOpen: Boolean = false
+    var failWrite: Boolean = false
+    var updateResult: Int = 1
+
+    val insertedValues = mutableListOf<ContentValues>()
+    val updateValues = mutableListOf<ContentValues>()
+    val deletedUris = mutableListOf<Uri>()
+    private var nextId = 1
+
+    override fun onCreate(): Boolean = true
+
+    override fun insert(uri: Uri, values: ContentValues?): Uri {
+        // Salin: pemanggil memakai ulang ContentValues yang sama untuk update.
+        insertedValues.add(ContentValues(values ?: ContentValues()))
+        return ContentUris.withAppendedId(uri, nextId++.toLong())
+    }
+
+    override fun update(
+        uri: Uri,
+        values: ContentValues?,
+        selection: String?,
+        selectionArgs: Array<out String>?,
+    ): Int {
+        updateValues.add(ContentValues(values ?: ContentValues()))
+        return updateResult
+    }
+
+    override fun delete(uri: Uri, selection: String?, selectionArgs: Array<out String>?): Int {
+        deletedUris.add(uri)
+        return 1
+    }
+
+    override fun query(
+        uri: Uri,
+        projection: Array<out String>?,
+        selection: String?,
+        selectionArgs: Array<out String>?,
+        sortOrder: String?,
+    ): Cursor = MatrixCursor(arrayOf(MediaStore.MediaColumns._ID))
+
+    override fun getType(uri: Uri): String? = null
+
+    override fun openFile(uri: Uri, mode: String): ParcelFileDescriptor {
+        if (failOpen) throw java.io.FileNotFoundException("stream dipaksa null oleh tes")
+        return if (failWrite) {
+            ParcelFileDescriptor.open(File("/dev/full"), ParcelFileDescriptor.MODE_WRITE_ONLY)
+        } else {
+            val tmp = File.createTempFile("media-fake", ".bin")
+            ParcelFileDescriptor.open(
+                tmp,
+                ParcelFileDescriptor.MODE_CREATE or ParcelFileDescriptor.MODE_WRITE_ONLY,
+            )
+        }
+    }
 }

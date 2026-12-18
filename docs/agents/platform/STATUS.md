@@ -159,3 +159,18 @@ ditulis di `FINAL_REPORT.md` setelah CI memberi bukti.
   kegagalan persiapan/penangan/keamanan terpropagasi sebagai
   `CoreError` generik tanpa path/konten, sehingga UI dapat
   memberi umpan balik.
+
+## Lanjutan — Issue #147 (D33)
+
+- Templat bawaan kini berperilaku override per akun: edit bawaan
+  tampil sebagai versi akun itu, hapus bawaan bertahan lewat
+  tombstone, dan PK komposit `(id, accountId)` (Room v4) menutup
+  penimpaan templat antar-akun ber-id sama. Treaty 0002
+  (`supportsLive`) terverifikasi sudah terpasang penuh di `main`
+  (D29) — sesi ini tidak mengubahnya.
+
+## Lanjutan — Issue #130 (D32)
+
+- Simpan galeri bersih saat gagal: baris MediaStore pending
+  dihapus pada kegagalan stream/tulis/publikasi, hasil
+  `update` divalidasi, dan berkas parsial jalur lama dihapus.
