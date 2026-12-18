@@ -24,7 +24,6 @@ internal fun RunSettingsSheet(
     models: List<ModelInfo>,
     saving: Boolean,
     failed: Boolean,
-    canEnableInteractions: Boolean,
     onDismiss: () -> Unit,
     onSave: (ChatSession, () -> Unit) -> Unit,
 ) {
@@ -45,13 +44,8 @@ internal fun RunSettingsSheet(
                 0 -> {
                     Text(model?.displayName ?: session.model)
                     SettingsField(form.system, { form.system = it }, R.string.run_system_instruction)
-                    ToolSwitch(R.string.run_interactions, form.useInteractions,
-                        enabled = form.useInteractions || session.useInteractionsApi || canEnableInteractions) {
-                        form.useInteractions = it
-                    }
-                    Text(stringResource(if (canEnableInteractions || session.useInteractionsApi)
-                        R.string.run_interactions_note else R.string.run_interactions_new_chat),
-                        style = MaterialTheme.typography.bodySmall)
+                    ToolSwitch(R.string.run_interactions, form.useInteractions) { form.useInteractions = it }
+                    Text(stringResource(R.string.run_interactions_note), style = MaterialTheme.typography.bodySmall)
                 }
                 1 -> {
                     SettingsField(form.temperature, { form.temperature = it }, R.string.run_temperature)
@@ -125,8 +119,7 @@ internal fun RunSettingsSheet(
             }
             if (!form.valid(toolsSupported, thinkingSupported)) Text(stringResource(R.string.run_invalid), color = MaterialTheme.colorScheme.error)
             if (failed) Text(stringResource(R.string.preference_error), color = MaterialTheme.colorScheme.error)
-            val interactionAllowed = !form.useInteractions || session.useInteractionsApi || canEnableInteractions
-            Button(enabled = interactionAllowed && form.valid(toolsSupported, thinkingSupported) && !saving, onClick = {
+            Button(enabled = form.valid(toolsSupported, thinkingSupported) && !saving, onClick = {
                 form.applyTo(session, toolsEditable = toolsSupported,
                     mediaEditable = model?.supportsMediaResolution == true, safetyEditable = model?.supportsSafetySettings == true,
                     thinkingEditable = thinkingSupported)?.let { onSave(it, close) }

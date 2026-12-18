@@ -126,7 +126,7 @@ private fun AccountPrompts(deps: UiDependencies, accountId: String, appliedSessi
         Scaffold(topBar = {
             TopAppBar(
                 title = {
-                    TextButton(enabled = !changingModel && activeSession?.useInteractionsApi != true, onClick = { picker = true }) {
+                    TextButton(enabled = !changingModel, onClick = { picker = true }) {
                         val label = if (activeSession != null) {
                             models.firstOrNull { it.id == activeSession.model }?.displayName ?: activeSession.model
                         } else model?.displayName ?: stringResource(R.string.pick_model)
@@ -161,10 +161,6 @@ private fun AccountPrompts(deps: UiDependencies, accountId: String, appliedSessi
         }) { padding ->
             Column(Modifier.fillMaxSize().padding(padding).imePadding()) {
                 error?.let { Text(stringResource(it), color = MaterialTheme.colorScheme.error) }
-                if (activeSession?.useInteractionsApi == true) {
-                    Text(stringResource(R.string.run_interactions_model_locked), Modifier.padding(horizontal = 16.dp),
-                        style = MaterialTheme.typography.bodySmall)
-                }
                 val id = sessionId
                 if (id == null) {
                     Text(stringResource(if (model == null) R.string.chat_no_models else R.string.chat_start),
@@ -177,12 +173,8 @@ private fun AccountPrompts(deps: UiDependencies, accountId: String, appliedSessi
         }
     }
     if (settingsOpen && activeSession != null) {
-        val historyEmpty by produceState<Boolean?>(null, deps.chats, activeSession.id) {
-            deps.chats.messages(activeSession.id).catch { value = null }.collect { value = it.isEmpty() }
-        }
         RunSettingsSheet(
         session = activeSession, models = models, saving = saving, failed = saveFailed,
-        canEnableInteractions = historyEmpty == true,
         onDismiss = { settingsOpen = false; saveFailed = false },
         onSave = { updated, close ->
             saving = true
