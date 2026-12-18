@@ -54,9 +54,21 @@ internal class FakeUiDependencies(scenario: CatalogScenario, private val context
         override suspend fun refresh() { models.value = demoModels }
     }
     override val templates = object : TemplateRepository {
-        override val templates = MutableStateFlow<List<PromptTemplate>>(emptyList())
-        override suspend fun save(t: PromptTemplate) { templates.update { (it + t).associateBy { v -> v.id }.values.toList() } }
-        override suspend fun delete(id: String) { templates.update { list -> list.filterNot { it.id == id } } }
+        private val stores = MutableStateFlow<Map<String, List<PromptTemplate>>>(emptyMap())
+        override val templates: Flow<List<PromptTemplate>> = combine(activeId, stores) { owner, data ->
+            owner?.let(data::get).orEmpty()
+        }
+        override suspend fun save(t: PromptTemplate) {
+            val owner = activeId.value ?: throw CoreError.Unauthorized("No demo account")
+            stores.update { data ->
+                val list = data[owner].orEmpty()
+                data + (owner to (list + t).associateBy { it.id }.values.toList())
+            }
+        }
+        override suspend fun delete(id: String) {
+            val owner = activeId.value ?: return
+            stores.update { data -> data + (owner to data[owner].orEmpty().filterNot { it.id == id }) }
+        }
     }
     override val library = object : LibraryRepository {
         override val syncState = MutableStateFlow("idle")
