@@ -308,6 +308,16 @@ jobs:
               hits = [l for l in p.read_text(errors="replace").splitlines() if needle in l]
               return "\n".join(hits[:limit]) if hits else "(tidak ditemukan)"
 
+          def around(path, needle="What went wrong", after=18):
+              p = pathlib.Path(path)
+              if not p.exists():
+                  return f"(tidak ada: {path})"
+              lines = p.read_text(errors="replace").splitlines()
+              for i, l in enumerate(lines):
+                  if needle in l:
+                      return "\n".join(lines[max(0, i - 2): i + after])
+              return "(tidak ditemukan)"
+
           def test_summaries():
               import xml.etree.ElementTree as ET
               out = []
