@@ -38,6 +38,9 @@
     <string name="model_filter_media">Media</string>
     <string name="no_matching_models">Tidak ada model yang sesuai.</string>
     <string name="media_model_note">Model media tidak dapat digunakan untuk chat.</string>
+    <string name="account_picker_item">%1$s · %2$s</string>
+    <string name="account_picker_active">%1$s · %2$s · Aktif</string>
+    <string name="account_switch_failed">Tidak dapat beralih akun. Coba lagi.</string>
     <string name="switch_account">Ganti akun</string>
     <string name="account_isolation">API Key dan cache dipisahkan untuk tiap akun.</string>
     <string name="run_settings">Setelan eksekusi</string>
