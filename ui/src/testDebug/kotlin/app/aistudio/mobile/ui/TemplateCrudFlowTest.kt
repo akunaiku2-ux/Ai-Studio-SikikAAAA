@@ -41,7 +41,7 @@ class TemplateCrudFlowTest {
         compose.onNodeWithText(text(R.string.templates_category)).performTextInput("Writing")
         compose.onNodeWithText(text(R.string.run_system_instruction)).performTextInput("Be concise")
         compose.onNodeWithText(text(R.string.composer_hint)).performTextInput("Draft prompt")
-        dialogAction(R.string.run_save).performScrollTo().performClick()
+        dialogAction(R.string.run_save).performClick()
         compose.waitUntil(10_000) { compose.onAllNodesWithText("Example").fetchSemanticsNodes().isNotEmpty() }
 
         val search = compose.onNodeWithText(text(R.string.templates_search))
@@ -54,7 +54,7 @@ class TemplateCrudFlowTest {
         action(R.string.templates_edit).performScrollTo().performClick()
         compose.onNodeWithText(text(R.string.templates_name)).performTextClearance()
         compose.onNodeWithText(text(R.string.templates_name)).performTextInput("Revised")
-        dialogAction(R.string.run_save).performScrollTo().performClick()
+        dialogAction(R.string.run_save).performClick()
         compose.waitUntil(10_000) { compose.onAllNodesWithText("Revised").fetchSemanticsNodes().isNotEmpty() }
         action(R.string.templates_apply).performScrollTo().performClick()
         compose.waitUntil(10_000) { opened != null }
