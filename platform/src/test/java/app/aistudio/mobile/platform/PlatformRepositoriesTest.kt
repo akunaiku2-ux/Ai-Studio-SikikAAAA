@@ -20,6 +20,11 @@ import app.aistudio.mobile.contract.UiDependencies
 import app.aistudio.mobile.platform.data.db.AccountEntity
 import app.aistudio.mobile.platform.data.db.AiStudioDatabase
 import app.aistudio.mobile.platform.fake.FakeCoreGateway
+import android.os.Looper
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.LifecycleRegistry
+import androidx.lifecycle.ProcessLifecycleOwner
+import app.aistudio.mobile.contract.PromptTemplate
 import app.aistudio.mobile.contract.ToolsConfig
 import app.aistudio.mobile.platform.data.AuthProvider
 import app.aistudio.mobile.platform.data.db.ChatMessageEntity
@@ -417,6 +422,44 @@ class PlatformRepositoriesTest {
         assertEquals(false, fast.supportsThinkingLevels)
         val media = models.single { it.id == "fake-media" }
         assertTrue(media.supportsMediaResolution)
+    }
+
+    // C.5.8: aplikasi masuk latar menutup sesi Live (channel inti ikut tertutup).
+    @Test
+    fun liveSession_closesWhenAppBackgrounded() {
+        val app = context.applicationContext as Application
+        runBlocking {
+            seedActiveAccount()
+            shadowOf(app).grantPermissions(Manifest.permission.RECORD_AUDIO)
+            val channel = deps().live.start(LiveConfig(model = "fake-smart"))
+            // ProcessLifecycleOwner 2.10 tidak mengekspos handleLifecycleEvent publik;
+            // registry-nya yang dibuka (handleLifecycleEvent di LifecycleRegistry publik).
+            val registry = ProcessLifecycleOwner.get().lifecycle as LifecycleRegistry
+            registry.handleLifecycleEvent(Lifecycle.Event.ON_CREATE)
+            registry.handleLifecycleEvent(Lifecycle.Event.ON_START)
+            registry.handleLifecycleEvent(Lifecycle.Event.ON_STOP)
+            shadowOf(Looper.getMainLooper()).idle()
+            assertEquals(true, fake.lastLiveChannel?.closed)
+            channel.close()
+        }
+    }
+
+    // C.5.7: templat bawaan selalu hadir berdampingan dengan templat pengguna.
+    @Test
+    fun templates_includeBuiltinsAndUserTemplates() = runBlocking {
+        seedActiveAccount()
+        val deps = deps()
+        var ids = deps.templates.templates.first().map { it.id }
+        assertTrue(ids.contains("builtin-ringkas"))
+        deps.templates.save(
+            PromptTemplate(
+                id = "t-pengguna", title = "Milikku", category = "Umum",
+                systemInstruction = null, userPrompt = "Halo", settings = RunSettings(),
+            ),
+        )
+        ids = deps.templates.templates.first().map { it.id }
+        assertTrue(ids.contains("t-pengguna"))
+        assertTrue(ids.contains("builtin-ringkas"))
     }
 
     private fun app.aistudio.mobile.platform.data.db.ChatSessionEntity.toDomain() =
