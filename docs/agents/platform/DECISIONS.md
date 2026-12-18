@@ -595,3 +595,34 @@ Tes: `templateEdit_shadowsBuiltinForAccount`,
 `signOut_clearsTemplateTombstones`, dan
 `migration3to4_compositePkPreservesRowsAndAllowsSameIdAcrossAccounts`
 di `RoomMigrationTest`.
+
+## D34 — Artefak ter-scope akun aktif di repository (Issue #165, C.5.1/C.5.3/C.5.10)
+
+`ArtifactRepositoryImpl` tidak menerima `AuthProvider`:
+`artifactsOf(sessionId)` dan `export(sessionId)` memfilter hanya
+`sessionId` meski `ArtifactEntity` ber-`accountId`, sehingga id
+sesi lama/akun lain yang sampai ke repository dapat membaca atau
+mengekspor artefak akun lain.
+
+Keputusan (platform saja, tanpa perubahan kontrak; pola guard
+sama dengan D27/D30): repository menerima `AuthProvider`;
+`artifactsOf` mengikuti akun aktif via `flatMapLatest` atas
+`observeActive()` (kosong tanpa akun aktif) ke query baru
+`observeForSessionAndAccount`; `export` menolak tanpa akun aktif
+("Belum ada akun aktif.") dan menolak sesi tak dikenal/milik akun
+lain sebagai "Sesi tidak ditemukan.", lalu membaca
+`listForSessionAndAccount`. Query lama session-only di `ArtifactDao`
+dihapus (tanpa pemakai lain). ZIP kini ditulis ke berkas `.tmp`
+lalu diganti-atomik (`renameTo`, fallback salin+tindih, `.tmp`
+dibersihkan saat gagal) — kegagalan tulis tak meninggalkan ZIP
+parsial di jalur final; pergantian akun selama penulisan
+memvalidasi ulang akun aktif sebelum URI diserahkan dan menghapus
+ZIP bila berubah. Nama berkas ZIP mensterilkan `sessionId`.
+
+Tes: `artifactsOf_scopedToActiveAccountAndFollowsSwitch`,
+`artifactsOf_withoutActiveAccount_empty`,
+`artifactsOf_unknownSession_empty`,
+`export_otherAccountSession_throwsNotFound`,
+`export_unknownSession_throwsNotFound`,
+`export_withoutActiveAccount_throws`,
+`export_ownerSession_succeedsWithoutTmpLeftovers`.

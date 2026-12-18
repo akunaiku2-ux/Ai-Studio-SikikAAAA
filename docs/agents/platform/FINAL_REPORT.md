@@ -513,3 +513,30 @@ Pada putaran yang sama terverifikasi treaty amandemen 0002
 `main` — kontrak, inti Rust, pemetaan rustbridge, cache Room
 v3, mapping platform, fake, dan konsumsi UI — sehingga sesi
 ini tidak mengubahnya.
+
+## Addendum-13 — Issue #165: artefak ter-scope akun aktif (D34)
+
+Audit lanjutan atas issue terbuka platform menemukan
+`ArtifactRepositoryImpl` membaca dan mengekspor artefak hanya
+berdasarkan `sessionId` tanpa `AuthProvider`, meski
+`ArtifactEntity` memiliki `accountId` — id sesi lama atau milik
+akun lain yang sampai ke repository akan membaca/mengekspor
+artefak akun tersebut; guard navigasi UI bukan pemeriksaan
+otorisasi repository.
+
+Perbaikan mengikuti pola guard yang sudah mapan (D27/D30):
+repository menerima `AuthProvider`; `artifactsOf` mengikuti
+akun aktif lewat `flatMapLatest` atas aliran akun aktif
+(kosong tanpa akun) ke query DAO baru session+akun (query
+session-only lama dihapus tanpa pemakai); `export` menolak
+tanpa akun aktif dan menolak sesi tak dikenal atau milik akun
+lain dengan pesan identik "Sesi tidak ditemukan.". Sekaligus
+siklus hidup ZIP diperketat sesuai permintaan issue: berkas
+ditulis ke `.tmp` lalu diganti-atomik ke nama final (fallback
+salin+tindih; `.tmp` dibersihkan saat gagal) sehingga kegagalan
+tulis tidak meninggalkan arsip parsial, nama berkas
+mensterilkan `sessionId`, dan pergantian akun selama penulisan
+divalidasi ulang sebelum URI diserahkan (ZIP dihapus + ditolak
+bila akun berubah). Tujuh tes baru mencakup akun pemilik, akun
+lain, tanpa akun, sesi usang/tak dikenal, pergantian akun
+selama observasi, dan ketiadaan sisa `.tmp`.
