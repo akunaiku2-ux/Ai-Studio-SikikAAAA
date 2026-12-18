@@ -47,6 +47,7 @@ class StudioGoldenTest {
         assertTrue("Missing committed golden: $expectedFile", expectedFile.isFile)
         val actualFile = File("build/golden-actual", name)
         actualFile.parentFile.mkdirs()
+        assertTrue("Cannot clear old capture: $actualFile", !actualFile.exists() || actualFile.delete())
         compose.onNodeWithTag("golden").captureRoboImage(actualFile.path)
         assertTrue("Capture not written: $actualFile", actualFile.isFile)
         val expected = requireNotNull(BitmapFactory.decodeFile(expectedFile.absolutePath)) { "Invalid golden: $expectedFile" }
