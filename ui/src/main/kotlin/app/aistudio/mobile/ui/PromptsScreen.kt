@@ -85,7 +85,7 @@ private fun AccountPrompts(deps: UiDependencies, accountId: String, appliedSessi
     val allSessionsFlow = remember(deps.chats) { deps.chats.sessions().catch { emit(emptyList()) } }
     val allSessions by allSessionsFlow.collectAsState(emptyList())
     val activeSession = allSessions.firstOrNull { it.id == sessionId }
-    val model = models.firstOrNull { it.id == selectedModel } ?: models.firstOrNull { !it.isMedia }
+    val model = models.firstOrNull { it.id == selectedModel && !it.isMedia } ?: models.firstOrNull { !it.isMedia }
 
     ModalNavigationDrawer(drawerState = drawer, drawerContent = {
         ModalDrawerSheet {
@@ -207,6 +207,7 @@ private fun AccountPrompts(deps: UiDependencies, accountId: String, appliedSessi
     }
     if (picker) ModelPicker(models, onDismiss = { picker = false },
         title = if (activeSession == null) R.string.pick_model_new else R.string.pick_model_current,
+        selectedId = activeSession?.model ?: model?.id,
         onSelectChatModel = { chosen ->
             val current = activeSession
             if (current == null) selectedModel = chosen

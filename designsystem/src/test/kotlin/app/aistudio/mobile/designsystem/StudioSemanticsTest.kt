@@ -2,6 +2,11 @@ package app.aistudio.mobile.designsystem
 
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.selection.selectableGroup
+import androidx.compose.material3.Text
+import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.test.assertHeightIsAtLeast
+import androidx.compose.ui.unit.dp
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.testTag
@@ -49,6 +54,24 @@ class StudioSemanticsTest {
         compose.onNodeWithText("Terang").assertIsNotEnabled().assertIsSelected()
         compose.onNodeWithText("Gelap").assertIsNotEnabled().assertIsNotSelected()
         compose.runOnIdle { org.junit.Assert.assertEquals("Terang", selected.value) }
+    }
+
+    @Test fun lazySegmentedItemsExposeRadioSelectionAndMinimumTarget() {
+        val selected = mutableStateOf(0)
+        compose.setContent {
+            AiStudioTheme(dynamicColor = false, reduceAnimations = true) {
+                Column(Modifier.selectableGroup()) {
+                    repeat(2) { index ->
+                        SegmentedItem(selected = index == selected.value, first = index == 0, last = index == 1,
+                            enabled = true, onClick = { selected.value = index }) { Text("Choice $index") }
+                    }
+                }
+            }
+        }
+        compose.onNodeWithText("Choice 0").assertIsSelected().assertHeightIsAtLeast(48.dp)
+            .assert(SemanticsMatcher.expectValue(SemanticsProperties.Role, Role.RadioButton))
+        compose.onNodeWithText("Choice 1").assertIsNotSelected().performClick().assertIsSelected()
+        compose.onNodeWithText("Choice 0").assertIsNotSelected()
     }
 
     @Test fun reducedMotionKeepsDeterminateAndIndeterminateProgressAccessible() {
