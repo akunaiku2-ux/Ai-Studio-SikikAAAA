@@ -115,7 +115,7 @@ Autentikasi: header HTTP `x-goog-api-key` (dan header `x-goog-api-key` pada hand
 | `tokio-tungstenite` | `0.30.0` | `rustls-tls-webpki-roots` (berbagi `rustls 0.23` & `webpki-roots 0.26`, nol duplikasi tabel root CA saat runtime). |
 | `tokio` | `1` | `rt-multi-thread`, `net`, `time`, `sync`, `fs`, `io-util`, `macros`. |
 | `pulldown-cmark` | `0.13` | `default-features = false` (tanpa HTML renderer/CLI), mendukung `ENABLE_TABLES` & `ENABLE_MATH`. |
-| `aes-gcm` | `0.10` | AES-256-GCM + `aead::OsRng` (`getrandom`). |
+| `aes-gcm` | `0.10` (`features = ["zeroize"]`) | AES-256-GCM + `aead::OsRng` (`getrandom`); fitur `zeroize` aktif (PR `#142`) agar *expanded key schedule* dan *GHASH subkey* internal `Aes256Gcm` dihapus saat drop (`aes-gcm v0.10.3 [aes,alloc,default,getrandom,rand_core,zeroize]`). |
 | `sha2` / `hex` / `base64` / `zeroize` | `0.10` / `0.4` / `0.22` / `1.8` | Kriptografi & encoding murni Rust. |
 | `wiremock` / `proptest` / `tempfile` | `0.6` / `1` / `3` | Dev-dependencies untuk uji tiruan & uji berbasis properti. |
 | `net.java.dev.jna:jna` | `5.19.1` | Dirilis 2026-06-12 (`@aar` untuk Android, JAR untuk unit test JVM). |
@@ -176,5 +176,23 @@ Autentikasi: header HTTP `x-goog-api-key` (dan header `x-goog-api-key` pada hand
 - **`thoughtSignature` pada part *tool* & eksekusi kode (`gemini-api/docs/generate-content/tool-combination`, `cloud.google.com/.../rest/v1/Content`, Des 2026)**: Gemini API menyematkan `thoughtSignature` (bersama `id` / `tool_type`) pada part non-teks seperti `executableCode`, `codeExecutionResult`, `toolCall`, dan `toolResponse`. Karena itu `parse_part` tidak boleh menganggap setiap objek bertanda `thoughtSignature` sebagai part teks kosong; hanya objek yang kuncinya terbatas pada `thought`/`isThought`/`thoughtSignature` (tanpa kunci payload lain) yang boleh dipetakan ke `FfiPart::Text`.
 - **Verifikasi `tokio-tungstenite 0.30.0` vs `webpki-roots 0.26` (`docs.rs/crate/tokio-tungstenite/latest/source/Cargo.toml`, Des 2026)**: Fitur `rustls-tls-webpki-roots` pada `tokio-tungstenite 0.30.0` bergantung pada `webpki-roots = "0.26.0"`, sehingga dependensi langsung `webpki-roots = "0.26"` di `aistudio_core/Cargo.toml` tidak menggandakan bundel sertifikat akar TLS (tetap ditahan hingga `tokio-tungstenite` menaikkan versi mayornya).
 
+### Tambahan Audit Siklus-17 (2026-12-18 — Daftar Suara Prebuilt Live API & TTS, C.3.1)
+
+- **30 suara studio *prebuilt* resmi Gemini Live API & TTS** (sumber: `https://ai.google.dev/gemini-api/docs/generate-content/speech-generation` dan `https://ai.google.dev/gemini-api/docs/live-api/capabilities`, diverifikasi 2026-12-18). Berlaku pada Gemini 2.5 / 3.1 / 3.8 Live & TTS; pada `gemini-4-live` tersedia juga *Extended Voice Library* (>2.000 suara *prebuilt*) dan pada Gemini 3.8 TTS tersedia ratusan suara tambahan melalui `GET /v1beta/voices` (`type=prebuilt`), serta suara kustom `voice_...` (*voice design/replication/remixing*, TTS) dan `voicekey_...` (*stateless*, 7 hari). Di Live API (`BidiGenerateContent`), `voiceName` dikirim pada `setup.generationConfig.speechConfig.voiceConfig.prebuiltVoiceConfig.voiceName` (dan pada `gemini-3.8-live` / `gemini-4-live` mendukung `language_code` BCP-47 opsional; default `Zephyr` bila `voice_config` dikosongkan).
+
+| Suara & Karakter | Suara & Karakter | Suara & Karakter |
+| --- | --- | --- |
+| **Zephyr** — Bright | **Puck** — Upbeat | **Charon** — Informative |
+| **Kore** — Firm | **Fenrir** — Excitable | **Leda** — Youthful |
+| **Orus** — Firm | **Aoede** — Breezy | **Callirrhoe** — Easy-going |
+| **Autonoe** — Bright | **Enceladus** — Breathy | **Iapetus** — Clear |
+| **Umbriel** — Easy-going | **Algieba** — Smooth | **Despina** — Smooth |
+| **Erinome** — Clear | **Algenib** — Gravelly | **Rasalgethi** — Informative |
+| **Laomedeia** — Upbeat | **Achernar** — Soft | **Alnilam** — Firm |
+| **Schedar** — Even | **Gacrux** — Mature | **Pulcherrima** — Forward |
+| **Achird** — Friendly | **Zubenelgenubi** — Casual | **Vindemiatrix** — Gentle |
+| **Sadachbia** — Lively | **Sadaltager** — Knowledgeable | **Sulafat** — Warm |
+
+- **Native image `count > 1` (`gemini-nano-banana-*` / Gemini 3+)**: Karena `:generateContent` menolak `candidateCount > 1` dengan HTTP 400 (lihat siklus-6), mulai PR `#142` (ADR-032) `gemini/media.rs` memenuhi `count > 1` lewat permintaan sekuensial terbatas (`clamp(1, 4)`) tanpa mengirim `candidateCount`, dengan laporan `Progress` dan pembatalan langsung via `tokio::select!`.
 
 
