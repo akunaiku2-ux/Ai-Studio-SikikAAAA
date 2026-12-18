@@ -11,6 +11,7 @@ import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.unit.dp
 import app.aistudio.mobile.contract.ThemeMode
@@ -32,7 +33,8 @@ private fun Catalog() {
     var palette by rememberSaveable { mutableStateOf(StudioPalette.LIGHT) }
     var secondAccount by rememberSaveable { mutableStateOf(false) }
     var preview by rememberSaveable { mutableStateOf(false) }
-    val deps = remember(scenario) { FakeUiDependencies(scenario) }
+    val context = LocalContext.current.applicationContext
+    val deps = remember(scenario, context) { FakeUiDependencies(scenario, context) }
     LaunchedEffect(deps, palette, secondAccount) {
         val mode = when (palette) {
             StudioPalette.OLED -> ThemeMode.PURE_OLED
