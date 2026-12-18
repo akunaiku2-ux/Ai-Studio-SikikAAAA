@@ -1,0 +1,133 @@
+package app.aistudio.mobile.ui
+
+import android.app.Activity
+import androidx.camera.core.Preview
+import androidx.lifecycle.LifecycleOwner
+import app.aistudio.mobile.contract.*
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.channels.Channel
+import kotlinx.coroutines.flow.*
+
+internal class FakeUiDependencies(scenario: CatalogScenario) : UiDependencies {
+    private val activeId = MutableStateFlow<String?>(if (scenario == CatalogScenario.EMPTY) null else "primary")
+    private val accountList = MutableStateFlow(demoAccounts())
+    override val accounts = object : AccountRepository {
+        override val accounts = combine(accountList, activeId) { list, id -> list.map { it.copy(isActive = it.id == id) } }
+        override val active = accounts.map { list -> list.firstOrNull { it.isActive } }
+        override suspend fun switchTo(accountId: String) {
+            if (accountList.value.none { it.id == accountId }) throw CoreError.BadRequest("Unknown demo account")
+            activeId.value = accountId
+        }
+        override suspend fun signIn(hostActivity: Activity): Result<Account> {
+            if (accountList.value.isEmpty()) accountList.value = demoAccounts()
+            val first = accountList.value.first()
+            switchTo(first.id)
+            return Result.success(first.copy(isActive = true))
+        }
+        override suspend fun signOut(accountId: String) {
+            accountList.update { list -> list.filterNot { it.id == accountId } }
+            if (activeId.value == accountId) activeId.value = accountList.value.firstOrNull()?.id
+        }
+        override suspend fun setApiKey(accountId: String, apiKey: String): Result<Unit> {
+            if (apiKey.isBlank() || accountList.value.none { it.id == accountId }) {
+                return Result.failure(CoreError.BadRequest("Demo key empty or unknown account"))
+            }
+            accountList.update { list -> list.map { if (it.id == accountId) it.copy(hasApiKey = true) else it } }
+            return Result.success(Unit)
+        }
+        override suspend fun linkDrive(hostActivity: Activity, mode: DriveScopeMode): Result<Unit> {
+            val id = activeId.value ?: return Result.failure(CoreError.Unauthorized("No demo account"))
+            accountList.update { list -> list.map { if (it.id == id) it.copy(driveLinked = true) else it } }
+            return Result.success(Unit)
+        }
+    }
+    override val preferences = object : PreferencesRepository {
+        override val ui = MutableStateFlow(UiPreferences(dynamicColor = false))
+        override suspend fun update(transform: (UiPreferences) -> UiPreferences) { ui.update(transform) }
+    }
+    override val chats: ChatRepository = FakeChatRepository(activeId, scenario)
+    override val models = object : ModelRepository {
+        override val models = MutableStateFlow(if (scenario == CatalogScenario.EMPTY) emptyList() else demoModels)
+        override suspend fun refresh() { models.value = demoModels }
+    }
+    override val templates = object : TemplateRepository {
+        override val templates = MutableStateFlow<List<PromptTemplate>>(emptyList())
+        override suspend fun save(t: PromptTemplate) { templates.update { (it + t).associateBy { v -> v.id }.values.toList() } }
+        override suspend fun delete(id: String) { templates.update { list -> list.filterNot { it.id == id } } }
+    }
+    override val library = object : LibraryRepository {
+        override val syncState = MutableStateFlow("idle")
+        override suspend fun sync() {
+            syncState.value = "syncing"
+            try { delay(250) } finally { syncState.value = "idle" }
+        }
+        override suspend fun importJson(json: String): ChatSession = unsupported()
+        override suspend fun exportJson(sessionId: String): String = unsupported()
+    }
+    override val artifacts = object : ArtifactRepository {
+        override fun artifactsOf(sessionId: String) = flowOf(if (scenario == CatalogScenario.EMPTY) emptyList() else listOf(
+            ArtifactFile("src/Demo.kt", "kotlin", "fun main() = println(\"Halo dari katalog\")"),
+            ArtifactFile("docs/README.md", "markdown", "# Artefak demo\nContoh offline untuk File Explorer."),
+        ))
+        override suspend fun export(sessionId: String): String = unsupported()
+        override fun openInExternalBrowser(html: String): Unit = unsupported()
+    }
+    override val diagnostics = object : DiagnosticsRepository {
+        override suspend fun runDiagnostics() = listOf("Katalog" to "Demo lokal; tidak ada akses jaringan")
+    }
+    override val markdown = object : MarkdownService {
+        override fun newStream() = object : MarkdownStream {
+            private val text = StringBuilder()
+            override fun append(chunk: String): List<MdBlock> { text.append(chunk); return finish() }
+            override fun finish() = listOf(MdBlock.Paragraph(listOf(MdInline.Text(text.toString()))))
+        }
+    }
+    override val live = object : LiveRepository {
+        override suspend fun start(config: LiveConfig): LiveChannel = object : LiveChannel {
+            private val updates = Channel<LiveEvent>(Channel.BUFFERED)
+            override val events = updates.receiveAsFlow()
+            override suspend fun sendText(text: String) {
+                updates.send(LiveEvent.Transcript(text, fromUser = true))
+                if (scenario == CatalogScenario.FAILURE) {
+                    updates.send(LiveEvent.Failed(CoreError.Network("Demo offline")))
+                    updates.close()
+                } else {
+                    updates.send(LiveEvent.Transcript("Demo ${config.voiceName}: $text", fromUser = false))
+                    updates.send(LiveEvent.TurnComplete)
+                }
+            }
+            override suspend fun sendAudio(pcm16k: ByteArray) = unsupported()
+            override suspend fun sendVideoFrame(jpeg: ByteArray) = unsupported()
+            override suspend fun close() { updates.close() }
+        }
+        override fun micLevel() = flowOf(0f)
+        override fun bindCameraPreview(lifecycleOwner: LifecycleOwner, surfaceProvider: Preview.SurfaceProvider) {
+            // The catalog never opens a real camera.
+        }
+    }
+    override val media = object : MediaRepository {
+        override fun generate(req: MediaRequest): Flow<MediaEvent> = flow {
+            if (req !is MediaRequest.Image) unsupported()
+            emit(MediaEvent.Progress(null))
+            delay(if (scenario == CatalogScenario.SLOW) 1100 else 180)
+            if (scenario == CatalogScenario.FAILURE) throw CoreError.Network("Demo offline")
+            emit(MediaEvent.Result("image/png", java.util.Base64.getDecoder().decode(demoPng)))
+        }
+        override suspend fun saveToGallery(mimeType: String, bytes: ByteArray, name: String): String = unsupported()
+    }
+
+    private fun unsupported(): Nothing = throw CoreError.BadRequest("Operasi tidak tersedia di katalog offline")
+
+    private companion object {
+        val demoModel = ModelInfo("demo-chat", "Model Demo", "Respons lokal deterministik", 2048, 1024,
+            supportsThinking = false, supportsMultimodal = false, isMedia = false, isFast = true)
+        val demoModels = listOf(demoModel,
+            demoModel.copy(id = "demo-chat-alt", displayName = "Model Alternatif", supportsThinking = true, isFast = false),
+            demoModel.copy(id = "demo-image", displayName = "Gambar Demo", isMedia = true))
+        const val demoPng = "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+ip1sAAAAASUVORK5CYII="
+        fun demoAccounts() = listOf(
+            Account("primary", "Akun Demo", "demo@example.invalid", null, true, false, false),
+            Account("secondary", "Akun Kedua", "kedua@example.invalid", null, false, false, false),
+        )
+    }
+}

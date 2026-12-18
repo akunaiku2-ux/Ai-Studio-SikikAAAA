@@ -1,0 +1,137 @@
+package app.aistudio.mobile.ui
+
+import app.aistudio.mobile.contract.*
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.flow.*
+
+internal enum class CatalogScenario { NORMAL, SLOW, FAILURE, EMPTY }
+
+/** In-memory storage keyed by account. A stream captures its owner before its first suspension. */
+internal class FakeChatRepository(
+    private val accountId: StateFlow<String?>,
+    private val scenario: CatalogScenario,
+) : ChatRepository {
+    private data class AccountChats(
+        val sessions: List<ChatSession> = emptyList(),
+        val messages: Map<String, List<ChatMessage>> = emptyMap(),
+        val drafts: Map<String, String> = emptyMap(),
+    )
+
+    private val stores = MutableStateFlow<Map<String, AccountChats>>(emptyMap())
+    private val running = mutableSetOf<Pair<String, String>>()
+    private val stopped = mutableSetOf<Pair<String, String>>()
+    private var sequence = 0
+    private fun nextId() = "demo-${++sequence}"
+    private fun owner() = accountId.value ?: throw CoreError.Unauthorized("No demo account")
+    private fun state(owner: String) = stores.value[owner] ?: AccountChats()
+    private fun update(owner: String, transform: (AccountChats) -> AccountChats) {
+        stores.update { old -> old + (owner to transform(old[owner] ?: AccountChats())) }
+    }
+
+    override fun sessions(query: String?) = combine(accountId, stores) { owner, data ->
+        owner?.let(data::get)?.sessions.orEmpty().filter { query.isNullOrBlank() || it.title.contains(query, ignoreCase = true) }
+    }
+
+    override fun messages(sessionId: String) = combine(accountId, stores) { owner, data ->
+        owner?.let(data::get)?.messages?.get(sessionId).orEmpty()
+    }
+
+    override suspend fun createSession(model: String): ChatSession {
+        val owner = owner()
+        val id = nextId()
+        return ChatSession(id, "Percakapan $sequence", model, null, RunSettings(), ToolsConfig(), sequence.toLong(), null)
+            .also { session -> update(owner) { it.copy(sessions = listOf(session) + it.sessions) } }
+    }
+
+    override suspend fun updateSession(session: ChatSession) = update(owner()) { store ->
+        store.copy(sessions = store.sessions.map { if (it.id == session.id) session else it })
+    }
+
+    override suspend fun deleteSession(sessionId: String) = update(owner()) {
+        it.copy(sessions = it.sessions.filterNot { session -> session.id == sessionId },
+            messages = it.messages - sessionId, drafts = it.drafts - sessionId)
+    }
+
+    override fun send(sessionId: String, text: String, attachments: List<Part>) = flow {
+        val owner = owner()
+        checkedSession(owner, sessionId)
+        val user = message(sessionId, "user", listOf(Part.Text(text)) + attachments)
+        persist(owner, user)
+        emit(ChatUiEvent.Message(user))
+        emitAll(response(owner, message(sessionId, "model", emptyList())))
+    }
+
+    override fun regenerate(sessionId: String, messageId: String) = flow {
+        val owner = owner()
+        val previous = findMessage(owner, sessionId, messageId)
+        emitAll(response(owner, previous))
+    }
+
+    override suspend fun editAndRerun(sessionId: String, messageId: String, newText: String) = flow {
+        val owner = owner()
+        val edited = findMessage(owner, sessionId, messageId).copy(parts = listOf(Part.Text(newText)))
+        persist(owner, edited)
+        emit(ChatUiEvent.Message(edited))
+        emitAll(response(owner, message(sessionId, "model", emptyList())))
+    }
+
+    private fun checkedSession(owner: String, id: String) {
+        if (state(owner).sessions.none { it.id == id }) throw CoreError.BadRequest("Unknown demo session")
+    }
+
+    private fun findMessage(owner: String, session: String, id: String) =
+        state(owner).messages[session]?.firstOrNull { it.id == id } ?: throw CoreError.BadRequest("Unknown demo message")
+
+    private fun message(session: String, role: String, parts: List<Part>) =
+        ChatMessage(nextId(), session, role, parts, null, emptyList(), sequence.toLong())
+
+    private fun persist(owner: String, message: ChatMessage) = update(owner) { store ->
+        val old = store.messages[message.sessionId].orEmpty()
+        val next = (old + message).associateBy { it.id }.values.toList()
+        store.copy(messages = store.messages + (message.sessionId to next))
+    }
+
+    private fun response(owner: String, initial: ChatMessage) = flow {
+        val key = owner to initial.sessionId
+        running.add(key)
+        stopped.remove(key)
+        var latest = initial.copy(parts = emptyList(), isStreaming = true)
+        try {
+            for (chunk in listOf("Ini respons demo.", " Tidak ada permintaan jaringan.", " Silakan coba lagi.")) {
+                delay(if (scenario == CatalogScenario.SLOW) 1100 else 180)
+                if (key in stopped) break
+                val text = latest.parts.filterIsInstance<Part.Text>().joinToString("") { it.text } + chunk
+                latest = latest.copy(parts = listOf(Part.Text(text)))
+                emit(ChatUiEvent.Message(latest))
+                if (scenario == CatalogScenario.FAILURE) {
+                    emit(ChatUiEvent.Failure(CoreError.Network("Demo offline"), latest.copy(isStreaming = false)))
+                    return@flow
+                }
+            }
+            emit(ChatUiEvent.Message(latest.copy(isStreaming = false)))
+        } finally {
+            if (latest.parts.isNotEmpty() && state(owner).sessions.any { it.id == initial.sessionId }) {
+                persist(owner, latest.copy(isStreaming = false))
+            }
+            running.remove(key)
+            stopped.remove(key)
+        }
+    }
+
+    override suspend fun stop(sessionId: String) {
+        val key = owner() to sessionId
+        if (key in running) stopped += key
+    }
+    override suspend fun countTokens(sessionId: String, draft: String): TokenCount =
+        TokenCount(draft.splitToSequence(Regex("\\s+")).count { it.isNotBlank() })
+    override suspend fun saveDraft(sessionId: String, draft: String) = update(owner()) {
+        it.copy(drafts = it.drafts + (sessionId to draft))
+    }
+    override suspend fun loadDraft(sessionId: String) = state(owner()).drafts[sessionId].orEmpty()
+    override fun upload(localPath: String, mimeType: String, name: String) = flow {
+        emit(UploadEvent.Progress(0, 100))
+        delay(160)
+        emit(UploadEvent.Progress(100, 100))
+        emit(UploadEvent.Done("demo://attachment", mimeType, name))
+    }
+}

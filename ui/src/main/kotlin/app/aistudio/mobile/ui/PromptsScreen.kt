@@ -1,0 +1,420 @@
+package app.aistudio.mobile.ui
+
+import androidx.compose.foundation.layout.*
+import androidx.compose.foundation.gestures.scrollBy
+import androidx.compose.foundation.interaction.collectIsDraggedAsState
+import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.lazy.rememberLazyListState
+import androidx.compose.material3.*
+import androidx.compose.runtime.*
+import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.unit.dp
+import app.aistudio.mobile.contract.*
+import app.aistudio.mobile.designsystem.AiModalSheet
+import app.aistudio.mobile.designsystem.LocalSheetClose
+import app.aistudio.mobile.designsystem.TabularText
+import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.cancelAndJoin
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.flow.catch
+import kotlinx.coroutines.flow.emitAll
+import kotlinx.coroutines.launch
+
+@OptIn(ExperimentalMaterial3Api::class)
+@Composable
+internal fun PromptsScreen(deps: UiDependencies, appliedSession: String?, onAppliedSession: () -> Unit,
+    navigate: (StudioDestination) -> Unit, openArtifacts: (String) -> Unit, openSettings: (String?) -> Unit) {
+    val account by deps.accounts.active.collectAsState(null)
+    val accountId = account?.id
+    // Never reuse remembered session/composer state across accounts.
+    key(accountId) {
+        if (accountId == null) {
+            Column(Modifier.safeDrawingPadding().padding(24.dp)) {
+                Text(stringResource(R.string.no_active_account))
+                Button(onClick = { openSettings(null) }) { Text(stringResource(R.string.settings_sign_in)) }
+            }
+        } else AccountPrompts(deps, accountId, appliedSession, onAppliedSession, navigate, openArtifacts, openSettings)
+    }
+}
+
+@OptIn(ExperimentalMaterial3Api::class)
+@Composable
+private fun AccountPrompts(deps: UiDependencies, accountId: String, appliedSession: String?, onAppliedSession: () -> Unit,
+    navigate: (StudioDestination) -> Unit, openArtifacts: (String) -> Unit, openSettings: (String?) -> Unit) {
+    val accounts by deps.accounts.accounts.collectAsState(emptyList())
+    val activeAccount = accounts.firstOrNull { it.id == accountId }
+    var switching by rememberSaveable { mutableStateOf(false) }
+    val models by deps.models.models.collectAsState(emptyList())
+    var selectedModel by rememberSaveable { mutableStateOf<String?>(null) }
+    var sessionId by rememberSaveable { mutableStateOf<String?>(null) }
+    LaunchedEffect(appliedSession) {
+        if (appliedSession != null) { sessionId = appliedSession; onAppliedSession() }
+    }
+    var search by rememberSaveable { mutableStateOf("") }
+    var picker by rememberSaveable { mutableStateOf(false) }
+    var settingsOpen by rememberSaveable { mutableStateOf(false) }
+    var saving by remember { mutableStateOf(false) }
+    var saveFailed by remember { mutableStateOf(false) }
+    var creating by remember { mutableStateOf(false) }
+    var changingModel by remember { mutableStateOf(false) }
+    var error by remember { mutableStateOf<Int?>(null) }
+    val scope = rememberCoroutineScope()
+    val drawer = rememberDrawerState(DrawerValue.Closed)
+    val sessionsFlow = remember(deps.chats, search) {
+        deps.chats.sessions(search.trim().ifEmpty { null }).catch {
+            error = it.chatError()
+            emit(emptyList())
+        }
+    }
+    val sessions by sessionsFlow.collectAsState(emptyList())
+    val zone = java.time.ZoneId.systemDefault()
+    val today = java.time.LocalDate.now(zone)
+    val grouped = remember(sessions, today, zone) { groupHistory(sessions, today, zone) }
+    val allSessionsFlow = remember(deps.chats) { deps.chats.sessions().catch { emit(emptyList()) } }
+    val allSessions by allSessionsFlow.collectAsState(emptyList())
+    val activeSession = allSessions.firstOrNull { it.id == sessionId }
+    val model = models.firstOrNull { it.id == selectedModel } ?: models.firstOrNull { !it.isMedia }
+
+    ModalNavigationDrawer(drawerState = drawer, drawerContent = {
+        ModalDrawerSheet {
+            activeAccount?.let { account ->
+                TextButton(onClick = { scope.launch { drawer.close(); switching = true } }) {
+                    Column {
+                        Text(account.displayName, style = MaterialTheme.typography.titleMedium)
+                        Text(account.email, style = MaterialTheme.typography.bodySmall)
+                    }
+                }
+            }
+            OutlinedTextField(search, { search = it }, Modifier.padding(16.dp), singleLine = true,
+                label = { Text(stringResource(R.string.search_history)) })
+            LazyColumn(Modifier.weight(1f)) {
+                for ((bucket, entries) in grouped) {
+                    item(key = "history-heading-${bucket.name}") {
+                        Text(stringResource(bucket.label), Modifier.padding(horizontal = 16.dp, vertical = 8.dp),
+                            style = MaterialTheme.typography.labelLarge)
+                    }
+                    items(entries, key = { "history-session-${it.id}" }) { session ->
+                        NavigationDrawerItem(label = { Text(session.title) }, selected = session.id == sessionId,
+                            onClick = { sessionId = session.id; scope.launch { drawer.close() } })
+                    }
+                }
+            }
+            TextButton(onClick = { scope.launch { drawer.close(); navigate(StudioDestination.LIVE) } }) {
+                Text(stringResource(R.string.live_title))
+            }
+            TextButton(enabled = sessionId != null, onClick = {
+                val id = sessionId ?: return@TextButton
+                scope.launch { drawer.close(); openArtifacts(id) }
+            }) { Text(stringResource(R.string.artifacts_title)) }
+            TextButton(onClick = { scope.launch { drawer.close(); navigate(StudioDestination.MEDIA) } }) {
+                Text(stringResource(R.string.media_title))
+            }
+            TextButton(onClick = { scope.launch { drawer.close(); navigate(StudioDestination.TEMPLATES) } }) {
+                Text(stringResource(R.string.templates_title))
+            }
+            TextButton(onClick = { scope.launch { drawer.close(); openSettings(sessionId) } }) {
+                Text(stringResource(R.string.settings_account))
+            }
+        }
+    }) {
+        Scaffold(topBar = {
+            TopAppBar(
+                title = {
+                    TextButton(enabled = !changingModel, onClick = { picker = true }) {
+                        val label = if (activeSession != null) {
+                            models.firstOrNull { it.id == activeSession.model }?.displayName ?: activeSession.model
+                        } else model?.displayName ?: stringResource(R.string.pick_model)
+                        Text(label, maxLines = 1)
+                    }
+                },
+                navigationIcon = {
+                    TextButton(onClick = { scope.launch { drawer.open() } }) { Text(stringResource(R.string.history)) }
+                },
+                actions = {
+                    if (activeSession != null) TextButton(onClick = { settingsOpen = true }) {
+                        Text(stringResource(R.string.run_settings_short))
+                    }
+                    TextButton(enabled = model != null && !creating, onClick = {
+                        val chosen = model ?: return@TextButton
+                        creating = true
+                        scope.launch {
+                            try {
+                                error = null
+                                sessionId = deps.chats.createSession(chosen.id).id
+                            } catch (e: CancellationException) {
+                                throw e
+                            } catch (e: Exception) {
+                                error = e.chatError()
+                            } finally {
+                                creating = false
+                            }
+                        }
+                    }) { Text(stringResource(R.string.new_chat)) }
+                },
+            )
+        }) { padding ->
+            Column(Modifier.fillMaxSize().padding(padding).imePadding()) {
+                error?.let { Text(stringResource(it), color = MaterialTheme.colorScheme.error) }
+                val id = sessionId
+                if (id == null) {
+                    Text(stringResource(if (model == null) R.string.chat_no_models else R.string.chat_start),
+                        Modifier.padding(24.dp))
+                } else key(id) {
+                    ActiveChat(deps, id) { navigate(StudioDestination.LIVE) }
+                }
+            }
+        }
+    }
+    if (settingsOpen && activeSession != null) RunSettingsSheet(
+        session = activeSession, models = models, saving = saving, failed = saveFailed,
+        onDismiss = { settingsOpen = false; saveFailed = false },
+        onSave = { updated, close ->
+            saving = true
+            saveFailed = false
+            scope.launch {
+                try {
+                    deps.chats.updateSession(updated)
+                    close()
+                } catch (e: CancellationException) {
+                    throw e
+                } catch (_: Exception) {
+                    saveFailed = true
+                } finally {
+                    saving = false
+                }
+            }
+        },
+    )
+    if (picker) ModelPicker(models, onDismiss = { picker = false },
+        title = if (activeSession == null) R.string.pick_model_new else R.string.pick_model_current,
+        onSelectChatModel = { chosen ->
+            val current = activeSession
+            if (current == null) selectedModel = chosen
+            else if (chosen != current.model) {
+                changingModel = true
+                scope.launch {
+                    try {
+                        deps.chats.updateSession(current.copy(model = chosen))
+                    } catch (e: CancellationException) {
+                        throw e
+                    } catch (e: Exception) {
+                        error = e.chatError()
+                    } finally {
+                        changingModel = false
+                    }
+                }
+            }
+        })
+    if (switching) AiModalSheet(onDismiss = { switching = false }) {
+        val close = LocalSheetClose.current
+        Text(stringResource(R.string.switch_account), Modifier.padding(horizontal = 16.dp),
+            style = MaterialTheme.typography.titleLarge)
+        Text(stringResource(R.string.account_isolation), Modifier.padding(16.dp))
+        LazyColumn(Modifier.fillMaxWidth().padding(horizontal = 16.dp)) {
+            items(accounts, key = { it.id }) { account ->
+                TextButton(onClick = {
+                    if (accountId == account.id) close() else scope.launch {
+                        try {
+                            deps.accounts.switchTo(account.id)
+                            close()
+                        } catch (e: CancellationException) {
+                            throw e
+                        } catch (e: Exception) {
+                            error = e.chatError()
+                            close()
+                        }
+                    }
+                }) { Text(account.displayName) }
+            }
+        }
+    }
+}
+
+@Composable
+private fun ColumnScope.ActiveChat(deps: UiDependencies, sessionId: String, openLive: () -> Unit) {
+    val chats = deps.chats
+    val preferences by deps.preferences.ui.collectAsState(UiPreferences())
+    val scope = rememberCoroutineScope()
+    var draft by rememberSaveable { mutableStateOf<String?>(null) }
+    var timeline by remember { mutableStateOf(ChatTimeline()) }
+    var historyReady by remember { mutableStateOf(false) }
+    var operation by remember { mutableStateOf<Job?>(null) }
+    var stopping by remember { mutableStateOf(false) }
+    var fault by remember { mutableStateOf<Int?>(null) }
+    var tokens by remember { mutableStateOf<Int?>(null) }
+    var attachments by remember { mutableStateOf(emptyList<PendingAttachment>()) }
+    var uploading by remember { mutableStateOf(false) }
+    var awaitingSend by remember { mutableStateOf<SubmittedDraft?>(null) }
+    fun acknowledge(message: ChatMessage) {
+        val submitted = awaitingSend ?: return
+        if (submitted.matches(message)) {
+            if (draft == submitted.text) draft = ""
+            val sentIds = submitted.files.map { it.id }.toSet()
+            attachments = attachments.filterNot { it.id in sentIds }
+            awaitingSend = null
+        }
+    }
+    val listState = rememberLazyListState()
+    val visible = timeline.visible
+    var followLatest by rememberSaveable(sessionId) { mutableStateOf(true) }
+    val dragging by listState.interactionSource.collectIsDraggedAsState()
+
+    LaunchedEffect(chats, sessionId) {
+        chats.messages(sessionId).catch { fault = it.chatError() }.collect { messages ->
+            messages.forEach(::acknowledge)
+            timeline = timeline.reconcile(messages)
+            historyReady = true
+        }
+    }
+    LaunchedEffect(chats, sessionId) {
+        if (draft == null) try {
+            draft = chats.loadDraft(sessionId)
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            fault = e.chatError()
+            draft = ""
+        }
+        // Serialize writes; cancelling an in-flight write can otherwise leave an older draft persisted.
+        snapshotFlow { draft }.collect { value ->
+            if (value != null) try {
+                chats.saveDraft(sessionId, value)
+            } catch (e: CancellationException) {
+                throw e
+            } catch (e: Exception) {
+                fault = e.chatError()
+            }
+        }
+    }
+    LaunchedEffect(chats, sessionId, draft) {
+        tokens = null
+        val text = draft.orEmpty()
+        if (text.isNotBlank()) {
+            delay(400)
+            try {
+                tokens = chats.countTokens(sessionId, text).totalTokens
+            } catch (e: CancellationException) {
+                throw e
+            } catch (_: Exception) {
+                // An unavailable token estimate does not block sending.
+            }
+        }
+    }
+    LaunchedEffect(listState) {
+        snapshotFlow { dragging to listState.canScrollForward }.collect { (isDragging, canScrollForward) ->
+            if (isDragging) followLatest = !canScrollForward
+        }
+    }
+    LaunchedEffect(visible, followLatest, dragging) {
+        if (followLatest && !dragging && visible.isNotEmpty()) {
+            listState.scrollToItem(visible.lastIndex)
+            val lastSize = listState.layoutInfo.visibleItemsInfo.lastOrNull()?.size ?: 0
+            listState.scrollBy(lastSize.toFloat())
+        }
+    }
+
+    fun run(sentDraft: String? = null, sentFiles: List<PendingAttachment> = emptyList(), events: () -> Flow<ChatUiEvent>) {
+        if (operation != null || stopping) return
+        fault = null
+        timeline = timeline.copy(error = null)
+        if (sentDraft != null) {
+            awaitingSend = SubmittedDraft(sentDraft, sentFiles,
+                timeline.visible.filter { it.role == "user" }.map { it.id }.toSet())
+        }
+        operation = scope.launch(start = kotlinx.coroutines.CoroutineStart.LAZY) {
+            try {
+                events().collect { event ->
+                    timeline = timeline.apply(event)
+                    if (event is ChatUiEvent.Message) acknowledge(event.message)
+                }
+            } catch (e: CancellationException) {
+                throw e
+            } catch (e: Exception) {
+                fault = e.chatError()
+            } finally {
+                timeline = timeline.finish()
+                operation = null
+            }
+        }
+        operation?.start()
+    }
+
+    LazyColumn(Modifier.fillMaxWidth().weight(1f), state = listState,
+        contentPadding = PaddingValues(16.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
+        items(visible, key = { it.id }) { message ->
+            ChatMessageContent(message, deps.markdown, preferences.wrapCode)
+            if (!message.isStreaming) MessageActions(message, operation == null && !stopping,
+                onRegenerate = { run { chats.regenerate(sessionId, message.id) } },
+                onEdit = { newText -> run { kotlinx.coroutines.flow.flow {
+                    emitAll(chats.editAndRerun(sessionId, message.id, newText))
+                } } },
+            )
+        }
+    }
+    if (!followLatest && visible.isNotEmpty()) {
+        TextButton(onClick = { followLatest = true }, modifier = Modifier.align(Alignment.End)) {
+            Text(stringResource(R.string.chat_jump_latest))
+        }
+    }
+    val errorCode = fault ?: timeline.error?.chatError()
+    errorCode?.let { Text(stringResource(it), Modifier.padding(horizontal = 16.dp), color = MaterialTheme.colorScheme.error) }
+    tokens?.let { TabularText(stringResource(R.string.token_count, it), Modifier.padding(horizontal = 16.dp)) }
+    if (attachments.isNotEmpty()) androidx.compose.foundation.lazy.LazyRow(
+        contentPadding = PaddingValues(horizontal = 16.dp), horizontalArrangement = Arrangement.spacedBy(8.dp),
+    ) {
+        items(attachments, key = { it.id }) { item ->
+            InputChip(selected = false, enabled = operation == null, label = { Text(item.name) },
+                onClick = { attachments = attachments.filterNot { it.id == item.id } },
+                trailingIcon = { Text(stringResource(R.string.attachment_remove)) })
+        }
+    }
+    Row(verticalAlignment = Alignment.CenterVertically) {
+        AttachmentPicker(chats, enabled = operation == null && !stopping,
+            onUploaded = { attachments = attachments + it }, onBusy = { uploading = it })
+        TextButton(enabled = operation == null && !uploading && !stopping, onClick = openLive) {
+            Text(stringResource(R.string.live_title))
+        }
+    }
+    Row(Modifier.fillMaxWidth().padding(12.dp), verticalAlignment = Alignment.CenterVertically) {
+        OutlinedTextField(draft.orEmpty(), { draft = it }, Modifier.weight(1f), enabled = draft != null,
+            maxLines = 5, label = { Text(stringResource(R.string.composer_hint)) })
+        if (operation != null || stopping) {
+            Button(enabled = !stopping, onClick = {
+                val running = operation ?: return@Button
+                stopping = true
+                scope.launch {
+                    try {
+                        running.cancelAndJoin()
+                        chats.stop(sessionId)
+                    } catch (e: CancellationException) {
+                        throw e
+                    } catch (e: Exception) {
+                        fault = e.chatError()
+                    } finally {
+                        stopping = false
+                    }
+                }
+            }) { Text(stringResource(R.string.stop_chat)) }
+        } else {
+            Button(enabled = historyReady && !uploading && (!draft.isNullOrBlank() || attachments.isNotEmpty()), onClick = {
+                val text = draft.orEmpty()
+                val files = attachments
+                run(text, files) { chats.send(sessionId, text, files.map { it.part }) }
+            }) { Text(stringResource(R.string.send_chat)) }
+        }
+    }
+}
+
+private fun Throwable.chatError(): Int = when (this) {
+    is CoreError.Unauthorized, is CoreError.Forbidden -> R.string.chat_auth_error
+    is CoreError.Network, is CoreError.Timeout -> R.string.chat_network_error
+    is CoreError.RateLimited -> R.string.chat_quota_error
+    is CoreError.Cancelled -> R.string.chat_cancelled
+    else -> R.string.chat_error
+}

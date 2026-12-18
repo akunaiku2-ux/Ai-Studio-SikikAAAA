@@ -1,0 +1,176 @@
+package app.aistudio.mobile.ui
+
+import android.Manifest
+import android.content.pm.PackageManager
+import androidx.activity.compose.LocalActivity
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.contract.ActivityResultContracts
+import androidx.camera.view.PreviewView
+import androidx.compose.foundation.layout.*
+import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.items
+import androidx.compose.material3.*
+import androidx.compose.runtime.*
+import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.unit.dp
+import androidx.compose.ui.viewinterop.AndroidView
+import androidx.lifecycle.LifecycleOwner
+import app.aistudio.mobile.contract.*
+import app.aistudio.mobile.designsystem.AiModalSheet
+import app.aistudio.mobile.designsystem.LocalSheetClose
+import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.NonCancellable
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
+
+@Composable
+internal fun LiveStreamScreen(deps: UiDependencies, onBack: () -> Unit) {
+    val repository = deps.live
+    val context = LocalContext.current
+    val owner = LocalActivity.current as? LifecycleOwner
+    val scope = rememberCoroutineScope()
+    val models by deps.models.models.collectAsState(emptyList())
+    val liveModels = models.filter { !it.isMedia }
+    val micFlow = remember(repository) { repository.micLevel() }
+    val mic by micFlow.collectAsState(0f)
+    var modelId by rememberSaveable { mutableStateOf<String?>(null) }
+    var pickModel by rememberSaveable { mutableStateOf(false) }
+    var voice by rememberSaveable { mutableStateOf("Puck") }
+    var pickVoice by rememberSaveable { mutableStateOf(false) }
+    var video by rememberSaveable { mutableStateOf(false) }
+    var affective by rememberSaveable { mutableStateOf(false) }
+    var proactive by rememberSaveable { mutableStateOf(false) }
+    var draft by rememberSaveable { mutableStateOf("") }
+    var session by remember { mutableStateOf<LiveChannel?>(null) }
+    var connection by remember { mutableStateOf<Job?>(null) }
+    var requested by remember { mutableStateOf<LiveConfig?>(null) }
+    var sending by remember { mutableStateOf(false) }
+    var state by remember { mutableStateOf(LiveTranscript()) }
+    var error by remember { mutableStateOf<Int?>(null) }
+
+    fun connect(config: LiveConfig) {
+        if (connection != null) return
+        error = null
+        state = LiveTranscript()
+        connection = scope.launch(start = kotlinx.coroutines.CoroutineStart.LAZY) {
+            var channel: LiveChannel? = null
+            try {
+                val opened = repository.start(config)
+                channel = opened
+                session = opened
+                opened.events.collect { event -> state = state.apply(event) }
+            } catch (e: CancellationException) {
+                throw e
+            } catch (_: Exception) {
+                error = R.string.live_connection_error
+            } finally {
+                withContext(NonCancellable) {
+                    try { channel?.close() } catch (_: Exception) { error = R.string.live_connection_error }
+                }
+                session = null
+                connection = null
+            }
+        }
+        connection?.start()
+    }
+
+    val permission = rememberLauncherForActivityResult(ActivityResultContracts.RequestMultiplePermissions()) { granted ->
+        val config = requested
+        requested = null
+        if (config != null && livePermissions(config.withVideo).all {
+                granted[it] == true || context.checkSelfPermission(it) == PackageManager.PERMISSION_GRANTED
+            }) connect(config) else if (config != null) error = R.string.live_permission_denied
+    }
+    val chosen = liveModels.firstOrNull { it.id == modelId }
+    val active = connection != null
+    Column(Modifier.fillMaxSize().safeDrawingPadding().imePadding().padding(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+        TextButton(onClick = onBack) { Text(stringResource(R.string.back_to_chat)) }
+        Text(stringResource(R.string.live_title), style = MaterialTheme.typography.headlineMedium)
+        if (!active) {
+            Text(stringResource(R.string.live_permissions_note))
+            TextButton(enabled = liveModels.isNotEmpty(), onClick = { pickModel = true }) {
+                Text(chosen?.displayName ?: stringResource(R.string.pick_model))
+            }
+            if (liveModels.isEmpty()) Text(stringResource(R.string.chat_no_models))
+            TextButton(onClick = { pickVoice = true }) { Text(stringResource(R.string.live_voice, voice)) }
+            LiveOption(R.string.live_camera, video) { video = it }
+            LiveOption(R.string.live_affective, affective) { affective = it }
+            LiveOption(R.string.live_proactive, proactive) { proactive = it }
+        }
+        if (active) {
+            if (session != null && video && owner != null) AndroidView(
+                modifier = Modifier.fillMaxWidth().height(160.dp),
+                factory = { ctx -> PreviewView(ctx).apply { repository.bindCameraPreview(owner, surfaceProvider) } },
+            )
+            Text(stringResource(R.string.live_mic_level))
+            LinearProgressIndicator(progress = { if (mic.isFinite()) mic.coerceIn(0f, 1f) else 0f }, modifier = Modifier.fillMaxWidth())
+        }
+        LazyColumn(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+            items(state.lines) { line ->
+                Text(stringResource(if (line.fromUser) R.string.live_user_line else R.string.live_model_line, line.text))
+            }
+        }
+        if (state.interrupted) Text(stringResource(R.string.live_interrupted))
+        (error ?: state.failure?.let { R.string.live_connection_error })?.let { Text(stringResource(it), color = MaterialTheme.colorScheme.error) }
+        if (!active) Button(enabled = chosen != null && requested == null, onClick = {
+            val model = chosen ?: return@Button
+            val config = LiveConfig(model.id, voiceName = voice, affectiveDialog = affective, proactiveAudio = proactive, withVideo = video)
+            val missing = livePermissions(video).filter { context.checkSelfPermission(it) != PackageManager.PERMISSION_GRANTED }
+            if (missing.isEmpty()) connect(config) else { requested = config; permission.launch(missing.toTypedArray()) }
+        }) { Text(stringResource(R.string.live_start)) }
+        if (active) {
+            Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                OutlinedTextField(draft, { draft = it }, Modifier.weight(1f), maxLines = 2,
+                    label = { Text(stringResource(R.string.composer_hint)) })
+                Button(enabled = session != null && draft.isNotBlank() && !sending, onClick = {
+                    val channel = session ?: return@Button
+                    val text = draft
+                    sending = true
+                    scope.launch {
+                        try { channel.sendText(text); if (draft == text) draft = "" }
+                        catch (e: CancellationException) { throw e }
+                        catch (_: Exception) { error = R.string.live_connection_error }
+                        finally { sending = false }
+                    }
+                }) { Text(stringResource(R.string.send_chat)) }
+            }
+            TextButton(onClick = { connection?.cancel() }) { Text(stringResource(R.string.live_end)) }
+        }
+    }
+    if (pickModel) ModelPicker(liveModels, onDismiss = { pickModel = false }, onSelectChatModel = { modelId = it }, title = R.string.pick_model)
+    if (pickVoice) AiModalSheet({ pickVoice = false }) {
+        val close = LocalSheetClose.current
+        listOf("Puck", "Charon", "Kore", "Fenrir", "Aoede").forEach { name ->
+            TextButton(onClick = { voice = name; close() }) { Text(name) }
+        }
+    }
+}
+
+@Composable
+private fun LiveOption(label: Int, checked: Boolean, onChange: (Boolean) -> Unit) {
+    Row(Modifier.fillMaxWidth().heightIn(min = 48.dp), verticalAlignment = Alignment.CenterVertically) {
+        Text(stringResource(label), Modifier.weight(1f))
+        Switch(checked, onChange)
+    }
+}
+
+internal fun livePermissions(video: Boolean): List<String> = buildList {
+    add(Manifest.permission.RECORD_AUDIO)
+    if (video) add(Manifest.permission.CAMERA)
+}
+
+internal data class LiveTranscript(
+    val lines: List<LiveEvent.Transcript> = emptyList(), val interrupted: Boolean = false, val failure: CoreError? = null,
+) {
+    fun apply(event: LiveEvent): LiveTranscript = when (event) {
+        is LiveEvent.Transcript -> copy(lines = (lines + event).takeLast(200), interrupted = false)
+        LiveEvent.Interrupted -> copy(interrupted = true)
+        is LiveEvent.Failed -> copy(failure = event.error)
+        is LiveEvent.AudioChunk, LiveEvent.TurnComplete -> this
+    }
+}
