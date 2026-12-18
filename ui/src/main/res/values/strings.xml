@@ -6,6 +6,9 @@
     <string name="theme_dark">Gelap</string>
     <string name="theme_dusk">Senja</string>
     <string name="theme_oled">OLED murni</string>
+    <string name="dynamic_color_unavailable">Warna dinamis memerlukan Android 12 atau lebih baru.</string>
+    <string name="dynamic_color_palette_note">Warna dinamis tidak digunakan pada tema Senja atau OLED.</string>
+    <string name="settings_accent_dynamic_note">Warna dinamis sedang digunakan. Matikan untuk memakai aksen tersimpan.</string>
     <string name="dynamic_color">Warna dinamis</string>
     <string name="reduce_motion">Kurangi animasi</string>
     <string name="preference_error">Pengaturan tidak dapat disimpan. Coba lagi.</string>
