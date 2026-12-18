@@ -36,6 +36,7 @@ import app.aistudio.mobile.platform.secure.SecureStore
 import kotlinx.coroutines.async
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.flow.onSubscription
 import kotlinx.coroutines.flow.toList
 import kotlinx.coroutines.runBlocking
 import kotlinx.coroutines.withTimeout
@@ -587,16 +588,21 @@ class PlatformRepositoriesTest {
         fake.liveEventsCompleteImmediately = true
         val channel = deps().live.start(LiveConfig(model = "fake-smart"))
 
-        // Berlangganan dulu (deterministik), baru gerbang penyelesaian dibuka
-        // agar aliran inti berakhir setelah pengoleksi UI terpasang.
+        // Deterministik (Issue #135): downstream adalah SharedFlow replay=0,
+        // jadi Failed yang di-emit sebelum ada langganan aktif akan hilang.
+        // Gerbang penyelesaian DIBUKA dari onSubscription — hanya setelah
+        // pengoleksi UI ini benar-benar berlangganan — bukan sinkron setelah
+        // async dibuat (async DEFAULT belum tentu sempat berlangganan
+        // sebelum thread IO menyelesaikan aliran dan memanggil finally).
         // finally-cancel wajib: tanpa itu, runBlocking menunggu anak async
         // yang menggantung selamanya bila Failed tak kunjung tiba (hang CI
         // PR #87) alih-alih gagal-cepat lewat withTimeout.
         val failedDeferred = async {
-            channel.events.first { it is LiveEvent.Failed }
+            channel.events
+                .onSubscription { fake.lastLiveChannel!!.completionLatch.complete(Unit) }
+                .first { it is LiveEvent.Failed }
         }
         try {
-            fake.lastLiveChannel!!.completionLatch.complete(Unit)
             val failed = withTimeout(5_000) { failedDeferred.await() }
             assertTrue((failed as LiveEvent.Failed).error is CoreError.Internal)
             withTimeout(5_000) {

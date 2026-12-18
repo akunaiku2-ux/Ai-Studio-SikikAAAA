@@ -459,3 +459,11 @@ Keputusan (satu PR platform, tanpa perubahan kontrak):
   Diagnostik workflow CI kini juga menyertakan baris STARTED
   terakhir dari log tes agar tes penghangat berikutnya langsung
   terlihat.
+- Race pasca-merge (Issue #135, ditemukan Agen Rust): pada run
+  `main` yang sibuk, tes `liveSession_closesWhenCoreStreamCompletes`
+  kalah balapan — `downstream` adalah `SharedFlow` replay=0,
+  sehingga `Failed` dari `finally` di thread IO hilang bila
+  di-emit sebelum langganan async tes aktif (async DEFAULT
+  berlangganan belakangan). Diperbaiki dengan membuka gerbang
+  latch dari `onSubscription`, bukan secara sinkron: penyelesaian
+  aliran inti hanya terjadi setelah pengoleksi UI terpasang.
