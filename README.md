@@ -110,6 +110,10 @@ CI (GitHub Actions):
 - **Ownership Guard** (`ownership-guard.yml`): memastikan setiap PR hanya
   menyentuh path milik agennya (Treaty B.2). Label `scaffold` membypass
   untuk PR scaffold awal.
+- **Secret scan** (`secret-scan` di `android-build.yml`): gitleaks atas
+  seluruh riwayat git pada setiap PR/push.
+- Workflow agen lain di repo yang sama: **Rust Core CI** (`rust-core.yml`)
+  dan **UI checks** (`ui-checks.yml`).
 
 ## Tiga agen
 

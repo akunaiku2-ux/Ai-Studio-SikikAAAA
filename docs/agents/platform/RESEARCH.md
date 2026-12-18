@@ -12,18 +12,18 @@ siklus berikutnya.
 | Komponen | Versi dipin | Catatan verifikasi (Des 2026) |
 |---|---|---|
 | Gradle wrapper | 8.14.8 | Pasangan AGP 8.13.2 (wrapper aktual di `gradle-wrapper.properties`). |
-| Android Gradle Plugin | 8.13.0 | Garis stabil terakhir lini 8.x; lihat keputusan AGP 9 di bawah. |
+| Android Gradle Plugin | 8.13.2 | Garis stabil terakhir lini 8.x; lihat keputusan AGP 9 di bawah. |
 | Kotlin | 2.2.20 | Terakhir stabil lini 2.2 saat pemilihan awal. |
 | KSP | 2.2.20-2.0.4 | KSP mengikuti rilis Kotlin; KSP2 menjadi default. |
-| Compose BOM | 2025.08.00 | BOM adalah satu-satunya sumber versi Compose anak (material3 dkk.). |
-| Core KTX / Activity Compose | 1.17.0 / 1.11.0 | Stabil, ter-resolve di Google Maven. |
-| Lifecycle | 2.9.2 | `collectAsState`/Room/WorkManager kompatibel. |
-| Coroutines | 1.10.2 | Termasuk `kotlinx-coroutines-test`. |
-| Room | 2.7.2 | KSP Kotlin (bukan Java); `exportSchema` + `room.schemaLocation`. Room 2.8.5 (stabil Sep 2026) **sudah dipin** sejak PR #14/DECISIONS D16 — API yang dipakai kode ini stabil antarkedua versi. |
+| Compose BOM | 2026.06.01 | BOM adalah satu-satunya sumber versi Compose anak (material3 dkk.). |
+| Core KTX / Activity Compose | 1.18.0 / 1.13.0 | Stabil, ter-resolve di Google Maven. |
+| Lifecycle | 2.10.0 | `collectAsState`/Room/WorkManager kompatibel. |
+| Coroutines | 1.11.0 | Termasuk `kotlinx-coroutines-test`. |
+| Room | 2.8.5 | KSP Kotlin (bukan Java); `exportSchema` + `room.schemaLocation`. Room 2.8.5 (stabil Sep 2026) **sudah dipin** sejak PR #14/DECISIONS D16 — API yang dipakai kode ini stabil antarkedua versi. |
 | DataStore Preferences | 1.1.7 | API `preferencesDataStore` stabil; cukup untuk UiPreferences. |
 | Credential Manager | 1.5.0 (`credentials` + `credentials-play-services-auth`) | One-Tap `GetGoogleIdOption` + `GoogleIdTokenCredential`. |
 | Play Services Auth | 21.3.0 | Menyediakan `Identity.getAuthorizationClient` (AuthorizationClient) untuk token Drive. |
-| CameraX | 1.5.1 | `Preview`, `ImageAnalysis.OUTPUT_IMAGE_FORMAT_JPEG`, `ProcessCameraProvider`. Lini 1.7.0 (Nov 2026) kompatibel dan dapat dinaikkan kemudian. |
+| CameraX | 1.7.0 | `Preview`, `ProcessCameraProvider`; frame JPEG via `ImageCapture` berkala (D8). Lini 1.7.0 (Nov 2026) sudah dipin sejak PR #14. |
 | WorkManager | 2.10.5 | `CoroutineWorker` untuk sinkron berkala. |
 | Hilt | 2.56.2 | Dipakai hanya di `:app` (lihat DECISIONS D2). |
 | Splashscreen | 1.0.1 | `installSplashScreen()` + `Theme.SplashScreen`. |
