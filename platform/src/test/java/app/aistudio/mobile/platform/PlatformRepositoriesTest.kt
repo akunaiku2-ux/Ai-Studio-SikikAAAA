@@ -1148,6 +1148,238 @@ class PlatformRepositoriesTest {
         assertTrue(deps.templates.templates.first().any { it.id == "builtin-belajar" })
     }
 
+    // Issue #182: hapus templat atomik — batal sebelum delete berjalan tidak
+    // meninggalkan keadaan setengah (override hilang tanpa tombstone, yang
+    // akan membuat bawaan asli muncul kembali di mata UI yang menerima error).
+    @Test
+    fun templateDelete_preCancelled_leavesOverrideIntact() = runBlocking {
+        seedActiveAccount()
+        val deps = deps()
+        deps.templates.save(
+            PromptTemplate(
+                id = "builtin-ringkas", title = "Suntingan Saya", category = "Produktivitas",
+                systemInstruction = null, userPrompt = "X", settings = RunSettings(),
+            ),
+        )
+        val cancelledJob = Job().apply { cancel() }
+        try {
+            withContext(cancelledJob) { deps.templates.delete("builtin-ringkas") }
+            fail("delete pada coroutine yang sudah batal harus gagal")
+        } catch (e: CancellationException) {
+            // Diharapkan: pembatalan diteruskan apa adanya.
+        }
+        val ringkas = deps.templates.templates.first().single { it.id == "builtin-ringkas" }
+        assertEquals("Suntingan Saya", ringkas.title)
+        assertTrue(db.templateDao().observeTombstoneIds("acc-1").first().isEmpty())
+    }
+
+    @Test
+    fun templateDelete_cancelledMidFlight_leavesOverrideIntact() = runBlocking {
+        seedActiveAccount()
+        val deps = deps()
+        deps.templates.save(
+            PromptTemplate(
+                id = "builtin-ringkas", title = "Suntingan Saya", category = "Produktivitas",
+                systemInstruction = null, userPrompt = "X", settings = RunSettings(),
+            ),
+        )
+        val deleteJob = async { deps.templates.delete("builtin-ringkas") }
+        deleteJob.cancel()
+        withTimeout(5_000) { deleteJob.join() }
+
+        assertTrue(deleteJob.isCancelled)
+        val ringkas = deps.templates.templates.first().single { it.id == "builtin-ringkas" }
+        assertEquals("Suntingan Saya", ringkas.title)
+        assertTrue(db.templateDao().observeTombstoneIds("acc-1").first().isEmpty())
+    }
+
+    // Issue #182: simpan templat atomik — batal sebelum save berjalan tidak
+    // menghapus tombstone tanpa override pengganti (id akan hilang tersembunyi
+    // atau, sebaliknya, tombstone tertinggal menekan override yang baru).
+    @Test
+    fun templateSave_preCancelled_leavesTombstoneIntact() = runBlocking {
+        seedActiveAccount()
+        val deps = deps()
+        deps.templates.delete("builtin-formal")
+        val cancelledJob = Job().apply { cancel() }
+        try {
+            withContext(cancelledJob) {
+                deps.templates.save(
+                    PromptTemplate(
+                        id = "builtin-formal", title = "Formal Saya", category = "Menulis",
+                        systemInstruction = null, userPrompt = "Y", settings = RunSettings(),
+                    ),
+                )
+            }
+            fail("save pada coroutine yang sudah batal harus gagal")
+        } catch (e: CancellationException) {
+            // Diharapkan: pembatalan diteruskan apa adanya.
+        }
+        assertTrue(deps.templates.templates.first().none { it.id == "builtin-formal" })
+        assertEquals(listOf("builtin-formal"), db.templateDao().observeTombstoneIds("acc-1").first())
+    }
+
+    @Test
+    fun templateSave_cancelledMidFlight_afterDelete_leavesTombstoneIntact() = runBlocking {
+        seedActiveAccount()
+        val deps = deps()
+        deps.templates.delete("builtin-formal")
+        val saveJob = async {
+            deps.templates.save(
+                PromptTemplate(
+                    id = "builtin-formal", title = "Formal Saya", category = "Menulis",
+                    systemInstruction = null, userPrompt = "Y", settings = RunSettings(),
+                ),
+            )
+        }
+        saveJob.cancel()
+        withTimeout(5_000) { saveJob.join() }
+
+        assertTrue(saveJob.isCancelled)
+        assertTrue(deps.templates.templates.first().none { it.id == "builtin-formal" })
+        assertEquals(listOf("builtin-formal"), db.templateDao().observeTombstoneIds("acc-1").first())
+    }
+
+    // Issue #182: observasi delete-setelah-edit — tidak ada emisi yang pernah
+    // mengekspos bawaan asli sesudah edit tersimpan (jendela non-atomik
+    // "override terhapus, tombstone belum tertulis" tidak terlihat pengamat).
+    @Test
+    fun templateDeleteAfterEdit_noEmissionExposesOriginalBuiltin() = runBlocking {
+        seedActiveAccount()
+        val deps = deps()
+        deps.templates.save(
+            PromptTemplate(
+                id = "builtin-ringkas", title = "Suntingan Saya", category = "Produktivitas",
+                systemInstruction = null, userPrompt = "X", settings = RunSettings(),
+            ),
+        )
+        val emissions = mutableListOf<List<PromptTemplate>>()
+        val collector = async(start = CoroutineStart.UNDISPATCHED) {
+            deps.templates.templates.toList(emissions)
+        }
+        try {
+            deps.templates.delete("builtin-ringkas")
+            withTimeout(2_000) {
+                while (emissions.isEmpty() || emissions.last().any { it.id == "builtin-ringkas" }) {
+                    delay(10)
+                }
+            }
+        } finally {
+            collector.cancel()
+            withTimeout(5_000) { collector.join() }
+        }
+        assertTrue(emissions.isNotEmpty())
+        assertTrue(
+            emissions.all { list ->
+                list.none { it.id == "builtin-ringkas" && it.title == "Ringkaskan teks" }
+            },
+        )
+        assertTrue(emissions.last().none { it.id == "builtin-ringkas" })
+    }
+
+    // Issue #182: observasi save-setelah-delete — tidak ada emisi yang pernah
+    // mengekspos bawaan asli (jendela non-atomik "override tertulis, tombstone
+    // belum terhapus" tak terlihat; keadaan akhir adalah override pengguna).
+    @Test
+    fun templateSaveAfterDelete_noEmissionExposesOriginalBuiltin() = runBlocking {
+        seedActiveAccount()
+        val deps = deps()
+        deps.templates.delete("builtin-formal")
+        val emissions = mutableListOf<List<PromptTemplate>>()
+        val collector = async(start = CoroutineStart.UNDISPATCHED) {
+            deps.templates.templates.toList(emissions)
+        }
+        try {
+            deps.templates.save(
+                PromptTemplate(
+                    id = "builtin-formal", title = "Formal Saya", category = "Menulis",
+                    systemInstruction = null, userPrompt = "Y", settings = RunSettings(),
+                ),
+            )
+            withTimeout(2_000) {
+                while (
+                    emissions.isEmpty() ||
+                        emissions.last().singleOrNull { it.id == "builtin-formal" }?.title != "Formal Saya"
+                ) {
+                    delay(10)
+                }
+            }
+        } finally {
+            collector.cancel()
+            withTimeout(5_000) { collector.join() }
+        }
+        assertTrue(emissions.isNotEmpty())
+        assertTrue(
+            emissions.all { list ->
+                list.none { it.id == "builtin-formal" && it.title == "Tulis ulang formal" }
+            },
+        )
+        assertEquals(
+            "Formal Saya",
+            emissions.last().single { it.id == "builtin-formal" }.title,
+        )
+    }
+
+    // Issue #182: operasi templat bergantian antar-akun tetap terisolasi —
+    // tombstone acc-1 tidak menekan override acc-2, dan penghapusan di acc-2
+    // tidak menghidupkan kembali apa pun di acc-1.
+    @Test
+    fun templateOpsAcrossAccounts_interleavedStayIsolated() = runBlocking {
+        seedActiveAccount()
+        insertAccount("acc-2", "dua@contoh.id", active = false)
+        val deps = deps()
+
+        deps.templates.delete("builtin-ringkas") // tombstone acc-1
+        deps.accounts.switchTo("acc-2")
+        deps.templates.save(
+            PromptTemplate(
+                id = "builtin-ringkas", title = "Versi Dua", category = "Produktivitas",
+                systemInstruction = null, userPrompt = "Dua", settings = RunSettings(),
+            ),
+        )
+        assertEquals(
+            "Versi Dua",
+            deps.templates.templates.first().single { it.id == "builtin-ringkas" }.title,
+        )
+
+        deps.accounts.switchTo("acc-1")
+        assertTrue(deps.templates.templates.first().none { it.id == "builtin-ringkas" })
+
+        deps.accounts.switchTo("acc-2")
+        deps.templates.delete("builtin-ringkas") // hapus override acc-2 -> tombstone acc-2
+        assertTrue(deps.templates.templates.first().none { it.id == "builtin-ringkas" })
+
+        deps.accounts.switchTo("acc-1")
+        assertTrue(deps.templates.templates.first().none { it.id == "builtin-ringkas" })
+    }
+
+    // Issue #182: penghapusan data akun atomik — signOut yang batal sebelum
+    // berjalan meninggalkan seluruh data akun utuh (tidak ada wipe setengah
+    // jalan; transaksi penghapusan digugurkan utuh).
+    @Test
+    fun signOut_preCancelled_leavesAccountDataIntact() = runBlocking {
+        seedActiveAccount()
+        val deps = deps()
+        deps.templates.delete("builtin-belajar")
+        deps.templates.save(
+            PromptTemplate(
+                id = "t-pengguna", title = "Milikku", category = "Umum",
+                systemInstruction = null, userPrompt = "Halo", settings = RunSettings(),
+            ),
+        )
+        val cancelledJob = Job().apply { cancel() }
+        try {
+            withContext(cancelledJob) { deps.accounts.signOut("acc-1") }
+            fail("signOut pada coroutine yang sudah batal harus gagal")
+        } catch (e: CancellationException) {
+            // Diharapkan: pembatalan diteruskan apa adanya.
+        }
+        assertNotNull(db.accountDao().getById("acc-1"))
+        val templates = deps.templates.templates.first()
+        assertTrue(templates.none { it.id == "builtin-belajar" })
+        assertTrue(templates.any { it.id == "t-pengguna" })
+    }
+
     private suspend fun seedSessionWithArtifact(accountId: String, sessionId: String) {
         db.sessionDao().upsert(
             ChatSessionEntity(

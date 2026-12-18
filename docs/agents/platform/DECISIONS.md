@@ -715,3 +715,48 @@ Tes: `createSession_cancelledMidFlight_leavesNoOrphan`
 pasca-upsert dicakup konstruksi transaksi + ensureActive di
 dalamnya (Room in-memory tidak menangguhkan cukup lama untuk
 disela secara deterministik dari luar).
+
+## D38 — Operasi templat dan penghapusan akun atomik dalam transaksi (Issue #182, C.5.7)
+
+Konteks: inspeksi UI atas #181 yang ter-merge — `TemplateRepositoryImpl.delete`
+menghapus override lalu upsert tombstone sebagai operasi DAO terpisah,
+dan `save` meng-upsert lalu menghapus tombstone secara terpisah pula.
+Pembatalan, galat DB, atau kematian proses di antara operasi-operasi itu
+meninggalkan keadaan setengah: menghapus bawaan yang sudah diedit dapat
+menghilangkan override tetapi gagal sebelum tombstone tertulis, sehingga
+bawaan asli muncul kembali padahal UI menerima error; pengamat Flow juga
+dapat sempat melihat bawaan asli pada jendela non-atomik itu.
+
+Keputusan: setiap operasi multi-tulis logis dalam domain ini dibungkus
+satu `db.withTransaction { ... }` dengan `ensureActive()` sebagai
+penulisan terakhir di dalamnya (pola D37):
+- `TemplateRepositoryImpl.save`: upsert override + hapus tombstone.
+- `TemplateRepositoryImpl.delete`: hapus baris akun+id + upsert tombstone
+  (khusus id bawaan).
+- `AccountRepositoryImpl.signOut`: seluruh rangkaian penghapusan data
+  akun (sesi, pesan, artefak, templat, tombstone, antrean sync, cache
+  model, baris akun) — batal/gagal di tengah menggugurkan semuanya,
+  tidak ada sisa setengah akun yang yatim. Reset state berjalan dan
+  pembersihan SecureStore tetap di luar transaksi: keduanya bukan
+  penulisan Room dan urutannya disyaratkan D25.
+- `AccountRepositoryImpl.activateAccount`: clearActive + upsert akun
+  dalam satu transaksi.
+
+Alternatif yang ditolak: mengandalkan urutan DAO + retry dari UI (tidak
+menutup jendela observasi Flow maupun kematian proses di antara
+penulisan); perubahan kontrak (atomisitas adalah urusan repository,
+seperti D37 — tidak proporsional).
+
+Tes: 8 tes baru di `PlatformRepositoriesTest` —
+`templateDelete_preCancelled_leavesOverrideIntact`,
+`templateDelete_cancelledMidFlight_leavesOverrideIntact`,
+`templateSave_preCancelled_leavesTombstoneIntact`,
+`templateSave_cancelledMidFlight_afterDelete_leavesTombstoneIntact`,
+`templateDeleteAfterEdit_noEmissionExposesOriginalBuiltin` dan
+`templateSaveAfterDelete_noEmissionExposesOriginalBuiltin` (observasi:
+tidak ada emisi yang mengekspos bawaan asli setelah edit/hapus),
+`templateOpsAcrossAccounts_interleavedStayIsolated`,
+`signOut_preCancelled_leavesAccountDataIntact`. Penyelaan deterministik
+di tengah transaksi tidak dapat dipaksakan dari luar dengan Room
+in-memory (tidak menangguhkan cukup lama) — jendela pasca-tulis pertama
+dicakup konstruksi transaksi + ensureActive di dalamnya, seperti D37.
