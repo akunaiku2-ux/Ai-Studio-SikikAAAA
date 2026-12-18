@@ -25,6 +25,7 @@ pub struct MarkdownLexer {
     in_fence: Option<(u8, usize)>,
     in_math: bool,
     saw_multiline_html: bool,
+    pending_has_container: bool,
     pending_has_link_def: bool,
     pending_has_content: bool,
     last_blank_end: Option<usize>,
@@ -85,6 +86,7 @@ impl MarkdownLexer {
         self.in_fence = None;
         self.in_math = false;
         self.saw_multiline_html = false;
+        self.pending_has_container = false;
         self.pending_has_link_def = false;
         self.pending_has_content = false;
         self.last_blank_end = None;
@@ -102,6 +104,19 @@ impl MarkdownLexer {
             pos = line_end;
 
             if let Some((fc, flen)) = self.in_fence {
+                if self.pending_has_container {
+                    if starts_multiline_html(line) {
+                        self.saw_multiline_html = true;
+                    }
+                    if looks_like_link_ref_def(line) {
+                        self.pending_has_link_def = true;
+                        candidate_splits.clear();
+                        if self.committed_has_bracket && !self.committed_text.is_empty() {
+                            trigger_full_reparse = true;
+                            break;
+                        }
+                    }
+                }
                 if is_closing_fence(line, fc, flen) {
                     self.in_fence = None;
                 }
@@ -110,6 +125,17 @@ impl MarkdownLexer {
             }
 
             if self.in_math {
+                if starts_multiline_html(line) {
+                    self.saw_multiline_html = true;
+                }
+                if looks_like_link_ref_def(line) {
+                    self.pending_has_link_def = true;
+                    candidate_splits.clear();
+                    if self.committed_has_bracket && !self.committed_text.is_empty() {
+                        trigger_full_reparse = true;
+                        break;
+                    }
+                }
                 if count_double_dollar(line) % 2 == 1 {
                     self.in_math = false;
                 }
@@ -148,11 +174,19 @@ impl MarkdownLexer {
             if starts_multiline_html(line) {
                 self.saw_multiline_html = true;
             }
+            if !self.pending_has_container {
+                let (_, qd, li) = strip_opening_container(line);
+                if qd > 0 || li > 0 {
+                    self.pending_has_container = true;
+                }
+            }
 
-            if let Some(fence) = parse_opening_fence(line) {
-                self.in_fence = Some(fence);
-            } else if count_double_dollar(line) % 2 == 1 {
-                self.in_math = true;
+            if !self.saw_multiline_html {
+                if let Some(fence) = parse_opening_fence(line) {
+                    self.in_fence = Some(fence);
+                } else if count_double_dollar(line) % 2 == 1 {
+                    self.in_math = true;
+                }
             }
 
             self.pending_has_content = true;
@@ -160,11 +194,12 @@ impl MarkdownLexer {
         self.scan_pos = pos;
 
         // At EOF, inspect an unterminated trailing line for a retroactive link ref definition.
-        if eof && !trigger_full_reparse && pos < self.pending.len() && self.in_fence.is_none() {
+        let can_exit_fence = self.in_fence.is_none() || self.pending_has_container;
+        if eof && !trigger_full_reparse && pos < self.pending.len() && can_exit_fence {
             let tail_line = self.pending[pos..]
                 .strip_suffix('\r')
                 .unwrap_or(&self.pending[pos..]);
-            if !self.in_math && looks_like_link_ref_def(tail_line) {
+            if looks_like_link_ref_def(tail_line) {
                 self.pending_has_link_def = true;
                 candidate_splits.clear();
                 if self.committed_has_bracket && !self.committed_text.is_empty() {
@@ -933,6 +968,32 @@ mod tests {
         let mut plain_lexer = MarkdownLexer::new();
         plain_lexer.append("First paragraph.\n\nSecond paragraph.\n\n");
         assert!(plain_lexer.committed_text.is_empty());
+
+        // Retroactive link ref defs after fences/math inside HTML comments or unclosed containers.
+        let edge_cases = [
+            "See [ref]\n\nMiddle.\n\n<!--\n```\n-->\n\n[ref]: https://example.com\n",
+            "See [ref]\n\nMiddle.\n\n<!--\n$$\n-->\n\n[ref]: https://example.com\n",
+            "See [ref]\n\nMiddle.\n\n- item\n  ```\n  x\n\n[ref]: https://example.com",
+            "See [ref]\n\nMiddle.\n\n$$\nx = 1\n\n[ref]: https://example.com",
+        ];
+        for doc in edge_cases {
+            let mut l = MarkdownLexer::new();
+            l.append("See [ref]\n\nMiddle.\n\n");
+            l.append(&doc["See [ref]\n\nMiddle.\n\n".len()..]);
+            assert_eq!(l.finish(), parse_markdown(doc), "doc={doc:?}");
+        }
+
+        // Link ref def between two unclosed list-contained fences before `[ref]` is used.
+        let fwd = concat!(
+            "- item\n  ```\n  x\n\n",
+            "[ref]: https://example.com\n\n",
+            "- item\n  ```\n  x\n\n",
+            "1. first\n2. second\n\n",
+            "Paragraph [ref] text.\n\n",
+        );
+        let mut fwd_l = MarkdownLexer::new();
+        fwd_l.append(fwd);
+        assert_eq!(fwd_l.finish(), parse_markdown(fwd));
     }
 
     fn markdown_block_strategy() -> impl Strategy<Value = String> {
@@ -946,12 +1007,14 @@ mod tests {
             Just("~~~\nraw\n\ntilde\n~~~\n\n".to_owned()),
             Just("> quoted line\n\n".to_owned()),
             Just("- item one\n- item two\n  - nested\n\n".to_owned()),
+            Just("- item\n  ```\n  x\n\n".to_owned()),
             Just("1. first\n2. second\n\n".to_owned()),
             Just("| K | V |\n|---|---|\n| a | b |\n\n".to_owned()),
             Just("$$\na + b\n$$\n\n".to_owned()),
             Just("---\n\n".to_owned()),
             Just("Line with\r\nCRLF break.\r\n\r\n".to_owned()),
             Just("<!-- html\n\ncomment -->\n\n".to_owned()),
+            Just("<!--\n```\n-->\n\n".to_owned()),
         ]
     }
 

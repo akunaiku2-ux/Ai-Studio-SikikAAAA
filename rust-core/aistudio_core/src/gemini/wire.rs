@@ -663,7 +663,10 @@ pub(crate) fn format_fenced_code(language: &str, body: &str) -> String {
         }
     }
     let fence = "`".repeat(fence_len);
-    let lang = language.trim().to_ascii_lowercase();
+    let lang = language
+        .trim()
+        .replace(['`', '\r', '\n'], "")
+        .to_ascii_lowercase();
     let trimmed_body = body.trim_end_matches(['\r', '\n']);
     format!("\n{fence}{lang}\n{trimmed_body}\n{fence}\n")
 }
@@ -1404,6 +1407,8 @@ mod tests {
             &evs[1],
             FfiStreamEvent::TextDelta { text } if text.contains("````output")
         ));
+        let sanitized = format_fenced_code("py`th\non", "x = 1");
+        assert!(sanitized.starts_with("\n```python\n"));
     }
 
     #[test]
