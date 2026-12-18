@@ -892,6 +892,123 @@ class PlatformRepositoriesTest {
         assertTrue(ids.contains("builtin-ringkas"))
     }
 
+    // Issue #147: edit templat bawaan (UI mempertahankan id) menaungi versi
+    // bawaan untuk akun itu — bukan tersembunyi di balik presedensi bawaan.
+    @Test
+    fun templateEdit_shadowsBuiltinForAccount() = runBlocking {
+        seedActiveAccount()
+        val deps = deps()
+        deps.templates.save(
+            PromptTemplate(
+                id = "builtin-ringkas", title = "Ringkas versi saya", category = "Produktivitas",
+                systemInstruction = null, userPrompt = "Ringkas gaya saya:", settings = RunSettings(),
+            ),
+        )
+        val templates = deps.templates.templates.first()
+        val ringkas = templates.filter { it.id == "builtin-ringkas" }
+        assertEquals(1, ringkas.size)
+        assertEquals("Ringkas versi saya", ringkas.single().title)
+        assertTrue(templates.any { it.id == "builtin-formal" })
+    }
+
+    // Issue #147: menghapus templat bawaan menyembunyikannya untuk akun itu
+    // saja (tombstone per akun) — akun lain tetap melihat bawaan utuh.
+    @Test
+    fun templateDelete_hidesBuiltinOnlyForAccount() = runBlocking {
+        seedActiveAccount()
+        insertAccount("acc-2", "dua@contoh.id", active = false)
+        val deps = deps()
+
+        deps.templates.delete("builtin-ringkas")
+        assertTrue(deps.templates.templates.first().none { it.id == "builtin-ringkas" })
+        assertTrue(deps.templates.templates.first().any { it.id == "builtin-formal" })
+
+        deps.accounts.switchTo("acc-2")
+        assertTrue(deps.templates.templates.first().any { it.id == "builtin-ringkas" })
+    }
+
+    // Issue #147: edit lalu hapus bawaan menghilangkan templat itu sepenuhnya
+    // (baris override terhapus DAN tombstone mencegah bawaan muncul kembali).
+    @Test
+    fun templateDeleteAfterEdit_removesBuiltinCompletely() = runBlocking {
+        seedActiveAccount()
+        val deps = deps()
+        deps.templates.save(
+            PromptTemplate(
+                id = "builtin-ringkas", title = "Suntingan", category = "Produktivitas",
+                systemInstruction = null, userPrompt = "X", settings = RunSettings(),
+            ),
+        )
+        deps.templates.delete("builtin-ringkas")
+        assertTrue(deps.templates.templates.first().none { it.id == "builtin-ringkas" })
+    }
+
+    // Issue #147: menyimpan ulang id bawaan yang sudah dihapus membangkitkannya
+    // sebagai override pengguna (tombstone dibersihkan oleh save).
+    @Test
+    fun templateSaveAfterDelete_resurrectsBuiltinAsOverride() = runBlocking {
+        seedActiveAccount()
+        val deps = deps()
+        deps.templates.delete("builtin-formal")
+        assertTrue(deps.templates.templates.first().none { it.id == "builtin-formal" })
+
+        deps.templates.save(
+            PromptTemplate(
+                id = "builtin-formal", title = "Formal versi saya", category = "Menulis",
+                systemInstruction = null, userPrompt = "Y", settings = RunSettings(),
+            ),
+        )
+        val formal = deps.templates.templates.first().single { it.id == "builtin-formal" }
+        assertEquals("Formal versi saya", formal.title)
+    }
+
+    // Issue #147: PK komposit (id, accountId) — templat ber-id sama di dua akun
+    // tidak lagi saling menimpa lintas akun (sebelumnya PK global + REPLACE).
+    @Test
+    fun templateSameIdAcrossAccounts_doesNotOverwrite() = runBlocking {
+        seedActiveAccount()
+        insertAccount("acc-2", "dua@contoh.id", active = false)
+        val deps = deps()
+
+        deps.templates.save(
+            PromptTemplate(
+                id = "t-bersama", title = "Punya Satu", category = "Umum",
+                systemInstruction = null, userPrompt = "Satu", settings = RunSettings(),
+            ),
+        )
+        deps.accounts.switchTo("acc-2")
+        deps.templates.save(
+            PromptTemplate(
+                id = "t-bersama", title = "Punya Dua", category = "Umum",
+                systemInstruction = null, userPrompt = "Dua", settings = RunSettings(),
+            ),
+        )
+        assertEquals(
+            "Punya Dua",
+            deps.templates.templates.first().single { it.id == "t-bersama" }.title,
+        )
+
+        deps.accounts.switchTo("acc-1")
+        assertEquals(
+            "Punya Satu",
+            deps.templates.templates.first().single { it.id == "t-bersama" }.title,
+        )
+    }
+
+    // Issue #147: signOut menghapus tombstone akun — akun yang sama masuk lagi
+    // melihat templat bawaan utuh (tidak ada status hapus yang tertinggal).
+    @Test
+    fun signOut_clearsTemplateTombstones() = runBlocking {
+        seedActiveAccount()
+        val deps = deps()
+        deps.templates.delete("builtin-belajar")
+        assertTrue(deps.templates.templates.first().none { it.id == "builtin-belajar" })
+
+        deps.accounts.signOut("acc-1")
+        insertAccount("acc-1", "satu@contoh.id", active = true)
+        assertTrue(deps.templates.templates.first().any { it.id == "builtin-belajar" })
+    }
+
     // Issue #44: ganti mode Interactions (atau model) me-reset interactionId tersimpan;
     // giliran pertama setelah reset memulai interaksi stateful baru (previous=null).
     @Test

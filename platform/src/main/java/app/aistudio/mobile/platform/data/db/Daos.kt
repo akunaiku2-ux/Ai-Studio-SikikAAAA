@@ -101,6 +101,18 @@ interface TemplateDao {
 
     @Query("DELETE FROM templates WHERE accountId = :accountId")
     suspend fun deleteForAccount(accountId: String)
+
+    @Query("SELECT templateId FROM template_tombstones WHERE accountId = :accountId")
+    fun observeTombstoneIds(accountId: String): Flow<List<String>>
+
+    @Insert(onConflict = OnConflictStrategy.REPLACE)
+    suspend fun upsertTombstone(tombstone: TemplateTombstoneEntity)
+
+    @Query("DELETE FROM template_tombstones WHERE accountId = :accountId AND templateId = :templateId")
+    suspend fun deleteTombstone(accountId: String, templateId: String)
+
+    @Query("DELETE FROM template_tombstones WHERE accountId = :accountId")
+    suspend fun deleteTombstonesForAccount(accountId: String)
 }
 
 @Dao
