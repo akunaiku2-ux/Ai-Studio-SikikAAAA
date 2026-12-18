@@ -30,7 +30,14 @@ import java.util.UUID
 internal fun PromptTemplatesScreen(deps: UiDependencies, onBack: () -> Unit, openChat: (String) -> Unit) {
     val account by deps.accounts.active.collectAsState(null)
     // Discard editors, confirmations and in-flight screen work when the account changes.
-    key(account?.id) { AccountTemplatesScreen(deps, onBack, openChat) }
+    key(account?.id) {
+        if (account == null) {
+            Column(Modifier.fillMaxSize().safeDrawingPadding().padding(16.dp)) {
+                TextButton(onClick = onBack) { Text(stringResource(R.string.back_to_chat)) }
+                Text(stringResource(R.string.no_active_account))
+            }
+        } else AccountTemplatesScreen(deps, onBack, openChat)
+    }
 }
 
 @Composable

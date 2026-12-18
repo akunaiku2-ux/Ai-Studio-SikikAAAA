@@ -1,6 +1,8 @@
 package app.aistudio.mobile.ui
 
 import androidx.compose.ui.test.assertCountEquals
+import androidx.compose.ui.test.hasAnyAncestor
+import androidx.compose.ui.test.isDialog
 import androidx.compose.ui.test.hasClickAction
 import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.junit4.createComposeRule
@@ -14,7 +16,9 @@ import app.aistudio.mobile.contract.RunSettings
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.NonCancellable
 import kotlinx.coroutines.withContext
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.runBlocking
+import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNull
 import org.junit.Rule
 import org.junit.Test
@@ -77,6 +81,38 @@ class TemplateAccountSwitchTest {
         compose.waitUntil(10_000) { cleanup.isCompleted }
         compose.waitForIdle()
         assertNull(opened)
+    }
+
+    @Test fun switchingAccountsDiscardsPendingDeleteConfirmation() {
+        val deps = FakeUiDependencies(CatalogScenario.NORMAL)
+        runBlocking {
+            deps.templates.save(PromptTemplate("same", "First template", "", null, "First", RunSettings()))
+            deps.accounts.switchTo("secondary")
+            deps.templates.save(PromptTemplate("same", "Second template", "", null, "Second", RunSettings()))
+            deps.accounts.switchTo("primary")
+        }
+        compose.setContent { PromptTemplatesScreen(deps, onBack = {}, openChat = {}) }
+        compose.waitUntil(10_000) { compose.onAllNodesWithText("First template").fetchSemanticsNodes().isNotEmpty() }
+        compose.onNode(hasText(text(R.string.attachment_remove)) and hasClickAction()).performClick()
+        compose.onNodeWithText(text(R.string.templates_confirm_delete)).assertExists()
+        compose.runOnIdle { runBlocking { deps.accounts.switchTo("secondary") } }
+        compose.waitUntil(10_000) { compose.onAllNodesWithText("Second template").fetchSemanticsNodes().isNotEmpty() }
+        compose.onAllNodesWithText(text(R.string.templates_confirm_delete)).assertCountEquals(0)
+        compose.onNode(hasText(text(R.string.attachment_remove)) and hasClickAction()).performClick()
+        compose.onNode(hasText(text(R.string.attachment_remove)) and hasClickAction() and hasAnyAncestor(isDialog())).performClick()
+        compose.waitUntil(10_000) { compose.onAllNodesWithText(text(R.string.templates_empty)).fetchSemanticsNodes().isNotEmpty() }
+        runBlocking {
+            deps.accounts.switchTo("primary")
+            assertEquals("First template", deps.templates.templates.first().single().title)
+        }
+    }
+
+    @Test fun withoutAccountTemplateActionsAreNotAvailable() {
+        val deps = FakeUiDependencies(CatalogScenario.EMPTY)
+        compose.setContent { PromptTemplatesScreen(deps, onBack = {}, openChat = {}) }
+        compose.onNodeWithText(text(R.string.no_active_account)).assertExists()
+        compose.onAllNodesWithText(text(R.string.templates_new)).assertCountEquals(0)
+        compose.onAllNodesWithText(text(R.string.templates_apply)).assertCountEquals(0)
     }
 
 }
