@@ -12,3 +12,6 @@ PR #20 telah tergabung sebagai `f8371d3`; [UI checks main](https://github.com/ak
 
 
 PR #36 sudah masuk `main`. Lanjutan PR #45 mengadopsi amandemen kontrak 0001: mode Interactions untuk chat kosong, kontrol sesuai metadata kemampuan, dan perlindungan nilai/schema tersimpan. Pergantian model pada sesi Interactions diblokir sebagai mitigasi issue #44; metadata Rust masih ditindaklanjuti pada issue #42. [UI checks](https://github.com/akunaiku2-ux/Ai-Studio-SikikAAAA/actions/runs/50206766646) dan Ownership Guard lulus pada `b65ad41`; build APK sedang berjalan saat dicatat. Golden screenshot, audit perangkat, dan DoD masih terbuka.
+
+
+`main` kini memuat PR Rust #46 yang mengisi metadata capability (#42); integrasi UI dan APK diuji ulang setelah sinkronisasi. Mitigasi UI issue #44 tetap diperlukan sampai Platform mereset ID stateful saat mode atau model berubah.
