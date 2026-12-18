@@ -125,6 +125,7 @@
     <string name="media_generate">Buat media</string>
     <string name="media_preview">Pratinjau hasil media</string>
     <string name="media_preview_failure">Pratinjau media tidak tersedia.</string>
+    <string name="media_results_temporary">Hasil bersifat sementara dan hilang saat meninggalkan atau memuat ulang layar. Simpan hasil yang diperlukan.</string>
     <string name="media_no_results">Model tidak mengembalikan hasil.</string>
     <string name="media_failure">Gagal membuat media. Periksa model dan jaringan.</string>
     <string name="media_cancelled">Pembuatan media dihentikan.</string>

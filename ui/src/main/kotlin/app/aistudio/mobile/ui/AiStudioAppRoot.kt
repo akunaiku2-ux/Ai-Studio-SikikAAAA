@@ -49,13 +49,17 @@ public fun AiStudioAppRoot(deps: UiDependencies) {
     var artifactSession by rememberSaveable(account?.id) { mutableStateOf<String?>(null) }
     var settingsSession by rememberSaveable(account?.id) { mutableStateOf<String?>(null) }
     val holder = rememberSaveableStateHolder()
+    // Preserve the media form while navigating within this account, but discard it on account changes.
+    val mediaHolder = key(account?.id) { rememberSaveableStateHolder() }
     BackHandler(enabled = destination != StudioDestination.CHAT) { destination = StudioDestination.CHAT }
     AiStudioTheme(prefs.themeMode.palette(), prefs.dynamicColor, prefs.accentId, prefs.reduceAnimations) {
         when (destination) {
             StudioDestination.ARTIFACTS -> artifactSession?.let { session ->
                 ArtifactsScreen(deps, session) { destination = StudioDestination.CHAT }
             }
-            StudioDestination.MEDIA -> GenerateMediaScreen(deps) { destination = StudioDestination.CHAT }
+            StudioDestination.MEDIA -> mediaHolder.SaveableStateProvider("media-form") {
+                GenerateMediaScreen(deps) { destination = StudioDestination.CHAT }
+            }
             StudioDestination.LIVE -> LiveStreamScreen(deps) { destination = StudioDestination.CHAT }
             StudioDestination.TEMPLATES -> PromptTemplatesScreen(deps, onBack = { destination = StudioDestination.CHAT }, openChat = {
                 appliedSession = it
