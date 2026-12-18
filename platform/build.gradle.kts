@@ -38,7 +38,22 @@ ksp {
     arg("room.schemaLocation", "$projectDir/schemas")
 }
 
+// Runtime Android Robolectric dipin & diresolve lewat Gradle; tes berjalan offline
+// tanpa unduhan runtime dari Maven Central saat tes (Issue #47). Artefak masuk
+// cache Gradle yang dikelola setup-gradle@v4 di CI (satu cache, tanpa cache ganda).
+val robolectricSdk by configurations.creating { isTransitive = false }
+val prepareRobolectricSdk by tasks.registering(Sync::class) {
+    from(robolectricSdk)
+    into(layout.buildDirectory.dir("robolectric-sdk"))
+}
+tasks.withType<Test>().configureEach {
+    dependsOn(prepareRobolectricSdk)
+    systemProperty("robolectric.offline", "true")
+    systemProperty("robolectric.dependency.dir", layout.buildDirectory.dir("robolectric-sdk").get().asFile.absolutePath)
+}
+
 dependencies {
+    add(robolectricSdk.name, libs.robolectric.sdk34)
     implementation(project(":contract"))
 
     implementation(libs.androidx.core.ktx)
