@@ -166,7 +166,8 @@ private fun AccountPrompts(deps: UiDependencies, accountId: String, appliedSessi
                     Text(stringResource(if (model == null) R.string.chat_no_models else R.string.chat_start),
                         Modifier.padding(24.dp))
                 } else key(id) {
-                    ActiveChat(deps, id) { navigate(StudioDestination.LIVE) }
+                    ActiveChat(deps, id, activeSession?.tools, openLive = { navigate(StudioDestination.LIVE) },
+                        openRunSettings = { settingsOpen = true })
                 }
             }
         }
@@ -237,7 +238,9 @@ private fun AccountPrompts(deps: UiDependencies, accountId: String, appliedSessi
 }
 
 @Composable
-private fun ColumnScope.ActiveChat(deps: UiDependencies, sessionId: String, openLive: () -> Unit) {
+private fun ColumnScope.ActiveChat(
+    deps: UiDependencies, sessionId: String, tools: ToolsConfig?, openLive: () -> Unit, openRunSettings: () -> Unit,
+) {
     val chats = deps.chats
     val preferences by deps.preferences.ui.collectAsState(UiPreferences())
     val scope = rememberCoroutineScope()
@@ -365,6 +368,14 @@ private fun ColumnScope.ActiveChat(deps: UiDependencies, sessionId: String, open
     val errorCode = fault ?: timeline.error?.chatError()
     errorCode?.let { Text(stringResource(it), Modifier.padding(horizontal = 16.dp), color = MaterialTheme.colorScheme.error) }
     tokens?.let { TabularText(stringResource(R.string.token_count, it), Modifier.padding(horizontal = 16.dp)) }
+    val activeTools = tools?.let(::activeToolLabels).orEmpty()
+    if (activeTools.isNotEmpty()) androidx.compose.foundation.lazy.LazyRow(
+        contentPadding = PaddingValues(horizontal = 16.dp), horizontalArrangement = Arrangement.spacedBy(8.dp),
+    ) {
+        items(activeTools, key = { it }) { label ->
+            AssistChip(onClick = openRunSettings, label = { Text(stringResource(label)) })
+        }
+    }
     if (attachments.isNotEmpty()) androidx.compose.foundation.lazy.LazyRow(
         contentPadding = PaddingValues(horizontal = 16.dp), horizontalArrangement = Arrangement.spacedBy(8.dp),
     ) {
@@ -417,4 +428,12 @@ private fun Throwable.chatError(): Int = when (this) {
     is CoreError.RateLimited -> R.string.chat_quota_error
     is CoreError.Cancelled -> R.string.chat_cancelled
     else -> R.string.chat_error
+}
+
+internal fun activeToolLabels(tools: ToolsConfig): List<Int> = buildList {
+    if (tools.googleSearch) add(R.string.run_search)
+    if (tools.googleMaps) add(R.string.run_maps)
+    if (tools.urlContext) add(R.string.run_url)
+    if (tools.codeExecution) add(R.string.run_code)
+    if (!tools.functionDeclarationsJson.isNullOrBlank()) add(R.string.run_functions)
 }
