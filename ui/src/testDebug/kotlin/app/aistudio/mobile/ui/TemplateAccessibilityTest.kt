@@ -26,7 +26,7 @@ class TemplateAccessibilityTest {
     private fun text(id: Int) = RuntimeEnvironment.getApplication().getString(id)
 
     @Test fun templateActionsRemainReachableAtDoubleFontScale() {
-        val deps = FakeUiDependencies(CatalogScenario.NORMAL)
+        val deps = FakeUiDependencies(CatalogScenario.NORMAL, includeBuiltins = false)
         runBlocking { deps.templates.save(PromptTemplate("id", "Demo", "", null, "Prompt", RunSettings())) }
         compose.setContent {
             val density = LocalDensity.current

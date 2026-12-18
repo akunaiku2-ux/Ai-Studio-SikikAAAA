@@ -33,7 +33,7 @@ class TemplateCrudFlowTest {
     private fun dialogAction(id: Int) = compose.onNode(hasText(text(id)) and hasClickAction() and hasAnyAncestor(isDialog()))
 
     @Test fun createSearchEditApplyAndDeleteTemplate() {
-        val deps = FakeUiDependencies(CatalogScenario.NORMAL)
+        val deps = FakeUiDependencies(CatalogScenario.NORMAL, includeBuiltins = false)
         var opened: String? = null
         compose.setContent { PromptTemplatesScreen(deps, onBack = {}, openChat = { opened = it }) }
         action(R.string.templates_new).performClick()

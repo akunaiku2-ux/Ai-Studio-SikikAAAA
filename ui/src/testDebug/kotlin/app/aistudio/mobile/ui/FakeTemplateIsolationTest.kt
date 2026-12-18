@@ -17,30 +17,47 @@ class FakeTemplateIsolationTest {
         val deps = FakeUiDependencies(CatalogScenario.NORMAL)
         val first = template("First")
         val second = template("Second")
+        suspend fun userRows() = deps.templates.templates.first().filter { it.id == "same-id" }
         deps.templates.save(first)
         deps.accounts.switchTo("secondary")
-        assertTrue(deps.templates.templates.first().isEmpty())
+        assertTrue(userRows().isEmpty())
         deps.templates.save(second)
-        assertEquals(listOf(second), deps.templates.templates.first())
+        assertEquals(listOf(second), userRows())
         deps.accounts.switchTo("primary")
-        assertEquals(listOf(first), deps.templates.templates.first())
+        assertEquals(listOf(first), userRows())
         deps.templates.delete(first.id)
-        assertTrue(deps.templates.templates.first().isEmpty())
+        assertTrue(userRows().isEmpty())
         deps.accounts.switchTo("secondary")
-        assertEquals(listOf(second), deps.templates.templates.first())
+        assertEquals(listOf(second), userRows())
     }
 
-    @Test fun noAccountCannotReadOrSaveTemplates() = runBlocking {
+    @Test fun noAccountSeesOnlyBuiltinsAndCannotSaveTemplates() = runBlocking {
         val deps = FakeUiDependencies(CatalogScenario.EMPTY)
-        assertTrue(deps.templates.templates.first().isEmpty())
+        assertEquals(catalogBuiltinTemplates(), deps.templates.templates.first())
         try {
             deps.templates.save(template("Private"))
             fail("Expected an account requirement")
-        } catch (_: CoreError.Unauthorized) {
-            // No template was stored for a missing account.
-        }
-        deps.templates.delete("same-id")
+        } catch (_: CoreError.Unauthorized) { }
+        deps.templates.delete("builtin-ringkas")
         deps.accounts.switchTo("primary")
-        assertTrue(deps.templates.templates.first().isEmpty())
+        assertEquals(catalogBuiltinTemplates(), deps.templates.templates.first())
+    }
+
+    @Test fun builtinsCanBeOverriddenHiddenAndRestoredWithoutAffectingAnotherAccount() = runBlocking {
+        val deps = FakeUiDependencies(CatalogScenario.NORMAL)
+        val original = catalogBuiltinTemplates().first()
+        val edited = original.copy(title = "Personal edit")
+        deps.templates.save(edited)
+        assertEquals(edited, deps.templates.templates.first().single { it.id == original.id })
+        deps.accounts.switchTo("secondary")
+        assertEquals(original, deps.templates.templates.first().single { it.id == original.id })
+        deps.accounts.switchTo("primary")
+        deps.templates.delete(original.id)
+        assertTrue(deps.templates.templates.first().none { it.id == original.id })
+        deps.accounts.switchTo("secondary")
+        assertEquals(original, deps.templates.templates.first().single { it.id == original.id })
+        deps.accounts.switchTo("primary")
+        deps.templates.save(edited)
+        assertEquals(edited, deps.templates.templates.first().single { it.id == original.id })
     }
 }

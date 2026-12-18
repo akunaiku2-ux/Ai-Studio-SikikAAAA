@@ -26,7 +26,7 @@ class TemplateEditorBusyTest {
     private fun text(id: Int) = RuntimeEnvironment.getApplication().getString(id)
 
     @Test fun failedSaveReenablesFieldsWithoutLosingTheirContents() {
-        val base = FakeUiDependencies(CatalogScenario.NORMAL)
+        val base = FakeUiDependencies(CatalogScenario.NORMAL, includeBuiltins = false)
         val result = CompletableDeferred<Unit>()
         val deps = object : UiDependencies by base {
             override val templates = object : TemplateRepository by base.templates {
