@@ -23,3 +23,6 @@ Opsi Live kini menyatukan label dan switch sebagai satu kontrol berperan switch 
 
 
 Lanjutan Live: PR #56 dan #57 menambah scroll setup untuk teks besar serta tes reducer dan fake. PR #60 memperbaiki regresi transkrip yang sempat tersembunyi ketika sesi berakhir; PR #62 menambah pesan galat yang dapat ditindaklanjuti dan live region. Seluruh checks pada kedua PR terakhir lulus. UI checks main pada `ff6c6de` lulus; run main terbaru pada `6676e0d` belum selesai saat dicatat. Ini bukan bukti audit perangkat atau golden empat tema. Issue #47 ditutup setelah perbaikan Platform #50.
+
+
+PR #77 menambahkan tes Compose scroll chat: mengikuti pesan baru, jeda saat drag ke riwayat, dan kembali ke akhir. PR #78 menguji stop stream, respons parsial, draf baru, dan kegagalan sebelum konfirmasi kirim. UI checks, build APK arm64-v8a, guard dan secret scan kedua PR lulus. Bukti ini memakai fake dan input sentuh, bukan verifikasi TalkBack/perangkat atau golden.
