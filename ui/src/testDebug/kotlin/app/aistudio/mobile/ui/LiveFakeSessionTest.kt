@@ -5,6 +5,7 @@ import app.aistudio.mobile.contract.CoreError
 import app.aistudio.mobile.contract.LiveConfig
 import app.aistudio.mobile.contract.LiveEvent
 import kotlinx.coroutines.flow.take
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.toList
 import kotlinx.coroutines.runBlocking
 import org.junit.Assert.assertEquals
@@ -12,6 +13,7 @@ import org.junit.Assert.assertFalse
 import org.junit.Assert.assertSame
 import org.junit.Assert.assertTrue
 import org.junit.Test
+import org.junit.Assert.fail
 
 class LiveFakeSessionTest {
     @Test fun transcriptRetainsLatest200LinesAndClearsInterruptionOnNextLine() {
@@ -64,4 +66,50 @@ class LiveFakeSessionTest {
             channel.close()
         }
     }
+    @Test fun fakeAudioReturnsSyntheticPcmOnlyWhenResponseAudioIsEnabled() = runBlocking {
+        val live = FakeUiDependencies(CatalogScenario.NORMAL).live
+        val audio = live.start(LiveConfig(model = "demo-live", responseAudio = true))
+        audio.sendAudio(byteArrayOf(0, 0, 1, 0))
+        val event = audio.events.first() as LiveEvent.AudioChunk
+        assertEquals(960, event.pcm24k.size)
+        assertTrue(event.pcm24k.any { it != 0.toByte() })
+        audio.close()
+
+        val silent = live.start(LiveConfig(model = "demo-live", responseAudio = false))
+        silent.sendAudio(byteArrayOf(0, 0))
+        silent.sendText("Test")
+        assertEquals(LiveEvent.Transcript("Test", fromUser = true), silent.events.first())
+        silent.close()
+    }
+
+    @Test fun fakeBinaryInputsValidateAndNeverCreateFakeTranscripts() = runBlocking {
+        val live = FakeUiDependencies(CatalogScenario.NORMAL).live
+        val channel = live.start(LiveConfig(model = "demo-live", withVideo = true, responseAudio = false))
+        for (bad in listOf(byteArrayOf(), byteArrayOf(1))) {
+            try { channel.sendAudio(bad); fail("expected invalid PCM") } catch (_: CoreError.BadRequest) { }
+        }
+        try { channel.sendVideoFrame(byteArrayOf()); fail("expected empty frame rejection") } catch (_: CoreError.BadRequest) { }
+        channel.sendVideoFrame(byteArrayOf(1, 2, 3))
+        channel.sendText("After frame")
+        assertEquals(LiveEvent.Transcript("After frame", fromUser = true), channel.events.first())
+        channel.close()
+        val noCamera = live.start(LiveConfig(model = "demo-live", withVideo = false))
+        try { noCamera.sendVideoFrame(byteArrayOf(1)); fail("video was not enabled") } catch (_: CoreError.BadRequest) { }
+        noCamera.close()
+        try { noCamera.sendAudio(byteArrayOf(0, 0)); fail("closed channel accepted audio") } catch (_: CoreError.BadRequest) { }
+        try { channel.sendVideoFrame(byteArrayOf(1)); fail("closed channel accepted video") } catch (_: CoreError.BadRequest) { }
+    }
+
+    @Test fun fakeBinaryFailuresReportNetworkErrorAndClose() = runBlocking {
+        for (video in listOf(false, true)) {
+            val live = FakeUiDependencies(CatalogScenario.FAILURE).live
+            val channel = live.start(LiveConfig(model = "demo-live", withVideo = video))
+            if (video) channel.sendVideoFrame(byteArrayOf(1)) else channel.sendAudio(byteArrayOf(0, 0))
+            val events = channel.events.toList()
+            assertEquals(1, events.size)
+            assertTrue((events.single() as LiveEvent.Failed).error is CoreError.Network)
+            channel.close()
+        }
+    }
+
 }
