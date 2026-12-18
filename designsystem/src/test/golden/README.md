@@ -1,0 +1,5 @@
+# Golden tema Compose
+
+Keempat PNG adalah baseline komponen `SegmentedGroup` pada `AiStudioTheme` Light, Dark, Dusk dan OLED. Input sintetis, aksen default, warna dinamis mati, gerak dikurangi; Robolectric API 34, mdpi, viewport 320×480 dp. `StudioGoldenTest` merekam hasil **hanya ke `build/golden-actual/`** dengan Roborazzi 1.59.0 lalu membandingkan tiap piksel dengan PNG yang di-commit. UI checks memakai Ubuntu 24.04 dan JDK 17. Perubahan atau file hilang harus menggagalkan tes, bukan memperbarui baseline otomatis.
+
+Untuk pembaruan yang disengaja, jalankan `./gradlew :designsystem:testDebugUnitTest --tests '*StudioGoldenTest'` pada runner Android yang setara. Jika desain berubah, bandingkan dan tinjau PNG dalam `designsystem/build/golden-actual/` terhadap baseline, lalu salin ke direktori ini, commit, dan jalankan ulang tes. Jangan terima hasil yang kosong, rusak, atau berbeda tanpa penjelasan. Perubahan versi renderer/font atau sistem operasi juga memerlukan tinjauan. Snapshot ini hanya mencakup komponen inti pada empat tema tetap, bukan seluruh layar, semua aksen, dynamic color, atau aksesibilitas perangkat.

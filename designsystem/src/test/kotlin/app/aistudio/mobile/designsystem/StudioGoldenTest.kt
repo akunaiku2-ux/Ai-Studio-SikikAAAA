@@ -14,6 +14,9 @@ import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.unit.dp
 import com.github.takahirom.roborazzi.captureRoboImage
 import java.io.File
+import javax.imageio.ImageIO
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertTrue
 import org.junit.Rule
 import org.junit.Test
 import org.junit.runner.RunWith
@@ -24,10 +27,10 @@ import org.robolectric.annotation.GraphicsMode
 @RunWith(RobolectricTestRunner::class)
 @GraphicsMode(GraphicsMode.Mode.NATIVE)
 @Config(sdk = [34], qualifiers = "w320dp-h480dp-mdpi")
-class GoldenBootstrapTest {
+class StudioGoldenTest {
     @get:Rule val compose = createComposeRule()
 
-    private fun record(palette: StudioPalette) {
+    private fun verify(palette: StudioPalette) {
         compose.setContent {
             AiStudioTheme(palette = palette, dynamicColor = false, reduceAnimations = true) {
                 Surface(Modifier.width(240.dp).testTag("golden"), color = MaterialTheme.colorScheme.surface) {
@@ -38,12 +41,26 @@ class GoldenBootstrapTest {
                 }
             }
         }
-        val dir = File("build/golden-bootstrap").apply { mkdirs() }
-        compose.onNodeWithTag("golden").captureRoboImage(File(dir, "${palette.name.lowercase()}.png").path)
+        val name = palette.name.lowercase() + ".png"
+        val expectedFile = File("src/test/golden", name)
+        assertTrue("Missing committed golden: $expectedFile", expectedFile.isFile)
+        val actualFile = File("build/golden-actual", name)
+        actualFile.parentFile.mkdirs()
+        compose.onNodeWithTag("golden").captureRoboImage(actualFile.path)
+        assertTrue("Capture not written: $actualFile", actualFile.isFile)
+        val expected = requireNotNull(ImageIO.read(expectedFile)) { "Invalid golden: $expectedFile" }
+        val actual = requireNotNull(ImageIO.read(actualFile)) { "Invalid capture: $actualFile" }
+        assertEquals("width ($name)", expected.width, actual.width)
+        assertEquals("height ($name)", expected.height, actual.height)
+        var differences = 0
+        for (y in 0 until expected.height) for (x in 0 until expected.width) {
+            if (expected.getRGB(x, y) != actual.getRGB(x, y)) differences++
+        }
+        assertEquals("$name: differing pixels; inspect $actualFile", 0, differences)
     }
 
-    @Test fun light() = record(StudioPalette.LIGHT)
-    @Test fun dark() = record(StudioPalette.DARK)
-    @Test fun dusk() = record(StudioPalette.DUSK)
-    @Test fun oled() = record(StudioPalette.OLED)
+    @Test fun light() = verify(StudioPalette.LIGHT)
+    @Test fun dark() = verify(StudioPalette.DARK)
+    @Test fun dusk() = verify(StudioPalette.DUSK)
+    @Test fun oled() = verify(StudioPalette.OLED)
 }
