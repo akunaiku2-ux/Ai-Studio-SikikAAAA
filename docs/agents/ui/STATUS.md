@@ -20,3 +20,6 @@ PR #36 sudah masuk `main`. Lanjutan PR #45 mengadopsi amandemen kontrak 0001: mo
 Platform #49 memperbaiki pergantian mode/model dan menutup #44 setelah PR #45 masuk. Pembatasan UI sementara dicabut: pengguna dapat mengaktifkan Interactions dalam chat yang sudah memiliki pesan dan mengganti model saat mode aktif. Perubahan ini memerlukan verifikasi CI dan perangkat.
 
 Opsi Live kini menyatukan label dan switch sebagai satu kontrol berperan switch dengan target baris minimal 48dp ([PR #53](https://github.com/akunaiku2-ux/Ai-Studio-SikikAAAA/pull/53)); tes Compose dan semua checks PR lulus. Ini belum merupakan audit TalkBack atau perangkat. Telaah kode lima repositori dan dua screenshot ditambahkan secara terpin; situs ArtCraft dan audit visual referensi lainnya masih terbuka.
+
+
+Lanjutan Live: PR #56 dan #57 menambah scroll setup untuk teks besar serta tes reducer dan fake. PR #60 memperbaiki regresi transkrip yang sempat tersembunyi ketika sesi berakhir; PR #62 menambah pesan galat yang dapat ditindaklanjuti dan live region. Seluruh checks pada kedua PR terakhir lulus. UI checks main pada `ff6c6de` lulus; run main terbaru pada `6676e0d` belum selesai saat dicatat. Ini bukan bukti audit perangkat atau golden empat tema. Issue #47 ditutup setelah perbaikan Platform #50.
