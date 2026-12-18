@@ -3,6 +3,8 @@ package app.aistudio.mobile.ui
 import androidx.compose.ui.test.assertIsEnabled
 import androidx.compose.ui.test.assertIsNotEnabled
 import androidx.compose.ui.test.junit4.createComposeRule
+import androidx.compose.ui.test.hasClickAction
+import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performScrollTo
@@ -39,7 +41,7 @@ class GenerateMediaBusyTest {
         compose.setContent { GenerateMediaScreen(deps, onBack = {}) }
         compose.onNodeWithText("Gambar Demo").performScrollTo().performClick()
         compose.onNodeWithText(text(R.string.composer_hint)).performScrollTo().performTextInput("Contoh")
-        compose.onNodeWithText(text(R.string.media_generate)).performScrollTo().performClick()
+        compose.onNode(hasText(text(R.string.media_generate)) and hasClickAction()).performScrollTo().performClick()
         compose.onNodeWithText(text(R.string.media_video)).performScrollTo().assertIsNotEnabled()
         compose.onNodeWithText("Gambar Demo").performScrollTo().assertIsNotEnabled()
         compose.onNodeWithText("4:3").performScrollTo().assertIsNotEnabled()
