@@ -50,6 +50,15 @@ class AccountRepositoryImpl(
 
     private val appContext: Context = context.applicationContext
 
+    /**
+     * Dipasang PlatformFactory (C.5.1 "switchTo mereset seluruh state yang
+     * bergantung akun dengan bersih"): membatalkan stream chat aktif dan
+     * menutup sesi Live sebelum akun aktif berganti/keluar, agar pekerjaan
+     * akun lama tidak terus berjalan (atau menulis) di bawah akun baru.
+     * Default no-op untuk perakitan parsial (mis. tes SecureStore saja).
+     */
+    internal var onAccountStateReset: suspend () -> Unit = {}
+
     override val accounts: Flow<List<Account>> =
         db.accountDao().observeAll().map { list -> list.map { it.toDomain() } }
 
@@ -114,12 +123,19 @@ class AccountRepositoryImpl(
 
     override suspend fun switchTo(accountId: String) {
         val entity = db.accountDao().getById(accountId) ?: return
+        // Reset state akun lama (stream chat + sesi Live) sebelum berpindah,
+        // agar tidak ada pekerjaan akun sebelumnya yang tertinggal (C.5.1).
+        onAccountStateReset()
         db.accountDao().clearActive()
         db.accountDao().upsert(entity.copy(isActive = true))
     }
 
     override suspend fun signOut(accountId: String) {
         val wasActive = db.accountDao().getById(accountId)?.isActive == true
+        // Batalkan & tunggu stream/sesi Live selesai SEBELUM menghapus data,
+        // supaya penyimpanan parsial saat pembatalan tidak menghidupkan
+        // kembali baris milik akun yang sedang dihapus.
+        onAccountStateReset()
         secureStore.clearAccount(accountId)
         db.sessionDao().deleteForAccount(accountId)
         db.messageDao().deleteForAccount(accountId)

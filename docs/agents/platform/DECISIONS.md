@@ -300,3 +300,40 @@ Keputusan akhir (satu PR platform):
   `always()`: dua invokasi Gradle + anotasi `::error::` pada run
   hijau) demi hemat kuota sesuai audit C.8.3 — log `/tmp/diag-*.log`
   tetap tersedia bagi langkah komentar diagnostik saat gagal.
+
+## D25 — Ganti/keluar akun membatalkan stream chat & menutup Live (C.5.1)
+
+Audit sesi lanjutan menemukan celah isolasi: `switchTo` hanya
+membalik flag `isActive`, dan `signOut` menghapus data — tetapi
+**tidak satu pun** membatalkan stream chat yang sedang berjalan
+maupun sesi Live aktif milik akun lama. Akibatnya pekerjaan akun
+sebelumnya terus berjalan di bawah akun baru (kuota/panggilan API
+atas nama akun lama; mikrofon/kamera Live tetap terbuka saat
+pengguna mengira sudah berada di akun lain), dan pada `signOut`
+penyimpanan parsial saat pembatalan manual belakangan bisa
+menghidupkan kembali baris milik akun yang sudah dihapus. Ini
+bertentangan dengan C.5.1: "`switchTo` mereset seluruh state yang
+bergantung akun dengan bersih" dan "isolasi total".
+
+Keputusan (satu PR platform, tanpa perubahan kontrak):
+
+- `AccountRepositoryImpl` mendapat hook `onAccountStateReset`
+  (suspend, default no-op) yang dipanggil di awal `switchTo`
+  (setelah validasi akun tujuan ada) dan di awal `signOut`
+  (sebelum kunci/data apa pun dihapus).
+- `PlatformFactory` memasang hook tersebut ke
+  `ChatRepositoryImpl.cancelAllActiveStreams()` (baru: batalkan
+  semua job aktif lalu **join** — parsial tetap disimpan jalur
+  `CancellationException` yang sudah ada; join menjamin tidak ada
+  penulis tertinggal) dan `LiveRepositoryImpl.closeSession()`.
+  Perakitan runtime satu-satunya memang lewat factory ini
+  (`AppModule` :app dan para Worker sama-sama memakainya).
+- Tes regresi di `PlatformRepositoriesTest` memakai model palsu
+  baru `fake-slow` (stream tanpa akhir): ganti akun membatalkan
+  stream + menutup channel Live + parsial tersimpan utuh di sesi
+  akun lama; keluar akun membatalkan stream dan tidak
+  meninggalkan baris yang terlahir kembali.
+- Sekalian (B.8.7): dependensi `androidx.work.runtime.ktx` dihapus
+  dari `:platform` — tidak dipakai sama sekali di modul itu
+  (WorkManager hanya dipakai Worker di `:app`, yang sudah
+  mendeklarasikannya sendiri).

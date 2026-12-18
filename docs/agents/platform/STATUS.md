@@ -80,3 +80,17 @@ ditulis di `FINAL_REPORT.md` setelah CI memberi bukti.
   UI memakai pencarian sesi berbasis judul sesuai D22, backlog
   kosong, tidak ada issue terbuka milik platform (#29 treaty
   terjadwal, #17 RUST→UI, #12 for:ui).
+
+## Lanjutan (sesi berikutnya) — reset state akun (C.5.1, D25)
+
+- Celah isolasi diperbaiki: `switchTo`/`signOut` kini membatalkan
+  stream chat aktif (join; parsial tetap tersimpan) dan menutup
+  sesi Live akun lama via hook `onAccountStateReset` dari
+  `PlatformFactory`, sebelum state akun lain disentuh/dihapus.
+  Sebelumnya pekerjaan akun lama bisa terus berjalan di bawah
+  akun baru. Tes regresi memakai model `fake-slow` baru.
+- Dependensi WorkManager tak terpakai dihapus dari `:platform`
+  (B.8.7). Rincian: DECISIONS D25, FINAL_REPORT Addendum-4.
+- Audit lain bersih: batal `linkDrive` ramah berbahasa Indonesia,
+  JPEG Live ter-throttle, `SyncQueue` diproses, diagnostik
+  lengkap, kontrak tak berubah oleh RUST #61/#67.
