@@ -44,20 +44,20 @@ jobs:
     timeout-minutes: 25
     steps:
       - name: Checkout
-        uses: actions/checkout@v7
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
 
       - name: Install Rust toolchain
-        uses: dtolnay/rust-toolchain@stable
+        uses: dtolnay/rust-toolchain@e3de266d830a87de7ef0d2a8fd0427848d6e58f1 # stable (2026-12-10)
         with:
           components: rustfmt, clippy
 
       - name: Rust cache
-        uses: Swatinem/rust-cache@v2
+        uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
         with:
           workspaces: "rust-core -> target"
 
       - name: Install cargo-audit
-        uses: taiki-e/install-action@v2
+        uses: taiki-e/install-action@501bf3595e5fdb7b77ce4ef5d2296dfecfe6602c # v2.91.3
         with:
           tool: cargo-audit
 
@@ -79,6 +79,30 @@ jobs:
           }
 
           FAILED=0
+
+          echo "=== Script, version parity & workflow SHA-pin hygiene ==="
+          if ! (test -x scripts/build-rust.sh && bash -n scripts/build-rust.sh); then
+            FAILED=1
+            echo "::error title=SCRIPT_CHECK::scripts/build-rust.sh is not executable or failed bash -n"
+          fi
+          CAT_UNIFFI="$(sed -nE 's/^[[:space:]]*uniffi[[:space:]]*=[[:space:]]*"([^"]+)".*/\1/p' gradle/rust.versions.toml | head -n 1)"
+          CRATE_UNIFFI="$(sed -nE 's/^[[:space:]]*uniffi[[:space:]]*=[[:space:]]*\{[^}]*version[[:space:]]*=[[:space:]]*"=?([^"]+)".*/\1/p' rust-core/aistudio_core/Cargo.toml | head -n 1)"
+          CAT_NDK="$(sed -nE 's/^[[:space:]]*cargoNdk[[:space:]]*=[[:space:]]*"([^"]+)".*/\1/p' gradle/rust.versions.toml | head -n 1)"
+          if [[ -z "$CAT_UNIFFI" || "$CAT_UNIFFI" != "$CRATE_UNIFFI" || -z "$CAT_NDK" ]]; then
+            FAILED=1
+            echo "::error title=VERSION_PARITY::uniffi catalog='${CAT_UNIFFI}' cargo='${CRATE_UNIFFI}' cargoNdk='${CAT_NDK}'"
+          else
+            echo "OK: uniffi=${CAT_UNIFFI}, cargoNdk=${CAT_NDK}"
+          fi
+          UNPINNED="$(grep -nE '^[[:space:]]*(-[[:space:]]*)?uses:[[:space:]]*' .github/workflows/rust-core.yml | grep -vE '@[0-9a-f]{40}([[:space:]]|$)' || true)"
+          if [[ -n "$UNPINNED" ]]; then
+            FAILED=1
+            echo "ERROR: unpinned action in rust-core.yml:"
+            echo "$UNPINNED"
+            echo "::error title=SHA_PIN_CHECK::Found unpinned uses: entries in .github/workflows/rust-core.yml"
+          else
+            echo "OK: all uses: references in rust-core.yml are 40-char SHA-pinned"
+          fi
 
           echo "=== cargo fmt --check ==="
           if ! cargo fmt --manifest-path rust-core/Cargo.toml --all -- --check >/tmp/fmt.log 2>&1; then
@@ -165,6 +189,8 @@ jobs:
           {
             echo "--- encoding_rs (android, expected absent) ---"
             cat /tmp/tree_enc.log
+            echo "--- aes-gcm features (android, expected zeroize) ---"
+            cargo tree --manifest-path rust-core/Cargo.toml -p aistudio_core -e normal --target aarch64-linux-android -f "{p} [{f}]" -i aes-gcm 2>&1 || true
             echo "--- basic-toml (all edges, provenance for RUSTSEC-2026-0374) ---"
             cargo tree --manifest-path rust-core/Cargo.toml -p aistudio_core -e all --features bindgen-cli -i basic-toml 2>&1 || true
           } > /tmp/tree_diag.log
@@ -193,26 +219,34 @@ jobs:
     timeout-minutes: 40
     steps:
       - name: Checkout
-        uses: actions/checkout@v7
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+
+      - name: Read pinned tool versions
+        id: versions
+        run: |
+          set -euo pipefail
+          CARGO_NDK="$(sed -nE 's/^[[:space:]]*cargoNdk[[:space:]]*=[[:space:]]*"([^"]+)".*/\1/p' gradle/rust.versions.toml | head -n 1)"
+          test -n "$CARGO_NDK"
+          echo "cargo_ndk=${CARGO_NDK}" >> "$GITHUB_OUTPUT"
 
       - name: Install Rust toolchain (aarch64-linux-android)
-        uses: dtolnay/rust-toolchain@stable
+        uses: dtolnay/rust-toolchain@e3de266d830a87de7ef0d2a8fd0427848d6e58f1 # stable (2026-12-10)
         with:
           targets: aarch64-linux-android
 
       - name: Rust cache
-        uses: Swatinem/rust-cache@v2
+        uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
         with:
           workspaces: "rust-core -> target"
           key: android-${{ github.event_name }}
 
       - name: Install cargo-ndk
-        uses: taiki-e/install-action@v2
+        uses: taiki-e/install-action@501bf3595e5fdb7b77ce4ef5d2296dfecfe6602c # v2.91.3
         with:
-          tool: cargo-ndk@4.1.2
+          tool: cargo-ndk@${{ steps.versions.outputs.cargo_ndk }}
 
       - name: Setup JDK 17
-        uses: actions/setup-java@v6
+        uses: actions/setup-java@d1374f8ac74474200d16ef8ecee22c7ae7a51880 # v6.3.0
         with:
           distribution: temurin
           java-version: "17"
@@ -236,6 +270,7 @@ jobs:
       - name: Build libaistudio_core.so and Kotlin bindings
         env:
           BUILD_PROFILE: ${{ github.event_name == 'push' && 'release' || 'debug' }}
+          STRICT_CARGO_NDK: "1"
         run: |
           set -uo pipefail
           if ! ./scripts/build-rust.sh "$BUILD_PROFILE" >/tmp/build_rust.log 2>&1; then
@@ -363,7 +398,7 @@ jobs:
           echo "::notice title=RustbridgeReleaseAar::$(stat -c%s "$AAR") bytes; jni=${JNI_ENTRIES}; proguard.txt=present"
 
       - name: Upload libaistudio_core.so artifact
-        uses: actions/upload-artifact@v7
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: libaistudio_core-arm64-v8a-${{ github.event_name == 'push' && 'release' || 'debug' }}
           path: rustbridge/src/main/jniLibs/arm64-v8a/libaistudio_core.so
@@ -371,7 +406,7 @@ jobs:
 
       - name: Upload rustbridge test report
         if: always()
-        uses: actions/upload-artifact@v7
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: rustbridge-junit-report
           path: rustbridge/build/test-results/testDebugUnitTest/

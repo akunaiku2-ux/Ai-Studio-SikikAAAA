@@ -16,8 +16,27 @@ SO_PATH="$ARM64_DIR/libaistudio_core.so"
 BINDINGS_DIR="$ROOT_DIR/rustbridge/build/generated/source/uniffi/main/kotlin"
 STAMP_FILE="$ROOT_DIR/rustbridge/build/generated/source/uniffi/.build-stamp"
 EXPECTED_KT="$BINDINGS_DIR/uniffi/aistudio_core/aistudio_core.kt"
-CARGO_NDK_VERSION="4.1.2"
+VERSIONS_TOML="$ROOT_DIR/gradle/rust.versions.toml"
+CRATE_TOML="$RUST_DIR/aistudio_core/Cargo.toml"
 ANDROID_PLATFORM="28"
+
+read_catalog_version() {
+  local key="$1"
+  sed -nE "s/^[[:space:]]*${key}[[:space:]]*=[[:space:]]*\"([^\"]+)\".*/\1/p" "$VERSIONS_TOML" | head -n 1
+}
+
+CARGO_NDK_VERSION="$(read_catalog_version cargoNdk)"
+CATALOG_UNIFFI_VERSION="$(read_catalog_version uniffi)"
+CARGO_UNIFFI_VERSION="$(sed -nE 's/^[[:space:]]*uniffi[[:space:]]*=[[:space:]]*\{[^}]*version[[:space:]]*=[[:space:]]*"=?([^"]+)".*/\1/p' "$CRATE_TOML" | head -n 1)"
+
+if [[ -z "$CARGO_NDK_VERSION" || -z "$CATALOG_UNIFFI_VERSION" || -z "$CARGO_UNIFFI_VERSION" ]]; then
+  echo "ERROR: Failed to read cargoNdk/uniffi versions from $VERSIONS_TOML or $CRATE_TOML." >&2
+  exit 1
+fi
+if [[ "$CATALOG_UNIFFI_VERSION" != "$CARGO_UNIFFI_VERSION" ]]; then
+  echo "ERROR: uniffi version mismatch: rust.versions.toml=${CATALOG_UNIFFI_VERSION}, Cargo.toml=${CARGO_UNIFFI_VERSION}." >&2
+  exit 1
+fi
 
 file_sha256() {
   if command -v sha256sum >/dev/null 2>&1; then
@@ -60,6 +79,10 @@ if ! cargo ndk --version >/dev/null 2>&1; then
 else
   INSTALLED_NDK_VER="$(cargo ndk --version 2>/dev/null || true)"
   if [[ "$INSTALLED_NDK_VER" != *"$CARGO_NDK_VERSION"* ]]; then
+    if [[ "${STRICT_CARGO_NDK:-0}" == "1" ]]; then
+      echo "ERROR: expected cargo-ndk ${CARGO_NDK_VERSION}, found '${INSTALLED_NDK_VER}' (STRICT_CARGO_NDK=1)." >&2
+      exit 1
+    fi
     echo "WARNING: expected cargo-ndk ${CARGO_NDK_VERSION}, found '${INSTALLED_NDK_VER}'." >&2
   fi
 fi
@@ -113,11 +136,12 @@ fi
 
 UNSTRIPPED_SHA="$(file_sha256 "$UNSTRIPPED_SO")"
 UNIFFI_TOML_SHA="$(file_sha256 "$RUST_DIR/aistudio_core/uniffi.toml")"
+VERSIONS_TOML_SHA="$(file_sha256 "$VERSIONS_TOML")"
 CURRENT_OUT_SHA=""
 if [[ -f "$SO_PATH" ]]; then
   CURRENT_OUT_SHA="$(file_sha256 "$SO_PATH")"
 fi
-EXPECTED_STAMP="${PROFILE}|${UNSTRIPPED_SHA}|${UNIFFI_TOML_SHA}|${CURRENT_OUT_SHA}"
+EXPECTED_STAMP="${PROFILE}|${UNSTRIPPED_SHA}|${UNIFFI_TOML_SHA}|${VERSIONS_TOML_SHA}|${CURRENT_OUT_SHA}"
 
 if [[ -f "$STAMP_FILE" && -f "$SO_PATH" && -f "$EXPECTED_KT" ]] \
   && [[ "$(cat "$STAMP_FILE")" == "$EXPECTED_STAMP" ]] \
@@ -165,7 +189,7 @@ else
   fi
 
   FINAL_OUT_SHA="$(file_sha256 "$SO_PATH")"
-  printf '%s\n' "${PROFILE}|${UNSTRIPPED_SHA}|${UNIFFI_TOML_SHA}|${FINAL_OUT_SHA}" > "$STAMP_FILE"
+  printf '%s\n' "${PROFILE}|${UNSTRIPPED_SHA}|${UNIFFI_TOML_SHA}|${VERSIONS_TOML_SHA}|${FINAL_OUT_SHA}" > "$STAMP_FILE"
 fi
 
 echo "Built artifact:"
