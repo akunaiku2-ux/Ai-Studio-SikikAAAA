@@ -42,3 +42,8 @@ Run Settings menggunakan lima flag kapabilitas kontrak. Nilai `false` berarti be
 ## Setelah Platform #49 — lepas pembatasan mode
 
 Platform kini menghapus `interactionId` secara atomik ketika mode atau model berubah, dan menguji perubahan ulang setelah beberapa giliran (#44). Pembatasan UI yang hanya mengizinkan aktivasi pada chat kosong dan mengunci pemilih model dicabut. Pesan bantuan menjelaskan bahwa perubahan mode atau model memulai interaksi stateful baru dengan riwayat chat. Tes UI mencakup aktivasi setelah pesan ada dan pergantian model saat mode aktif.
+
+
+## Durasi pemikiran yang teramati
+
+Kontrak tidak menyediakan durasi pemikiran server. UI hanya mengukur interval monoton lokal dari snapshot thought streaming pertama yang terlihat sampai snapshot jawaban pertama atau akhir stream, dengan label eksplisit “teramati”. Nilai tidak disimpan di database, tidak direkonstruksi dari riwayat selesai dan dapat hilang saat layar ditinggalkan; ini bukan ukuran latensi internal model. Tes reducer menggunakan waktu sintetis.
