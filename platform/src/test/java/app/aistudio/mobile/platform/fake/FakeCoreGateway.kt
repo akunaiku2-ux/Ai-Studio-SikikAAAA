@@ -80,6 +80,12 @@ class FakeCoreGateway : CoreGateway {
             supportsThinking = false, supportsMultimodal = false, isMedia = true, isFast = false,
             supportsMediaResolution = true,
         ),
+        ModelInfo(
+            id = "fake-live", displayName = "Fake Live", description = "Model Live palsu",
+            inputTokenLimit = 32_000, outputTokenLimit = 8_192,
+            supportsThinking = false, supportsMultimodal = true, isMedia = true, isFast = false,
+            supportsLive = true,
+        ),
     )
 
     // ---------- Drive palsu di memori ----------

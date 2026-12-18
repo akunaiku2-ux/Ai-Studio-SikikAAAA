@@ -76,9 +76,51 @@ class RoomMigrationTest {
         }
     }
 
+    /**
+     * Migrasi Room v2 -> v3 (amandemen treaty 0002): kolom supportsLive baru
+     * default 0 (belum terkonfirmasi), baris & kapabilitas lama utuh.
+     */
+    @Test
+    fun migration2to3_preservesRowsAndDefaultsSupportsLive() {
+        val context = ApplicationProvider.getApplicationContext<Context>()
+        context.deleteDatabase(DB_NAME)
+        val helper = FrameworkSQLiteOpenHelperFactory().create(
+            SupportSQLiteOpenHelper.Configuration.builder(context)
+                .name(DB_NAME)
+                .callback(object : SupportSQLiteOpenHelper.Callback(SCHEMA_V2) {
+                    override fun onCreate(db: SupportSQLiteDatabase) {
+                        db.execSQL(V2_MODEL_CACHE)
+                    }
+
+                    override fun onUpgrade(db: SupportSQLiteDatabase, oldVersion: Int, newVersion: Int) = Unit
+                })
+                .build(),
+        )
+        try {
+            val db = helper.writableDatabase
+            db.execSQL(
+                "INSERT INTO model_cache (cacheKey, accountId, modelId, displayName, " +
+                    "supportsThinking, supportsMultimodal, isMedia, isFast, " +
+                    "supportsThinkingLevels, supportsTools) " +
+                    "VALUES ('a1:m1','a1','m1','Model Satu',1,0,1,0,1,1)",
+            )
+
+            Migrations.MIGRATION_2_3.migrate(db)
+
+            assertEquals(0, queryInt(db, "SELECT supportsLive FROM model_cache WHERE modelId='m1'"))
+            assertEquals(1, queryInt(db, "SELECT supportsTools FROM model_cache WHERE modelId='m1'"))
+            assertEquals(1, queryInt(db, "SELECT supportsThinkingLevels FROM model_cache WHERE modelId='m1'"))
+            assertEquals(1, queryInt(db, "SELECT COUNT(*) FROM model_cache"))
+        } finally {
+            helper.close()
+            context.deleteDatabase(DB_NAME)
+        }
+    }
+
     private companion object {
         const val DB_NAME = "migration-test.db"
         const val SCHEMA_V1 = 1
+        const val SCHEMA_V2 = 2
 
         // DDL v1 persis dari skema terekspor 1.json.
         const val V1_CHAT_SESSIONS =
@@ -93,6 +135,19 @@ class RoomMigrationTest {
                 "`modelId` TEXT NOT NULL, `displayName` TEXT NOT NULL, `description` TEXT, " +
                 "`inputTokenLimit` INTEGER, `outputTokenLimit` INTEGER, `supportsThinking` INTEGER NOT NULL, " +
                 "`supportsMultimodal` INTEGER NOT NULL, `isMedia` INTEGER NOT NULL, `isFast` INTEGER NOT NULL, " +
+                "PRIMARY KEY(`cacheKey`))"
+
+        // DDL v2 persis dari skema terekspor 2.json (createSql, ${TABLE_NAME}=model_cache).
+        const val V2_MODEL_CACHE =
+            "CREATE TABLE IF NOT EXISTS `model_cache` (`cacheKey` TEXT NOT NULL, `accountId` TEXT NOT NULL, " +
+                "`modelId` TEXT NOT NULL, `displayName` TEXT NOT NULL, `description` TEXT, " +
+                "`inputTokenLimit` INTEGER, `outputTokenLimit` INTEGER, `supportsThinking` INTEGER NOT NULL, " +
+                "`supportsMultimodal` INTEGER NOT NULL, `isMedia` INTEGER NOT NULL, `isFast` INTEGER NOT NULL, " +
+                "`supportsThinkingLevels` INTEGER NOT NULL DEFAULT 0, " +
+                "`supportsThinkingBudget` INTEGER NOT NULL DEFAULT 0, " +
+                "`supportsTools` INTEGER NOT NULL DEFAULT 0, " +
+                "`supportsMediaResolution` INTEGER NOT NULL DEFAULT 0, " +
+                "`supportsSafetySettings` INTEGER NOT NULL DEFAULT 0, " +
                 "PRIMARY KEY(`cacheKey`))"
     }
 }
