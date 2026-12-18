@@ -226,7 +226,10 @@ impl DriveClient {
     ) -> CoreResult<FfiDriveFileMeta> {
         let token = Self::require_token(auth)?;
         let payload_json = codec::serialize_prompt_json(prompt)?;
-        let target_id = file_id.map(str::trim).filter(|s| !s.is_empty());
+        let target_id = match file_id.map(str::trim).filter(|s| !s.is_empty()) {
+            Some(id) => Some(Self::require_non_empty_id(id, "fileId")?),
+            None => None,
+        };
         let metadata: Value = if target_id.is_some() {
             // Preserve the existing file's mimeType (e.g. Google AI Studio's prompt MIME).
             json!({ "name": name })
@@ -479,6 +482,26 @@ mod tests {
         ));
         assert!(matches!(
             client.delete(&auth(), "..").await,
+            Err(CoreError::BadRequest { .. })
+        ));
+        let empty_prompt = FfiStudioPrompt {
+            title: String::new(),
+            system_instruction: None,
+            settings: FfiRunSettings::default(),
+            model: None,
+            chunks: Vec::new(),
+            extra_json: "{}".to_owned(),
+        };
+        assert!(matches!(
+            client
+                .write_prompt(&auth(), Some(".."), "folder-1", "x", &empty_prompt)
+                .await,
+            Err(CoreError::BadRequest { .. })
+        ));
+        assert!(matches!(
+            client
+                .write_prompt(&auth(), Some("."), "folder-1", "x", &empty_prompt)
+                .await,
             Err(CoreError::BadRequest { .. })
         ));
 
