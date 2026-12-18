@@ -15,3 +15,6 @@ PR #36 sudah masuk `main`. Lanjutan PR #45 mengadopsi amandemen kontrak 0001: mo
 
 
 `main` kini memuat PR Rust #46 yang mengisi metadata capability (#42); integrasi UI dan APK diuji ulang setelah sinkronisasi. Mitigasi UI issue #44 tetap diperlukan sampai Platform mereset ID stateful saat mode atau model berubah.
+
+
+Platform #49 memperbaiki pergantian mode/model dan menutup #44 setelah PR #45 masuk. Pembatasan UI sementara dicabut: pengguna dapat mengaktifkan Interactions dalam chat yang sudah memiliki pesan dan mengganti model saat mode aktif. Perubahan ini memerlukan verifikasi CI dan perangkat.

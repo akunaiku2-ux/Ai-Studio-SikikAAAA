@@ -29,7 +29,7 @@ class RunSettingsCapabilityTest {
         var saved: ChatSession? = null
         compose.setContent {
             RunSettingsSheet(session, listOf(model), saving = false, failed = false,
-                canEnableInteractions = true, onDismiss = {}, onSave = { value, _ -> saved = value })
+                onDismiss = {}, onSave = { value, _ -> saved = value })
         }
         compose.onNodeWithText(text(R.string.run_tools)).performClick()
         compose.onNodeWithText(text(R.string.run_search)).assertIsNotEnabled()

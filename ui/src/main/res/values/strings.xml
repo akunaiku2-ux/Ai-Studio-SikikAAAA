@@ -214,11 +214,9 @@
     <string name="guide_safety">Keamanan</string>
     <string name="guide_safety_description">Ambang keamanan menentukan kapan kategori konten diblokir. Opsi yang tersedia dan kebijakan yang berlaku dapat berbeda menurut model dan layanan.</string>
     <string name="guide_interactions">Interactions API</string>
-    <string name="guide_interactions_description">Interactions API menyimpan konteks percakapan di server. Demi menjaga konteks, aktifkan mode ini hanya di chat baru; buat chat baru untuk berpindah mode.</string>
+    <string name="guide_interactions_description">Interactions API menyimpan konteks percakapan di server. Mengubah mode atau model memulai interaksi baru menggunakan riwayat chat.</string>
     <string name="chat_attachment_type">Lampiran: %1$s</string>
     <string name="run_interactions">Gunakan Interactions API</string>
-    <string name="run_interactions_note">Mode stateful menyimpan konteks di server. Gunakan chat baru saat ingin berpindah mode.</string>
-    <string name="run_interactions_new_chat">Untuk menjaga konteks, aktifkan Interactions hanya pada chat baru yang belum berisi pesan.</string>
+    <string name="run_interactions_note">Mode stateful menyimpan konteks di server. Mengubah mode atau model memulai interaksi baru dengan riwayat chat.</string>
     <string name="run_capability_unknown">Dukungan model belum terkonfirmasi. Nilai tersimpan dipertahankan.</string>
-    <string name="run_interactions_model_locked">Saat Interactions aktif, gunakan chat baru untuk mengganti model agar konteks tetap konsisten.</string>
 </resources>

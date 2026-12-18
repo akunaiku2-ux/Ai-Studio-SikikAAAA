@@ -2,7 +2,6 @@ package app.aistudio.mobile.ui
 
 import androidx.compose.ui.semantics.SemanticsProperties
 import androidx.compose.ui.test.assertIsDisplayed
-import androidx.compose.ui.test.assertIsNotEnabled
 import androidx.compose.ui.test.assertCountEquals
 import androidx.compose.ui.test.junit4.createComposeRule
 import androidx.compose.ui.test.onAllNodesWithText
@@ -121,13 +120,14 @@ class PromptsScreenTest {
         compose.waitUntil(timeoutMillis = 10_000) {
             runBlocking { deps.chats.sessions().first().firstOrNull()?.useInteractionsApi == true }
         }
+        compose.onNodeWithText("Model Demo").performClick()
+        compose.onNodeWithText("Model Alternatif").performClick()
         compose.waitUntil(timeoutMillis = 10_000) {
-            compose.onAllNodesWithText(label(R.string.run_interactions_model_locked)).fetchSemanticsNodes().isNotEmpty()
+            runBlocking { deps.chats.sessions().first().firstOrNull()?.model == "demo-chat-alt" }
         }
-        compose.onNodeWithText("Model Demo").assertIsNotEnabled()
     }
 
-    @Test fun interactionsCannotBeEnabledAfterChatHasMessages() {
+    @Test fun interactionsCanBeEnabledAfterChatHasMessages() {
         val deps = FakeUiDependencies(CatalogScenario.NORMAL)
         compose.setContent { AiStudioAppRoot(deps) }
         compose.onNodeWithText(label(R.string.new_chat)).performClick()
@@ -140,10 +140,11 @@ class PromptsScreenTest {
             }
         }
         compose.onNodeWithText(label(R.string.run_settings_short)).performClick()
+        compose.onNodeWithText(label(R.string.run_interactions)).performClick()
+        compose.onNodeWithText(label(R.string.run_save)).performClick()
         compose.waitUntil(timeoutMillis = 10_000) {
-            compose.onAllNodesWithText(label(R.string.run_interactions_new_chat)).fetchSemanticsNodes().isNotEmpty()
+            runBlocking { deps.chats.sessions().first().firstOrNull()?.useInteractionsApi == true }
         }
-        compose.onNodeWithText(label(R.string.run_interactions)).assertIsNotEnabled()
     }
 
     @Test fun runSettingsSaveUpdatesTheRepository() {
