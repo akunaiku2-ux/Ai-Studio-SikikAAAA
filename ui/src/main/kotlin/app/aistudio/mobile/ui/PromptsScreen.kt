@@ -274,7 +274,8 @@ private fun ColumnScope.ActiveChat(
     }
     LaunchedEffect(thinking.values.any { it.endedAt == null }) {
         while (thinking.values.any { it.endedAt == null }) {
-            delay(250)
+            // The label displays whole seconds; avoid extra recompositions between changes.
+            delay(1_000)
             observedNow = android.os.SystemClock.elapsedRealtime()
         }
     }
