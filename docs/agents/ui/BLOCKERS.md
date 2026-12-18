@@ -1,6 +1,6 @@
 # Blockers — 17 Desember 2026
 
-Bagian di bawah memuat riwayat. Baseline saat ini menggunakan SDK 36 dan scaffold terintegrasi di main; status terkini ada di STATUS.md. Ownership Guard masih salah mengklasifikasikan branch sesi dan masalah kemampuan kontrak dilacak pada issue #4 dan #32.
+Bagian di bawah memuat riwayat, bukan seluruhnya kondisi saat ini. Baseline menggunakan SDK 36 dan scaffold terintegrasi di main; guard pada PR UI terbaru lulus, dan metadata capability telah ditambahkan melalui amandemen 0001, meskipun granularitas serta perilaku model nyata masih perlu diverifikasi. Lihat [audit baseline PR #134](AUDIT_MASTER_PROMPT_KODE.md) dan STATUS.md.
 
 - Sandbox tidak memiliki JDK dan Android SDK. `./gradlew --version` gagal sebelum Gradle berjalan karena `JAVA_HOME` tidak disetel dan `java` tidak ditemukan. Resolver Google Maven dan unduhan SDK tidak termasuk host outbound sandbox. Build Android perlu runner dengan JDK, SDK 37, dan akses repositori Gradle/Google.
 - Situs ArtCraft dan antarmuka AI Studio tidak tersedia melalui akses jaringan sandbox; GitHub README ArtCraft ditinjau sebagai sumber berbeda. Peta di bawah adalah rancangan berbasis kontrak, bukan verifikasi produk Desember 2026.
