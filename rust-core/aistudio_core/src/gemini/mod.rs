@@ -36,13 +36,20 @@ impl GeminiClient {
     }
 
     pub(crate) fn require_api_key(auth: &FfiAuthContext) -> CoreResult<&str> {
-        auth.api_key
+        let key = auth
+            .api_key
             .as_deref()
             .map(str::trim)
             .filter(|k| !k.is_empty())
             .ok_or_else(|| CoreError::Unauthorized {
                 detail: "missing Gemini API key".to_owned(),
-            })
+            })?;
+        if !crate::error::is_valid_token_header(key) {
+            return Err(CoreError::Unauthorized {
+                detail: "invalid Gemini API key".to_owned(),
+            });
+        }
+        Ok(key)
     }
 
     pub async fn generate(
@@ -62,6 +69,12 @@ impl GeminiClient {
         let body = wire::build_generate_content_body(req)?;
 
         let json_val: Value = self.post_json_with_retry(&url, api_key, &body).await?;
+        if let Some(err_val) = json_val.get("error").filter(|v| !v.is_null()) {
+            return Err(CoreError::from_api_error_value(
+                err_val,
+                "Gemini generate error",
+            ));
+        }
         wire::parse_generate_response(&json_val)
     }
 
@@ -129,10 +142,8 @@ impl GeminiClient {
                     detail: format!("invalid JSON in Gemini SSE chunk: {e}"),
                 })?;
                 if let Some(err_val) = val.get("error").filter(|v| !v.is_null()) {
-                    return Err(CoreError::from_api_error_value(
-                        err_val,
-                        "Gemini stream error",
-                    ));
+                    let err = CoreError::from_api_error_value(err_val, "Gemini stream error");
+                    return Err(err.with_partial_text(partial_text));
                 }
                 for ev in wire::parse_stream_chunk(&val, &mut seen_citations) {
                     if cancel.is_cancelled() {
@@ -173,6 +184,12 @@ impl GeminiClient {
         );
         let body = wire::build_count_tokens_body(req)?;
         let val = self.post_json_with_retry(&url, api_key, &body).await?;
+        if let Some(err_val) = val.get("error").filter(|v| !v.is_null()) {
+            return Err(CoreError::from_api_error_value(
+                err_val,
+                "Gemini countTokens error",
+            ));
+        }
         let total = val
             .get("totalTokens")
             .and_then(Value::as_i64)
@@ -615,6 +632,61 @@ mod tests {
             .any(|e| matches!(e, FfiStreamEvent::Finished { reason } if reason == "STOP"));
         assert!(has_ok);
         assert!(has_stop);
+    }
+
+    #[tokio::test]
+    async fn stream_cancelled_error_preserves_partial_text_and_rejects_bad_key() {
+        let server = MockServer::start().await;
+        let client = mock_gemini(&server.uri());
+        let sse = concat!(
+            "data: {\"candidates\":[{\"content\":{\"parts\":[{\"text\":\"hello \"}]}}]}\n\n",
+            "data: {\"error\":{\"code\":1,\"status\":\"CANCELLED\",\"message\":\"stop\"}}\n\n",
+        );
+        Mock::given(method("POST"))
+            .and(path(
+                "/v1beta/models/gemini-3.8-flash:streamGenerateContent",
+            ))
+            .and(query_param("alt", "sse"))
+            .respond_with(
+                ResponseTemplate::new(200)
+                    .insert_header("content-type", "text/event-stream")
+                    .set_body_string(sse),
+            )
+            .mount(&server)
+            .await;
+
+        let req = FfiGenerateRequest {
+            model: "gemini-3.8-flash".to_owned(),
+            ..Default::default()
+        };
+        let err = client
+            .stream_generate(&auth(), &req, &CancelToken::new(), |_| {})
+            .await
+            .unwrap_err();
+        assert!(matches!(
+            err,
+            CoreError::Cancelled { partial_text } if partial_text == "hello "
+        ));
+
+        Mock::given(method("POST"))
+            .and(path("/v1beta/models/gemini-3.8-flash:generateContent"))
+            .respond_with(ResponseTemplate::new(200).set_body_json(json!({
+                "error": {"code": 400, "status": "INVALID_ARGUMENT", "message": "bad req"}
+            })))
+            .mount(&server)
+            .await;
+        let unary_err = client.generate(&auth(), &req).await.unwrap_err();
+        assert!(matches!(unary_err, CoreError::BadRequest { .. }));
+
+        let bad_auth = FfiAuthContext {
+            api_key: Some("test-secret-key\r\nX-Injected: 1".to_owned()),
+            drive_access_token: None,
+        };
+        let key_err = client.generate(&bad_auth, &req).await.unwrap_err();
+        assert!(matches!(
+            &key_err,
+            CoreError::Unauthorized { detail } if !detail.contains("test-secret-key")
+        ));
     }
 
     #[tokio::test]

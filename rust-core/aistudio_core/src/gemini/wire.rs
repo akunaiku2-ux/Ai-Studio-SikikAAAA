@@ -145,7 +145,7 @@ pub(crate) fn normalize_thinking_level(model: &str, lvl: FfiThinkingLevel) -> Ff
 fn is_image_part(part: &FfiPart) -> bool {
     let mime = match part {
         FfiPart::InlineData { mime_type, .. } | FfiPart::FileData { mime_type, .. } => {
-            mime_type.as_bytes()
+            mime_type.trim().as_bytes()
         }
         _ => return false,
     };

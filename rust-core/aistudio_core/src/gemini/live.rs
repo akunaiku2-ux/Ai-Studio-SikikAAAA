@@ -630,7 +630,8 @@ fn handle_server_json<F: Fn(FfiLiveEvent)>(
                     let is_audio = inline
                         .get("mimeType")
                         .and_then(Value::as_str)
-                        .filter(|m| !m.trim().is_empty())
+                        .map(str::trim)
+                        .filter(|m| !m.is_empty())
                         .is_none_or(|m| {
                             m.as_bytes()
                                 .get(..6)
@@ -722,6 +723,9 @@ fn map_ws_error(err: WsError) -> CoreError {
                 },
             }
         }
+        other @ (WsError::HttpFormat(_) | WsError::Url(_)) => CoreError::BadRequest {
+            detail: sanitize_error_text(&other.to_string()),
+        },
         other => CoreError::Network {
             detail: sanitize_error_text(&other.to_string()),
         },
@@ -1288,5 +1292,15 @@ mod tests {
             .await
             .expect("on_closed must fire when server closes with code 1000");
         assert!(events.lock().unwrap().is_empty());
+
+        use tokio_tungstenite::tungstenite::error::UrlError;
+        use tokio_tungstenite::tungstenite::http::header::HeaderValue;
+        let bad_hdr = HeaderValue::from_str("bad\n").unwrap_err();
+        let hdr_err = map_ws_error(WsError::HttpFormat(bad_hdr.into()));
+        assert!(matches!(hdr_err, CoreError::BadRequest { .. }));
+        assert!(!hdr_err.is_retryable());
+        let url_err = map_ws_error(WsError::Url(UrlError::UnsupportedUrlScheme));
+        assert!(matches!(url_err, CoreError::BadRequest { .. }));
+        assert!(!url_err.is_retryable());
     }
 }

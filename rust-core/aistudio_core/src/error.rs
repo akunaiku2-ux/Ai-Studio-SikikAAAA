@@ -37,6 +37,10 @@ impl CoreError {
     pub fn from_reqwest(err: reqwest::Error) -> Self {
         if err.is_timeout() {
             Self::Timeout
+        } else if err.is_builder() {
+            Self::BadRequest {
+                detail: sanitize_error_text(&err.to_string()),
+            }
         } else if err.is_decode() {
             Self::Parse {
                 detail: sanitize_error_text(&err.to_string()),
@@ -77,6 +81,15 @@ impl CoreError {
             self,
             Self::RateLimited { .. } | Self::Network { .. } | Self::Timeout
         )
+    }
+
+    /// Attaches accumulated `partial_text` when this error is `CoreError::Cancelled`
+    /// (for example, a server-side `CANCELLED` status received mid-stream).
+    pub fn with_partial_text(self, partial_text: String) -> Self {
+        match self {
+            Self::Cancelled { .. } => Self::Cancelled { partial_text },
+            other => other,
+        }
     }
 
     /// Maps a structured Google API `{"code", "status", "message"}` error object (e.g. from a
@@ -288,6 +301,24 @@ fn days_from_civil(year: i64, month: u32, day: u32) -> i64 {
     era * 146_097 + doe - 719_468
 }
 
+fn format_error_object(err: &Value) -> Option<String> {
+    let msg = err.get("message").and_then(Value::as_str)?.trim();
+    if msg.is_empty() {
+        return None;
+    }
+    let non_empty = |k: &str| {
+        err.get(k)
+            .and_then(Value::as_str)
+            .map(str::trim)
+            .filter(|s| !s.is_empty())
+    };
+    let prefix = non_empty("status").or_else(|| non_empty("code"));
+    match prefix {
+        Some(st) if !msg.starts_with(st) => Some(format!("{st}: {msg}")),
+        _ => Some(msg.to_owned()),
+    }
+}
+
 fn extract_api_error_message(body: &str) -> Option<String> {
     let trimmed = body.trim();
     if trimmed.is_empty() {
@@ -295,31 +326,36 @@ fn extract_api_error_message(body: &str) -> Option<String> {
     }
     if let Ok(val) = serde_json::from_str::<Value>(trimmed) {
         let root = val.as_array().and_then(|arr| arr.first()).unwrap_or(&val);
+        let err_obj = root.get("error").filter(|v| v.is_object());
+        let err_obj = err_obj.or_else(|| root.get("errors")?.as_array()?.first());
+        if let Some(formatted) = err_obj.and_then(format_error_object) {
+            return Some(formatted);
+        }
         if let Some(msg) = root
             .get("error")
-            .and_then(|e| e.get("message"))
             .and_then(Value::as_str)
+            .map(str::trim)
+            .filter(|s| !s.is_empty())
         {
-            if let Some(status) = root
-                .get("error")
-                .and_then(|e| e.get("status"))
-                .and_then(Value::as_str)
-            {
-                return Some(format!("{status}: {msg}"));
-            }
             return Some(msg.to_owned());
         }
-        if let Some(msg) = root.get("error").and_then(Value::as_str) {
-            if !msg.trim().is_empty() {
-                return Some(msg.to_owned());
-            }
-        }
-        if let Some(msg) = root.get("message").and_then(Value::as_str) {
+        if let Some(msg) = root
+            .get("message")
+            .and_then(Value::as_str)
+            .map(str::trim)
+            .filter(|s| !s.is_empty())
+        {
             return Some(msg.to_owned());
         }
     }
     let truncated: String = trimmed.chars().take(512).collect();
     Some(truncated)
+}
+
+/// Returns `true` when `value` is non-empty and consists strictly of visible ASCII bytes
+/// (`0x21..=0x7E`), making it safe to transmit in `x-goog-api-key` or `Authorization: Bearer`.
+pub(crate) fn is_valid_token_header(value: &str) -> bool {
+    !value.is_empty() && value.bytes().all(|b| b.is_ascii_graphic())
 }
 
 /// Strip potential secret tokens (`key=...`, `api_key=...`, `apikey=...`, `access_token=...`,
@@ -655,8 +691,56 @@ mod tests {
             CoreError::from_api_error_value(
                 &serde_json::json!({"status": "CANCELLED", "message": "aborted"}),
                 "fallback"
-            ),
-            CoreError::Cancelled { .. }
+            )
+            .with_partial_text("saved so far".to_owned()),
+            CoreError::Cancelled { partial_text } if partial_text == "saved so far"
         ));
+        assert!(matches!(
+            CoreError::BadRequest {
+                detail: "bad".to_owned()
+            }
+            .with_partial_text("ignored".to_owned()),
+            CoreError::BadRequest { detail } if detail == "bad"
+        ));
+
+        let headers = HeaderMap::new();
+        let err = CoreError::from_http(
+            StatusCode::BAD_REQUEST,
+            &headers,
+            r#"{"errors":[{"code":"invalid_request","message":"bad field"}]}"#,
+        );
+        assert!(matches!(
+            err,
+            CoreError::BadRequest { detail } if detail == "invalid_request: bad field"
+        ));
+        let empty_status = CoreError::from_http(
+            StatusCode::BAD_REQUEST,
+            &headers,
+            r#"{"error":{"status":"  ","message":"plain msg"}}"#,
+        );
+        assert!(matches!(
+            empty_status,
+            CoreError::BadRequest { detail } if detail == "plain msg"
+        ));
+
+        assert!(is_valid_token_header("test-key_123.xyz"));
+        assert!(!is_valid_token_header(""));
+        assert!(!is_valid_token_header("abc def"));
+        assert!(!is_valid_token_header("abc\r\ndef"));
+        assert!(!is_valid_token_header("abc\u{200b}def"));
+    }
+
+    #[tokio::test]
+    async fn reqwest_builder_error_is_non_retryable_bad_request() {
+        let client = reqwest::Client::new();
+        let err = client
+            .get("http://127.0.0.1")
+            .header("x-test", "bad\nval")
+            .send()
+            .await
+            .unwrap_err();
+        let mapped = CoreError::from_reqwest(err);
+        assert!(matches!(mapped, CoreError::BadRequest { .. }), "{mapped:?}");
+        assert!(!mapped.is_retryable());
     }
 }

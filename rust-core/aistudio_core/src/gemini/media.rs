@@ -150,18 +150,38 @@ async fn generate_image<F: FnMut(FfiMediaEvent)>(
                     }
                 }
             })?;
+        let mut emitted = false;
+        let mut filtered_reasons: Vec<String> = Vec::new();
         for pred in preds {
-            let b64 = pred
+            let Some(b64) = pred
                 .get("bytesBase64Encoded")
                 .and_then(Value::as_str)
-                .ok_or_else(|| CoreError::Parse {
+                .filter(|s| !s.trim().is_empty())
+            else {
+                if let Some(reason) = pred
+                    .get("raiFilteredReason")
+                    .and_then(Value::as_str)
+                    .map(str::trim)
+                    .filter(|s| !s.is_empty())
+                {
+                    filtered_reasons.push(sanitize_error_text(reason));
+                    continue;
+                }
+                return Err(CoreError::Parse {
                     detail: "missing bytesBase64Encoded in Imagen prediction".to_owned(),
-                })?;
+                });
+            };
             let mime = non_empty_mime(pred.get("mimeType"), "image/png");
             let bytes = decode_base64(b64)?;
+            emitted = true;
             on_event(FfiMediaEvent::Result {
                 mime_type: mime,
                 bytes,
+            });
+        }
+        if !emitted && !filtered_reasons.is_empty() {
+            return Err(CoreError::BadRequest {
+                detail: filtered_reasons.join("; "),
             });
         }
         return Ok(());
@@ -230,6 +250,12 @@ async fn generate_video<F: FnMut(FfiMediaEvent)>(
     });
 
     let mut op = client.post_json_with_retry(&url, api_key, &body).await?;
+    if let Some(err_val) = op.get("error").filter(|v| !v.is_null()) {
+        return Err(CoreError::from_api_error_value(
+            err_val,
+            "video generation failed",
+        ));
+    }
     let op_name = op
         .get("name")
         .and_then(Value::as_str)
@@ -397,9 +423,11 @@ async fn generate_speech<F: FnMut(FfiMediaEvent)>(
         let speakers: Vec<Value> = voices
             .iter()
             .map(|v| {
+                let voice = v.voice.trim();
+                let voice = if voice.is_empty() { "Puck" } else { voice };
                 json!({
-                    "speaker": v.speaker,
-                    "voiceConfig": { "prebuiltVoiceConfig": { "voiceName": v.voice } }
+                    "speaker": v.speaker.trim(),
+                    "voiceConfig": { "prebuiltVoiceConfig": { "voiceName": voice } }
                 })
             })
             .collect();
@@ -407,7 +435,7 @@ async fn generate_speech<F: FnMut(FfiMediaEvent)>(
     } else {
         let voice_name = voices
             .first()
-            .map(|v| v.voice.as_str())
+            .map(|v| v.voice.trim())
             .filter(|s| !s.is_empty())
             .unwrap_or("Puck");
         json!({ "voiceConfig": { "prebuiltVoiceConfig": { "voiceName": voice_name } } })
@@ -526,7 +554,7 @@ async fn generate_music<F: FnMut(FfiMediaEvent)>(
         return Ok(());
     }
 
-    // Lyria 3.5 / Lyria 3 via generateContent.
+    // Lyria 4 / Lyria 3.5 / Lyria 3 via generateContent.
     let url = format!(
         "{}/v1beta/{model_path}:generateContent",
         client.cfg.gemini_base_url
@@ -1152,5 +1180,136 @@ mod tests {
             veo_filtered_error(&json!({"raiMediaFilteredCount": 2})),
             Some(CoreError::BadRequest { detail }) if detail.contains("(2)")
         ));
+    }
+
+    #[tokio::test]
+    async fn imagen_per_prediction_rai_veo_init_error_and_tts_trimming() {
+        let server = MockServer::start().await;
+        let client = mock_gemini(&server.uri());
+        let img_b64 = BASE64.encode(b"\x89PNG");
+
+        // 1. Imagen partial RAI filter skips filtered entry and emits valid image.
+        Mock::given(method("POST"))
+            .and(path("/v1beta/models/imagen-3.0:predict"))
+            .respond_with(ResponseTemplate::new(200).set_body_json(json!({
+                "predictions": [
+                    {"raiFilteredReason": "policy hit"},
+                    {"bytesBase64Encoded": img_b64, "mimeType": "image/png"}
+                ]
+            })))
+            .mount(&server)
+            .await;
+        let mut emitted = Vec::new();
+        generate_media(
+            &client,
+            &auth(),
+            &FfiMediaRequest::Image {
+                model: "imagen-3.0".to_owned(),
+                prompt: "p".to_owned(),
+                aspect_ratio: "1:1".to_owned(),
+                count: 2,
+            },
+            &CancelToken::new(),
+            |ev| emitted.push(ev),
+        )
+        .await
+        .unwrap();
+        assert_eq!(emitted.len(), 1);
+
+        // 2. Imagen all-filtered predictions return sanitized BadRequest.
+        let server2 = MockServer::start().await;
+        let client2 = mock_gemini(&server2.uri());
+        Mock::given(method("POST"))
+            .and(path("/v1beta/models/imagen-3.0:predict"))
+            .respond_with(ResponseTemplate::new(200).set_body_json(json!({
+                "predictions": [{"raiFilteredReason": "blocked key=secret42"}]
+            })))
+            .mount(&server2)
+            .await;
+        let err = generate_media(
+            &client2,
+            &auth(),
+            &FfiMediaRequest::Image {
+                model: "imagen-3.0".to_owned(),
+                prompt: "p".to_owned(),
+                aspect_ratio: "1:1".to_owned(),
+                count: 1,
+            },
+            &CancelToken::new(),
+            |_| {},
+        )
+        .await
+        .unwrap_err();
+        assert!(matches!(
+            &err,
+            CoreError::BadRequest { detail }
+                if detail.contains("blocked") && !detail.contains("secret42")
+        ));
+
+        // 3. Veo initial response carrying `error` without `name` maps API error.
+        Mock::given(method("POST"))
+            .and(path("/v1beta/models/veo-3:predictLongRunning"))
+            .respond_with(ResponseTemplate::new(200).set_body_json(json!({
+                "error": {"code": 400, "status": "INVALID_ARGUMENT", "message": "bad prompt"}
+            })))
+            .mount(&server2)
+            .await;
+        let veo_err = generate_media(
+            &client2,
+            &auth(),
+            &FfiMediaRequest::Video {
+                model: "veo-3".to_owned(),
+                prompt: "p".to_owned(),
+                aspect_ratio: "16:9".to_owned(),
+                image_base64: None,
+            },
+            &CancelToken::new(),
+            |_| {},
+        )
+        .await
+        .unwrap_err();
+        assert!(matches!(veo_err, CoreError::BadRequest { .. }));
+
+        // 4. TTS trims speaker/voice and falls back blank voice to "Puck".
+        let wav_b64 = BASE64.encode(b"\x00\x01");
+        Mock::given(method("POST"))
+            .and(path("/v1beta/models/gemini-2.5-flash-tts:generateContent"))
+            .respond_with(ResponseTemplate::new(200).set_body_json(json!({
+                "candidates": [{"content": {"parts": [
+                    {"inlineData": {"mimeType": "audio/wav", "data": wav_b64}}
+                ]}}]
+            })))
+            .mount(&server2)
+            .await;
+        generate_media(
+            &client2,
+            &auth(),
+            &FfiMediaRequest::Speech {
+                model: "gemini-2.5-flash-tts".to_owned(),
+                text: "hi".to_owned(),
+                voices: vec![
+                    FfiVoiceSpec {
+                        speaker: " Host ".to_owned(),
+                        voice: "   ".to_owned(),
+                    },
+                    FfiVoiceSpec {
+                        speaker: "Guest ".to_owned(),
+                        voice: " Kore ".to_owned(),
+                    },
+                ],
+            },
+            &CancelToken::new(),
+            |_| {},
+        )
+        .await
+        .unwrap();
+        let reqs = server2.received_requests().await.unwrap();
+        let sent: Value = serde_json::from_slice(&reqs.last().unwrap().body).unwrap();
+        let sc = &sent["generationConfig"]["speechConfig"]["multiSpeakerVoiceConfig"];
+        let cfgs = sc["speakerVoiceConfigs"].as_array().unwrap();
+        assert_eq!(cfgs[0]["speaker"], "Host");
+        assert_eq!(cfgs[0]["voiceConfig"]["prebuiltVoiceConfig"]["voiceName"], "Puck");
+        assert_eq!(cfgs[1]["speaker"], "Guest");
+        assert_eq!(cfgs[1]["voiceConfig"]["prebuiltVoiceConfig"]["voiceName"], "Kore");
     }
 }

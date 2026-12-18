@@ -33,13 +33,20 @@ impl DriveClient {
     }
 
     fn require_token(auth: &FfiAuthContext) -> CoreResult<&str> {
-        auth.drive_access_token
+        let token = auth
+            .drive_access_token
             .as_deref()
             .map(str::trim)
             .filter(|t| !t.is_empty())
             .ok_or_else(|| CoreError::Unauthorized {
                 detail: "missing Google Drive access token".to_owned(),
-            })
+            })?;
+        if !crate::error::is_valid_token_header(token) {
+            return Err(CoreError::Unauthorized {
+                detail: "invalid Google Drive access token".to_owned(),
+            });
+        }
+        Ok(token)
     }
 
     pub async fn find_studio_folder(&self, auth: &FfiAuthContext) -> CoreResult<Option<String>> {
@@ -693,5 +700,15 @@ mod tests {
         let dl_reqs = dl_server.received_requests().await.unwrap();
         assert_eq!(dl_reqs.len(), 1);
         assert!(!dl_reqs[0].headers.contains_key("authorization"));
+
+        let bad_auth = FfiAuthContext {
+            api_key: None,
+            drive_access_token: Some("tok-secret\u{200b}val".to_owned()),
+        };
+        let err = client.find_studio_folder(&bad_auth).await.unwrap_err();
+        assert!(matches!(
+            &err,
+            CoreError::Unauthorized { detail } if !detail.contains("tok-secret")
+        ));
     }
 }
