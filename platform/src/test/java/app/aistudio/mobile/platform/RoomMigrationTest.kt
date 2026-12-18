@@ -1,0 +1,98 @@
+package app.aistudio.mobile.platform
+
+import android.content.Context
+import androidx.sqlite.db.SupportSQLiteDatabase
+import androidx.sqlite.db.SupportSQLiteOpenHelper
+import androidx.sqlite.db.framework.FrameworkSQLiteOpenHelperFactory
+import androidx.test.core.app.ApplicationProvider
+import app.aistudio.mobile.platform.data.db.Migrations
+import org.junit.Assert.assertEquals
+import org.junit.Test
+import org.junit.runner.RunWith
+import org.robolectric.RobolectricTestRunner
+import org.robolectric.annotation.Config
+
+/**
+ * Migrasi Room v1 -> v2 (amandemen aditif 0001, Issue #32): baris lama utuh,
+ * sesi yang sudah berinteraksi mempertahankan toggle Interactions-nya,
+ * kapabilitas model baru default 0 (belum terkonfirmasi).
+ */
+@RunWith(RobolectricTestRunner::class)
+@Config(sdk = [34])
+class RoomMigrationTest {
+
+    private fun queryInt(db: SupportSQLiteDatabase, sql: String): Int =
+        db.query(sql).use { cursor ->
+            check(cursor.moveToFirst()) { "baris tidak ditemukan: $sql" }
+            cursor.getInt(0)
+        }
+
+    @Test
+    fun migration1to2_preservesRowsSetsToggleAndDefaultsCapabilities() {
+        val context = ApplicationProvider.getApplicationContext<Context>()
+        context.deleteDatabase(DB_NAME)
+        val helper = FrameworkSQLiteOpenHelperFactory().create(
+            SupportSQLiteOpenHelper.Configuration.builder(context)
+                .name(DB_NAME)
+                .callback(object : SupportSQLiteOpenHelper.Callback(SCHEMA_V1) {
+                    override fun onCreate(db: SupportSQLiteDatabase) {
+                        db.execSQL(V1_CHAT_SESSIONS)
+                        db.execSQL(V1_MODEL_CACHE)
+                    }
+
+                    override fun onUpgrade(db: SupportSQLiteDatabase, oldVersion: Int, newVersion: Int) = Unit
+                })
+                .build(),
+        )
+        try {
+            val db = helper.writableDatabase
+            db.execSQL(
+                "INSERT INTO chat_sessions (id, accountId, title, model, settings, tools, " +
+                    "updatedAtMillis, extraJson, draft, interactionId, syncPending) " +
+                    "VALUES ('s1','a1','T','m','{}','{}',1,'{}','','ix-1',0)",
+            )
+            db.execSQL(
+                "INSERT INTO chat_sessions (id, accountId, title, model, settings, tools, " +
+                    "updatedAtMillis, extraJson, draft, interactionId, syncPending) " +
+                    "VALUES ('s2','a1','T2','m','{}','{}',2,'{}','',NULL,0)",
+            )
+            db.execSQL(
+                "INSERT INTO model_cache (cacheKey, accountId, modelId, displayName, " +
+                    "supportsThinking, supportsMultimodal, isMedia, isFast) " +
+                    "VALUES ('a1:m1','a1','m1','Model Satu',1,0,0,0)",
+            )
+
+            Migrations.MIGRATION_1_2.migrate(db)
+
+            assertEquals(1, queryInt(db, "SELECT useInteractionsApi FROM chat_sessions WHERE id='s1'"))
+            assertEquals(0, queryInt(db, "SELECT useInteractionsApi FROM chat_sessions WHERE id='s2'"))
+            assertEquals(2, queryInt(db, "SELECT COUNT(*) FROM chat_sessions"))
+            assertEquals(0, queryInt(db, "SELECT supportsTools FROM model_cache WHERE modelId='m1'"))
+            assertEquals(0, queryInt(db, "SELECT supportsThinkingLevels FROM model_cache WHERE modelId='m1'"))
+            assertEquals(0, queryInt(db, "SELECT supportsSafetySettings FROM model_cache WHERE modelId='m1'"))
+        } finally {
+            helper.close()
+            context.deleteDatabase(DB_NAME)
+        }
+    }
+
+    private companion object {
+        const val DB_NAME = "migration-test.db"
+        const val SCHEMA_V1 = 1
+
+        // DDL v1 persis dari skema terekspor 1.json.
+        const val V1_CHAT_SESSIONS =
+            "CREATE TABLE IF NOT EXISTS `chat_sessions` (`id` TEXT NOT NULL, `accountId` TEXT NOT NULL, " +
+                "`title` TEXT NOT NULL, `model` TEXT NOT NULL, `systemInstruction` TEXT, " +
+                "`settings` TEXT NOT NULL, `tools` TEXT NOT NULL, `updatedAtMillis` INTEGER NOT NULL, " +
+                "`driveFileId` TEXT, `driveModifiedTimeIso` TEXT, `extraJson` TEXT NOT NULL, " +
+                "`draft` TEXT NOT NULL, `interactionId` TEXT, `syncPending` INTEGER NOT NULL, " +
+                "PRIMARY KEY(`id`))"
+        const val V1_MODEL_CACHE =
+            "CREATE TABLE IF NOT EXISTS `model_cache` (`cacheKey` TEXT NOT NULL, `accountId` TEXT NOT NULL, " +
+                "`modelId` TEXT NOT NULL, `displayName` TEXT NOT NULL, `description` TEXT, " +
+                "`inputTokenLimit` INTEGER, `outputTokenLimit` INTEGER, `supportsThinking` INTEGER NOT NULL, " +
+                "`supportsMultimodal` INTEGER NOT NULL, `isMedia` INTEGER NOT NULL, `isFast` INTEGER NOT NULL, " +
+                "PRIMARY KEY(`cacheKey`))"
+    }
+}

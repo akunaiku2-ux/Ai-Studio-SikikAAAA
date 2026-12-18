@@ -67,11 +67,14 @@ class FakeCoreGateway : CoreGateway {
             id = "fake-smart", displayName = "Fake Smart", description = "Model berpikir palsu",
             inputTokenLimit = 256_000, outputTokenLimit = 16_384,
             supportsThinking = true, supportsMultimodal = true, isMedia = false, isFast = false,
+            supportsThinkingLevels = true, supportsThinkingBudget = true,
+            supportsTools = true, supportsSafetySettings = true,
         ),
         ModelInfo(
             id = "fake-media", displayName = "Fake Media", description = "Model media palsu",
             inputTokenLimit = 32_000, outputTokenLimit = 4_096,
             supportsThinking = false, supportsMultimodal = false, isMedia = true, isFast = false,
+            supportsMediaResolution = true,
         ),
     )
 

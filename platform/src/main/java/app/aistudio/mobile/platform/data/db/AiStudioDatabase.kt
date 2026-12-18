@@ -5,6 +5,7 @@ import androidx.room.RoomDatabase
 import androidx.room.TypeConverter
 import androidx.room.TypeConverters
 import androidx.room.migration.Migration
+import androidx.sqlite.db.SupportSQLiteDatabase
 import app.aistudio.mobile.contract.Citation
 import app.aistudio.mobile.contract.Part
 import app.aistudio.mobile.contract.RunSettings
@@ -30,12 +31,28 @@ class Converters {
 }
 
 /**
- * Migrasi tersimpan mulai v1: skema diekspor ke `platform/schemas/` lewat
+ * Migrasi tersimpan: skema diekspor ke `platform/schemas/` lewat
  * `room.schemaLocation` (KSP). Migrasi berikutnya wajib ditambahkan di sini
  * sebelum menaikkan `version` dan wajib menyertakan berkas skema barunya.
  */
 object Migrations {
-    val ALL: Array<Migration> = emptyArray()
+    /** v1 -> v2 (amandemen aditif 0001): toggle Interactions per sesi + kapabilitas ModelInfo. */
+    val MIGRATION_1_2 = object : Migration(1, 2) {
+        override fun migrate(db: SupportSQLiteDatabase) {
+            db.execSQL(
+                "ALTER TABLE chat_sessions ADD COLUMN useInteractionsApi INTEGER NOT NULL DEFAULT 0",
+            )
+            // Sesi yang sudah memakai Interactions mempertahankan modenya.
+            db.execSQL("UPDATE chat_sessions SET useInteractionsApi = 1 WHERE interactionId IS NOT NULL")
+            db.execSQL("ALTER TABLE model_cache ADD COLUMN supportsThinkingLevels INTEGER NOT NULL DEFAULT 0")
+            db.execSQL("ALTER TABLE model_cache ADD COLUMN supportsThinkingBudget INTEGER NOT NULL DEFAULT 0")
+            db.execSQL("ALTER TABLE model_cache ADD COLUMN supportsTools INTEGER NOT NULL DEFAULT 0")
+            db.execSQL("ALTER TABLE model_cache ADD COLUMN supportsMediaResolution INTEGER NOT NULL DEFAULT 0")
+            db.execSQL("ALTER TABLE model_cache ADD COLUMN supportsSafetySettings INTEGER NOT NULL DEFAULT 0")
+        }
+    }
+
+    val ALL: Array<Migration> = arrayOf(MIGRATION_1_2)
 }
 
 @Database(
@@ -48,7 +65,7 @@ object Migrations {
         ModelEntity::class,
         ArtifactEntity::class,
     ],
-    version = 1,
+    version = 2,
     exportSchema = true,
 )
 @TypeConverters(Converters::class)

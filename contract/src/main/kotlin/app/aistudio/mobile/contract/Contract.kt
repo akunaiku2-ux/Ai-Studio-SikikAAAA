@@ -55,6 +55,12 @@ data class TokenCount(val totalTokens: Int)
 data class ModelInfo(
     val id: String, val displayName: String, val description: String?, val inputTokenLimit: Int?, val outputTokenLimit: Int?,
     val supportsThinking: Boolean, val supportsMultimodal: Boolean, val isMedia: Boolean, val isFast: Boolean,
+    // Kapabilitas presisi (amandemen aditif 0001, Issue #32): false = belum terkonfirmasi.
+    val supportsThinkingLevels: Boolean = false,
+    val supportsThinkingBudget: Boolean = false,
+    val supportsTools: Boolean = false,
+    val supportsMediaResolution: Boolean = false,
+    val supportsSafetySettings: Boolean = false,
 )
 
 /* ---------- Error (dipetakan ke pesan Indonesia di UI) ---------- */
@@ -190,6 +196,8 @@ data class ChatMessage(
 data class ChatSession(
     val id: String, val title: String, val model: String, val systemInstruction: String?,
     val settings: RunSettings, val tools: ToolsConfig, val updatedAtMillis: Long, val driveFileId: String?,
+    /** Mode Interactions API (amandemen aditif 0001, Issue #32): true = sesi stateful di server. */
+    val useInteractionsApi: Boolean = false,
 )
 sealed interface ChatUiEvent {                               // untuk streaming ke UI
     data class Message(val message: ChatMessage) : ChatUiEvent
