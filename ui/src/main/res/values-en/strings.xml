@@ -125,6 +125,7 @@
     <string name="media_generate">Generate media</string>
     <string name="media_preview">Generated media preview</string>
     <string name="media_preview_failure">Media preview is unavailable.</string>
+    <string name="media_results_temporary">Results are temporary and are lost when you leave or reload this screen. Save any results you need.</string>
     <string name="media_no_results">The model returned no results.</string>
     <string name="media_failure">Could not generate media. Check the model and network.</string>
     <string name="media_cancelled">Media generation stopped.</string>

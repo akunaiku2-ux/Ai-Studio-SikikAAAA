@@ -123,6 +123,7 @@ internal fun GenerateMediaScreen(deps: UiDependencies, onBack: () -> Unit) {
             generation?.start()
         }) { Text(stringResource(R.string.media_generate)) }
         notice?.let { Text(stringResource(it), Modifier.semantics { liveRegion = LiveRegionMode.Polite }) }
+        if (results.isNotEmpty()) Text(stringResource(R.string.media_results_temporary))
         results.forEachIndexed { index, result -> key(index) {
             MediaPreview(result, index, results.size > 1)
             Button(enabled = !saving, onClick = {
