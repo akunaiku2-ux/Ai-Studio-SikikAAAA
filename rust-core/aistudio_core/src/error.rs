@@ -93,7 +93,13 @@ impl CoreError {
             .and_then(|m| m.get("status"))
             .and_then(Value::as_str)
             .filter(|s| !s.trim().is_empty());
-        let formatted = match status_str {
+        let code_str = obj
+            .and_then(|m| m.get("code"))
+            .and_then(Value::as_str)
+            .map(str::trim)
+            .filter(|s| !s.is_empty());
+        let prefix = status_str.or(code_str);
+        let formatted = match prefix {
             Some(st) if !raw_msg.starts_with(st) => format!("{st}: {raw_msg}"),
             _ => raw_msg.to_owned(),
         };
@@ -113,6 +119,43 @@ impl CoreError {
             }
             Some(14 | 500..=599) => return Self::Network { detail },
             _ => {}
+        }
+        if let Some(cs) = code_str {
+            match cs.to_ascii_lowercase().as_str() {
+                "invalid_request"
+                | "invalid_argument"
+                | "failed_precondition"
+                | "out_of_range"
+                | "parameter_unknown"
+                | "not_found"
+                | "model_not_found"
+                | "already_exists"
+                | "safety"
+                | "jailbreak"
+                | "prohibited_content"
+                | "blocklist"
+                | "recitation"
+                | "language"
+                | "spii"
+                | "content_blocked"
+                | "image_safety"
+                | "image_prohibited_content"
+                | "image_recitation"
+                | "image_other" => return Self::BadRequest { detail },
+                "authentication" | "unauthenticated" => return Self::Unauthorized { detail },
+                "permission_denied" | "payment_required" => return Self::Forbidden { detail },
+                "rate_limit_exceeded"
+                | "quota_exceeded"
+                | "too_many_requests"
+                | "resource_exhausted" => {
+                    return Self::RateLimited {
+                        retry_after_seconds: None,
+                    };
+                }
+                "deadline_exceeded" | "timeout" => return Self::Timeout,
+                "service_unavailable" | "unavailable" => return Self::Network { detail },
+                _ => {}
+            }
         }
         match status_str.unwrap_or("") {
             "INVALID_ARGUMENT"
@@ -539,6 +582,50 @@ mod tests {
                 "fallback"
             ),
             CoreError::Unauthorized { detail } if detail == "bad key=[REDACTED]"
+        ));
+        assert!(matches!(
+            CoreError::from_api_error_value(
+                &serde_json::json!({"code": "safety", "message": "Input blocked: policy"}),
+                "fallback"
+            ),
+            CoreError::BadRequest { detail } if detail == "safety: Input blocked: policy"
+        ));
+        assert!(matches!(
+            CoreError::from_api_error_value(
+                &serde_json::json!({"code": "invalid_request", "message": "bad param"}),
+                "fallback"
+            ),
+            CoreError::BadRequest { detail } if detail == "invalid_request: bad param"
+        ));
+        assert!(matches!(
+            CoreError::from_api_error_value(
+                &serde_json::json!({"code": "authentication", "message": "invalid key"}),
+                "fallback"
+            ),
+            CoreError::Unauthorized { .. }
+        ));
+        assert!(matches!(
+            CoreError::from_api_error_value(
+                &serde_json::json!({"code": "payment_required", "message": "no credit"}),
+                "fallback"
+            ),
+            CoreError::Forbidden { .. }
+        ));
+        assert!(matches!(
+            CoreError::from_api_error_value(
+                &serde_json::json!({"code": "rate_limit_exceeded", "message": "slow down"}),
+                "fallback"
+            ),
+            CoreError::RateLimited {
+                retry_after_seconds: None
+            }
+        ));
+        assert!(matches!(
+            CoreError::from_api_error_value(
+                &serde_json::json!({"code": "service_unavailable", "message": "busy"}),
+                "fallback"
+            ),
+            CoreError::Network { .. }
         ));
     }
 }

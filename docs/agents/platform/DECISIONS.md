@@ -235,3 +235,30 @@ mengontrol `useInteractionsApi`; `previousInteractionId` hanya saat
 toggle aktif sehingga giliran pertama memulai interaksi stateful baru.
 RUST mengisi kapabilitas dari `FfiModelInfo` pada siklusnya; default
 false = belum terkonfirmasi (aman untuk UI).
+
+## D22 — Pencarian sesi berbasis judul; FTS konten pesan ditunda terdefinisi
+
+C.5.3 menyebut "indeks pencarian, pencarian instan". Implementasi saat ini
+memakai query `title LIKE` terfilter `accountId` (daftar sesi UI hanya
+mencari judul — `PromptsScreen`). Keputusan: pertahankan pencarian judul
+yang terindeks per akun itu, dan tunda FTS4 konten pesan sampai UI
+membutuhkan pencarian isi percakapan; menambah tabel FTS + migrasi sekarang
+adalah abstraksi spekulatif (B.8.7). Titik ini dicatat agar tidak terlihat
+sebagai kelupaan: butir "indeks pencarian" dipenuhi indeks `accountId`
+pada `chat_sessions` untuk jalur pencarian yang benar-benar dipakai.
+
+## D23 — Refresh model berkala via WorkManager; sesi Live ditutup saat aplikasi latar
+
+Dua mekanisme siklus-hidup yang diminta C.5.5/C.5.8 dan sebelumnya belum
+terpasang (ditemukan pada audit ulang 18 Des 2026):
+
+- **Refresh model berkala**: `ModelRefreshWorker` periodik harian
+  (constraint jaringan) memanggil `ModelRepository.refresh()` untuk akun
+  aktif — pola identik `SyncWorker`. Tanpa akun aktif worker selesai
+  tanpa efek.
+- **Live saat latar**: `LiveRepositoryImpl` mengamati
+  `ProcessLifecycleOwner`; `ON_STOP` menutup sesi aktif (mikrofon, kamera,
+  dan channel inti) agar tidak ada perekaman/kamera bocor di latar.
+  Repository tidak menerima `LifecycleOwner` aktivitas (kontrak B.5 hanya
+  memakainya untuk preview kamera), sehingga owner selevel proses adalah
+  titik yang benar. Observer dicabut pada `closeSession()`.

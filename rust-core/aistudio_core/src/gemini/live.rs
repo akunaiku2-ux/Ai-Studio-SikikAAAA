@@ -252,7 +252,9 @@ fn build_setup_message(cfg: &FfiLiveConfig, resume_handle: Option<&str>) -> Valu
     setup.insert("model".to_owned(), json!(normalize_model_path(&cfg.model)));
     setup.insert("generationConfig".to_owned(), Value::Object(gen_cfg));
     setup.insert("inputAudioTranscription".to_owned(), json!({}));
-    setup.insert("outputAudioTranscription".to_owned(), json!({}));
+    if cfg.response_audio {
+        setup.insert("outputAudioTranscription".to_owned(), json!({}));
+    }
 
     if let Some(sys) = cfg.system_instruction.as_deref().filter(|s| !s.is_empty()) {
         setup.insert(
@@ -289,11 +291,17 @@ async fn send_ws_with_timeout(
     ws: &mut WsStream,
     msg: Message,
     timeout: Duration,
+    cancel: &Arc<CancelToken>,
 ) -> CoreResult<()> {
-    tokio::time::timeout(timeout, ws.send(msg))
-        .await
-        .map_err(|_| CoreError::Timeout)?
-        .map_err(map_ws_error)
+    tokio::select! {
+        biased;
+        () = cancel.cancelled() => Err(CoreError::Cancelled {
+            partial_text: String::new(),
+        }),
+        res = tokio::time::timeout(timeout, ws.send(msg)) => {
+            res.map_err(|_| CoreError::Timeout)?.map_err(map_ws_error)
+        }
+    }
 }
 
 async fn run_session_loop<F>(
@@ -334,6 +342,7 @@ async fn run_session_loop<F>(
                                 &mut ws,
                                 Message::Text(txt.into()),
                                 cfg.connect_timeout,
+                                &cancel,
                             )
                             .await
                             {
@@ -354,6 +363,7 @@ async fn run_session_loop<F>(
                         &mut ws,
                         Message::Ping(Bytes::new()),
                         cfg.connect_timeout,
+                        &cancel,
                     )
                     .await
                     {
@@ -399,6 +409,7 @@ async fn run_session_loop<F>(
                                 &mut ws,
                                 Message::Pong(payload),
                                 cfg.connect_timeout,
+                                &cancel,
                             )
                             .await;
                         }
@@ -917,6 +928,21 @@ mod tests {
             .get("enableAffectiveDialog")
             .is_none());
         assert!(modern["setup"].get("proactivity").is_none());
+        assert!(modern["setup"].get("outputAudioTranscription").is_some());
+
+        let text_only = build_setup_message(
+            &FfiLiveConfig {
+                response_audio: false,
+                ..base.clone()
+            },
+            None,
+        );
+        assert_eq!(
+            text_only["setup"]["generationConfig"]["responseModalities"],
+            json!(["TEXT"])
+        );
+        let setup = &text_only["setup"];
+        assert!(setup.get("outputAudioTranscription").is_none());
 
         // sessionResumptionUpdate with resumable=false must keep the prior valid handle.
         let mut handle = Some("prev-handle".to_owned());

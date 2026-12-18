@@ -152,7 +152,10 @@ where
                 partial_text: String::new(),
             });
         }
-        let read_len = read_full_chunk(&mut file, &mut buf).await?;
+        let remaining = usize::try_from(total_bytes.saturating_sub(offset))
+            .unwrap_or(buf.len())
+            .min(buf.len());
+        let read_len = read_full_chunk(&mut file, &mut buf[..remaining]).await?;
         if read_len == 0 && offset < total_bytes {
             return Err(CoreError::Internal {
                 detail: "local file shrank during upload".to_owned(),
@@ -835,5 +838,57 @@ mod tests {
             evs.last(),
             Some(FfiUploadEvent::Done { name, .. }) if name == "files/fin1"
         ));
+
+        // File growing after metadata() is capped at the announced total_bytes.
+        let mut grow = NamedTempFile::new().unwrap();
+        grow.write_all(b"abcde").unwrap(); // 5 bytes (< 16 byte chunk)
+        grow.flush().unwrap();
+        let grow_path = grow.path().to_path_buf();
+        let server3 = MockServer::start().await;
+        Mock::given(method("POST"))
+            .and(path("/upload/v1beta/files"))
+            .and(header("x-goog-upload-header-content-length", "5"))
+            .respond_with(
+                ResponseTemplate::new(200)
+                    .insert_header("x-goog-upload-url", "/upload-session/grow"),
+            )
+            .mount(&server3)
+            .await;
+        Mock::given(method("POST"))
+            .and(path("/upload-session/grow"))
+            .and(header("content-length", "5"))
+            .and(headers("x-goog-upload-command", vec!["upload", "finalize"]))
+            .respond_with(ResponseTemplate::new(200).set_body_json(json!({
+                "file": {
+                    "name": "files/grow1",
+                    "uri": "https://generativelanguage.googleapis.com/v1beta/files/grow1",
+                    "mimeType": "text/plain",
+                    "state": "ACTIVE"
+                }
+            })))
+            .mount(&server3)
+            .await;
+        upload_file(
+            &mock_gemini(&server3.uri()),
+            &auth(),
+            grow_path.to_str().unwrap(),
+            "text/plain",
+            "grow.txt",
+            &CancelToken::new(),
+            |e| {
+                if e == (FfiUploadEvent::Progress {
+                    sent_bytes: 0,
+                    total_bytes: 5,
+                }) {
+                    let mut f = std::fs::OpenOptions::new()
+                        .append(true)
+                        .open(&grow_path)
+                        .unwrap();
+                    f.write_all(b"EXTRA").unwrap();
+                }
+            },
+        )
+        .await
+        .unwrap();
     }
 }

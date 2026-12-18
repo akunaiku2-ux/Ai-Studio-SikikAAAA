@@ -102,3 +102,18 @@ Temuan:
    lain tidak disentuh — penyeragaman penuh adalah urusan treaty.
 7. `ui-checks.yml` dari agen UI masih belum ada di folder; bila UI
    membuatnya, audit ini diulang untuk berkas tersebut (catatan lama).
+
+## Addendum audit folder workflow (18 Des 2026 — pasca koreksi)
+
+- **`ui-checks.yml` kini ada di `main`** (workflow agen UI, berjalan pada
+  push/PR yang relevan) — catatan audit pertama "belum ada" kedaluwarsa.
+  Struktur ketiga workflow lain tidak berubah; tidak ada temuan baru pada
+  berkas milik agen lain.
+- **Ownership Guard kini mendukung branch `arena/*`** (PR #39, Issue #9):
+  pemilik ditentukan dari awalan judul `[rust]`/`[platform]`/`[ui]`
+  dengan fallback inferensi file berubah. PR Arena dari ketiga agen kini
+  lolos guard sesuai pemilik judulnya.
+- **`android-build.yml`**: `testDebugUnitTest`/`lintDebug` kini memakai
+  `-PskipRustBuild` setelah step `build-rust.sh` eksplisit (PR #39), dan
+  `checkout@v5`/`setup-java@v5` (PR #30) — dua temuan biaya CI dari audit
+  sebelumnya tuntas.

@@ -43,3 +43,22 @@ ditulis di `FINAL_REPORT.md` setelah CI memberi bukti.
   emulator (B-7, blocker ABI).
 - BACKLOG platform: **kosong** (semua butir `[x]`; yang terakhir adalah
   butir dua putaran audit itu sendiri).
+
+## Status lanjutan (18 Des 2026) — koreksi backlog dituntaskan
+
+- Atas koreksi pemilik proyek ("lanjutkan sesuai master prompt"), seluruh
+  Bagian C diaudit ulang terhadap repo dan tiga issue lintas-agen yang
+  terbuka dituntaskan berurutan: **#16** (PR #38), **#9 + #4** (PR #39),
+  **#32** (PR #41, amandemen treaty 0001 + Room v2). RUST menindaklanjuti
+  kapabilitas model (PR #46).
+- Celah C.5 yang ditemukan audit ulang kini tertutup: refresh model
+  berkala via WorkManager (`ModelRefreshWorker`) dan sesi Live yang
+  menutup dirinya saat aplikasi masuk latar (PR #43, D23). Pencarian
+  sesi diputuskan berbasis judul terindeks (D22).
+- UI sungguhan kini di `main` (PR #20) — seluruh klaim lama tentang stub
+  `AiStudioAppRoot` pada dokumen platform ini dan BACKLOG telah
+  diperbarui; konvergensi CI `main` (Android Build, Rust Core, UI checks)
+  dipantau hijau sebelum penutupan.
+- BACKLOG platform tetap kosong; dua putaran audit diri sesi ini
+  (kode + treaty/dokumen) bersih dengan temuan-temuan di atas sudah
+  dikerjakan, bukan hanya dicatat.
