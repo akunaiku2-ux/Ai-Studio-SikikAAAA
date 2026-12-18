@@ -71,9 +71,9 @@ impl DriveClient {
 
     fn require_non_empty_id<'a>(value: &'a str, label: &str) -> CoreResult<&'a str> {
         let trimmed = value.trim();
-        if trimmed.is_empty() {
+        if trimmed.is_empty() || trimmed == "." || trimmed == ".." {
             return Err(CoreError::BadRequest {
-                detail: format!("missing or empty Drive {label}"),
+                detail: format!("missing or invalid Drive {label}"),
             });
         }
         Ok(trimmed)
@@ -475,6 +475,10 @@ mod tests {
         ));
         assert!(matches!(
             client.delete(&auth(), "").await,
+            Err(CoreError::BadRequest { .. })
+        ));
+        assert!(matches!(
+            client.delete(&auth(), "..").await,
             Err(CoreError::BadRequest { .. })
         ));
 

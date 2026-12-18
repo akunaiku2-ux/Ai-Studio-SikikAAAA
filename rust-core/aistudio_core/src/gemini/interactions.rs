@@ -39,6 +39,8 @@ pub async fn generate(
         let id = val
             .get("id")
             .and_then(Value::as_str)
+            .map(str::trim)
+            .filter(|s| !s.is_empty())
             .ok_or_else(|| CoreError::Parse {
                 detail: "background interaction missing id".to_owned(),
             })?
@@ -138,6 +140,7 @@ where
                 if !resumed_once {
                     let resume_event_id = parser
                         .last_event_id()
+                        .filter(|s| !s.is_empty())
                         .or(last_json_event_id.as_deref())
                         .map(ToOwned::to_owned);
                     if let (Some(ref id), Some(last_id)) = (&interaction_id, resume_event_id) {
@@ -386,7 +389,16 @@ where
                         on_event(FfiStreamEvent::Finished { reason });
                     }
                 }
-                _ => {}
+                _ => {
+                    if ev_type.is_empty() {
+                        if let Some(err_val) = val.get("error") {
+                            return Err(CoreError::from_api_error_value(
+                                err_val,
+                                "interaction error during streaming",
+                            ));
+                        }
+                    }
+                }
             }
         }
     }
@@ -485,8 +497,17 @@ fn build_interaction_body(req: &FfiGenerateRequest, stream: bool) -> CoreResult<
         root.insert("generation_config".to_owned(), Value::Object(gen_cfg));
     }
 
-    if let Some(ref mime) = req.settings.response_mime_type {
-        root.insert("response_mime_type".to_owned(), Value::String(mime.clone()));
+    if let Some(mime) = req
+        .settings
+        .response_mime_type
+        .as_deref()
+        .map(str::trim)
+        .filter(|m| !m.is_empty())
+    {
+        root.insert(
+            "response_mime_type".to_owned(),
+            Value::String(mime.to_owned()),
+        );
     }
     if let Some(ref schema_raw) = req.settings.response_schema_json {
         let trimmed = schema_raw.trim();
@@ -1136,6 +1157,13 @@ mod tests {
             .await
             .unwrap_err();
         assert!(matches!(err2, CoreError::Internal { detail } if detail == "quota hit"));
+
+        let mut empty_mime_req = req.clone();
+        empty_mime_req.settings.response_mime_type = Some("   ".to_owned());
+        assert!(build_interaction_body(&empty_mime_req, false)
+            .unwrap()
+            .get("response_mime_type")
+            .is_none());
 
         let mut bad_req = req.clone();
         bad_req.settings.temperature = Some(f64::NAN);

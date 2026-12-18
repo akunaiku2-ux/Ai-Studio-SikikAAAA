@@ -121,6 +121,7 @@ async fn generate_image<F: FnMut(FfiMediaEvent)>(
         let preds = val
             .get("predictions")
             .and_then(Value::as_array)
+            .filter(|a| !a.is_empty())
             .ok_or_else(|| CoreError::Parse {
                 detail: "missing predictions in Imagen response".to_owned(),
             })?;
@@ -258,12 +259,11 @@ async fn generate_video<F: FnMut(FfiMediaEvent)>(
     let mut emitted = false;
     for sample in samples {
         let video = sample.get("video").unwrap_or(sample);
-        let mime = normalize_media_mime(
-            video
-                .get("mimeType")
-                .and_then(Value::as_str)
-                .unwrap_or("video/mp4"),
-        );
+        let mime = video
+            .get("mimeType")
+            .and_then(Value::as_str)
+            .unwrap_or("video/mp4")
+            .to_owned();
         if let Some(b64) = video.get("bytesBase64Encoded").and_then(Value::as_str) {
             on_event(FfiMediaEvent::Result {
                 mime_type: mime,
@@ -396,14 +396,7 @@ async fn generate_speech<F: FnMut(FfiMediaEvent)>(
         }
     });
     let val = client.post_json_with_retry(&url, api_key, &body).await?;
-    let mut emit = |ev| match ev {
-        FfiMediaEvent::Result { mime_type, bytes } => {
-            let (mime_type, bytes) = wrap_raw_pcm_as_wav(mime_type, bytes);
-            on_event(FfiMediaEvent::Result { mime_type, bytes });
-        }
-        other => on_event(other),
-    };
-    emit_inline_media_from_generate(&val, "audio/wav", &mut emit)
+    emit_inline_audio_from_generate(&val, "audio/wav", on_event)
 }
 
 /// Wraps headerless 16-bit signed little-endian PCM returned by Gemini TTS (`audio/l16` or
@@ -483,6 +476,7 @@ async fn generate_music<F: FnMut(FfiMediaEvent)>(
         let preds = val
             .get("predictions")
             .and_then(Value::as_array)
+            .filter(|a| !a.is_empty())
             .ok_or_else(|| CoreError::Parse {
                 detail: "missing predictions in Lyria response".to_owned(),
             })?;
@@ -515,6 +509,14 @@ async fn generate_music<F: FnMut(FfiMediaEvent)>(
         "generationConfig": { "responseModalities": ["AUDIO", "TEXT"] },
     });
     let val = client.post_json_with_retry(&url, api_key, &body).await?;
+    emit_inline_audio_from_generate(&val, "audio/mpeg", on_event)
+}
+
+fn emit_inline_audio_from_generate<F: FnMut(FfiMediaEvent)>(
+    val: &Value,
+    default_mime: &str,
+    on_event: &mut F,
+) -> CoreResult<()> {
     let mut emit = |ev| match ev {
         FfiMediaEvent::Result { mime_type, bytes } => {
             let (mime_type, bytes) = wrap_raw_pcm_as_wav(mime_type, bytes);
@@ -522,7 +524,7 @@ async fn generate_music<F: FnMut(FfiMediaEvent)>(
         }
         other => on_event(other),
     };
-    emit_inline_media_from_generate(&val, "audio/mpeg", &mut emit)
+    emit_inline_media_from_generate(val, default_mime, &mut emit)
 }
 
 fn emit_inline_media_from_generate<F: FnMut(FfiMediaEvent)>(
@@ -815,6 +817,28 @@ mod tests {
         assert!(mus_evs.iter().any(
             |e| matches!(e, FfiMediaEvent::Result { mime_type, .. } if mime_type == "audio/mpeg")
         ));
+
+        // Empty Imagen predictions array returns Parse error instead of silent Ok.
+        Mock::given(method("POST"))
+            .and(path("/v1beta/models/imagen-4-empty:predict"))
+            .respond_with(ResponseTemplate::new(200).set_body_json(json!({"predictions": []})))
+            .mount(&server)
+            .await;
+        let empty_err = generate_media(
+            &client,
+            &auth(),
+            &FfiMediaRequest::Image {
+                model: "imagen-4-empty".to_owned(),
+                prompt: "cat".to_owned(),
+                aspect_ratio: "1:1".to_owned(),
+                count: 1,
+            },
+            &CancelToken::new(),
+            |_| {},
+        )
+        .await
+        .unwrap_err();
+        assert!(matches!(empty_err, CoreError::Parse { .. }));
 
         // Deprecated Lyria RealTime rejected clearly
         let err = generate_media(

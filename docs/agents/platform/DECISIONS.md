@@ -218,3 +218,20 @@ menggantung (B.8: putuskan ambiguitas sendiri dan catat):
    treaty (D11 `build-rust.sh`); (c) device farm arm64 = infrastruktur
    pemilik proyek. Tes C.7 yang bisa dijalankan di JVM sudah dipenuhi:
    unit Robolectric :platform/:app, graf :app nyata, retry 401 Drive.
+
+## D21 — Amandemen aditif 0001 (Issue #32): toggle Interactions + kapabilitas ModelInfo
+
+UI meminta (Issue #32) agar toggle Interactions per sesi dan metadata
+kapabilitas model presisi tersedia tanpa menebak dari ID model. Karena
+`ChatSession`/`ModelInfo` adalah kontrak beku B.5, perubahan ditempuh
+lewat prosedur B.6: field baru berdefault di akhir dua data class
+(`ChatSession.useInteractionsApi`, lima `supports*` di `ModelInfo`),
+dokumen `docs/treaty/amendments/0001-*.md`, label `treaty-amendment`.
+Field boolean eksplisit dipilih daripada enum-set agar konsisten dengan
+gaya kontrak yang ada (`supportsThinking`/`supportsMultimodal`) dan
+mudah dipersistensikan. Persistensi: Room v2 + `MIGRATION_1_2`
+(sesi berinteraksi lama mempertahankan toggle=1). Request: toggle
+mengontrol `useInteractionsApi`; `previousInteractionId` hanya saat
+toggle aktif sehingga giliran pertama memulai interaksi stateful baru.
+RUST mengisi kapabilitas dari `FfiModelInfo` pada siklusnya; default
+false = belum terkonfirmasi (aman untuk UI).

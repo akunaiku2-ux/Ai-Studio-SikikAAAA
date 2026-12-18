@@ -111,7 +111,10 @@ class LibraryRepositoryImpl(
             val local = db.sessionDao().getByDriveFileId(accountId, file.id)
             if (local == null) {
                 val prompt = core.driveReadPrompt(auth, file.id)
-                importPromptAsNewSession(accountId, prompt, file.id, file.modifiedTimeIso, fileModifiedMillis(file.modifiedTimeIso))
+                importPromptAsNewSession(
+                    accountId, prompt, file.id, file.modifiedTimeIso,
+                    fileModifiedMillis(file.modifiedTimeIso), fallbackTitle = file.name,
+                )
             } else if (file.modifiedTimeIso != local.driveModifiedTimeIso) {
                 if (local.syncPending) {
                     saveConflictCopy(local)
@@ -171,11 +174,14 @@ class LibraryRepositoryImpl(
         driveFileId: String?,
         driveModifiedIso: String?,
         updatedMillis: Long,
+        fallbackTitle: String? = null,
     ): ChatSessionEntity {
         val entity = ChatSessionEntity(
             id = UUID.randomUUID().toString(),
             accountId = accountId,
-            title = prompt.title.ifBlank { "Tanpa judul" },
+            title = prompt.title.ifBlank {
+                fallbackTitle?.removeSuffix(".json")?.trim()?.takeIf { it.isNotEmpty() } ?: "Tanpa judul"
+            },
             model = prompt.model ?: DEFAULT_MODEL,
             systemInstruction = prompt.systemInstruction,
             settings = prompt.settings,
@@ -264,11 +270,13 @@ class LibraryRepositoryImpl(
     private suspend fun promptFromSession(session: ChatSessionEntity): StudioPrompt {
         val messages = db.messageDao().listForSession(session.id)
         val chunks = messages.map { message ->
-            val text = message.parts.filterIsInstance<Part.Text>()
-                .filter { !it.isThought }
+            val textParts = message.parts.filterIsInstance<Part.Text>()
+            val text = textParts.filter { !it.isThought }
                 .joinToString("") { it.text }
                 .takeIf { it.isNotEmpty() }
-            val onlyThoughts = message.parts.filterIsInstance<Part.Text>().all { it.isThought }
+            // all{} atas daftar kosong bernilai true secara vakum; pesan yang hanya
+            // berisi lampiran non-teks bukan pikiran (Issue #16.2).
+            val onlyThoughts = textParts.isNotEmpty() && textParts.all { it.isThought }
             StudioChunk(
                 role = message.role,
                 text = text,
@@ -307,6 +315,7 @@ class LibraryRepositoryImpl(
         tools = tools,
         updatedAtMillis = updatedAtMillis,
         driveFileId = driveFileId,
+        useInteractionsApi = useInteractionsApi,
     )
 
     private companion object {

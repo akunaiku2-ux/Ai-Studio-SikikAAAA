@@ -408,7 +408,7 @@ async fn run_session_loop<F>(
                             }
                             let code = frame.as_ref().map(|f| u16::from(f.code)).unwrap_or(1000);
                             close_code = Some(code);
-                            if code == 1000 && !wants_reconnect {
+                            if code == 1000 {
                                 cancel.cancel();
                                 return;
                             }
@@ -1012,5 +1012,134 @@ mod tests {
             Some(CoreError::Unauthorized { .. })
         ));
         assert_eq!(attempts.load(Ordering::SeqCst), 2);
+    }
+
+    #[tokio::test]
+    async fn live_1007_fails_without_reconnect_and_1008_clears_expired_resume_handle() {
+        use std::sync::atomic::{AtomicUsize, Ordering};
+
+        let make_cfg = |addr| {
+            Arc::new(RuntimeConfig {
+                gemini_ws_base_url: format!("ws://{addr}"),
+                retry_base_delay: Duration::from_millis(5),
+                ws_ping_interval: Duration::from_secs(60),
+                ws_max_reconnects: 3,
+                ..Default::default()
+            })
+        };
+        let make_auth = || FfiAuthContext {
+            api_key: Some("k".to_owned()),
+            drive_access_token: None,
+        };
+        let make_live = || FfiLiveConfig {
+            model: "gemini-3.8-live".to_owned(),
+            voice_name: "Puck".to_owned(),
+            response_audio: true,
+            system_instruction: None,
+            affective_dialog: false,
+            proactive_audio: false,
+            with_video: false,
+        };
+
+        // Case 1: Close 1007 mid-session -> BadRequest, no reconnect.
+        let l1 = TcpListener::bind("127.0.0.1:0").await.unwrap();
+        let a1 = l1.local_addr().unwrap();
+        let c1 = Arc::new(AtomicUsize::new(0));
+        let c1_bg = Arc::clone(&c1);
+        tokio::spawn(async move {
+            while let Ok((stream, _)) = l1.accept().await {
+                c1_bg.fetch_add(1, Ordering::SeqCst);
+                let mut ws = accept_async(stream).await.unwrap();
+                let _ = ws.next().await;
+                let _ = ws
+                    .send(Message::Text(r#"{"setupComplete":{}}"#.into()))
+                    .await;
+                let _ = ws
+                    .send(Message::Close(Some(CloseFrame {
+                        code: CloseCode::Invalid,
+                        reason: "bad payload".into(),
+                    })))
+                    .await;
+            }
+        });
+        let failed = Arc::new(Mutex::new(None::<CoreError>));
+        let failed_c = Arc::clone(&failed);
+        let n1 = Arc::new(tokio::sync::Notify::new());
+        let n1_c = Arc::clone(&n1);
+        let _s1 = connect(make_cfg(a1), &make_auth(), make_live(), move |ev| {
+            if let FfiLiveEvent::Failed { error } = ev {
+                *failed_c.lock().unwrap() = Some(error);
+                n1_c.notify_one();
+            }
+        })
+        .await
+        .unwrap();
+        tokio::time::timeout(Duration::from_secs(3), n1.notified())
+            .await
+            .expect("expected Failed event on 1007");
+        assert!(matches!(
+            failed.lock().unwrap().as_ref(),
+            Some(CoreError::BadRequest { detail }) if detail.contains("1007")
+        ));
+        assert_eq!(c1.load(Ordering::SeqCst), 1);
+
+        // Case 2: Stale handle rejected via 1008 -> clears handle and retries clean.
+        let l2 = TcpListener::bind("127.0.0.1:0").await.unwrap();
+        let a2 = l2.local_addr().unwrap();
+        tokio::spawn(async move {
+            let (s1, _) = l2.accept().await.unwrap();
+            let mut ws1 = accept_async(s1).await.unwrap();
+            let _ = ws1.next().await;
+            let _ = ws1
+                .send(Message::Text(r#"{"setupComplete":{}}"#.into()))
+                .await;
+            let _ = ws1
+                .send(Message::Text(
+                    r#"{"sessionResumptionUpdate":{"resumable":true,"newHandle":"stale-h"}}"#
+                        .into(),
+                ))
+                .await;
+            let _ = ws1.send(Message::Text(r#"{"goAway":{}}"#.into())).await;
+
+            let (s2, _) = l2.accept().await.unwrap();
+            let mut ws2 = accept_async(s2).await.unwrap();
+            let setup2 = ws2.next().await.unwrap().unwrap();
+            let v2: Value = serde_json::from_str(setup2.to_text().unwrap()).unwrap();
+            assert_eq!(v2["setup"]["sessionResumption"]["handle"], "stale-h");
+            let _ = ws2
+                .send(Message::Close(Some(CloseFrame {
+                    code: CloseCode::Policy,
+                    reason: "expired handle".into(),
+                })))
+                .await;
+
+            let (s3, _) = l2.accept().await.unwrap();
+            let mut ws3 = accept_async(s3).await.unwrap();
+            let setup3 = ws3.next().await.unwrap().unwrap();
+            let v3: Value = serde_json::from_str(setup3.to_text().unwrap()).unwrap();
+            assert!(v3["setup"]["sessionResumption"].get("handle").is_none());
+            let _ = ws3
+                .send(Message::Text(r#"{"setupComplete":{}}"#.into()))
+                .await;
+            let _ = ws3
+                .send(Message::Text(
+                    r#"{"serverContent":{"outputTranscription":{"text":"fresh-ok"}}}"#.into(),
+                ))
+                .await;
+            let _ = ws3.next().await;
+        });
+        let n2 = Arc::new(tokio::sync::Notify::new());
+        let n2_c = Arc::clone(&n2);
+        let s2 = connect(make_cfg(a2), &make_auth(), make_live(), move |ev| {
+            if matches!(&ev, FfiLiveEvent::Transcript { text, .. } if text == "fresh-ok") {
+                n2_c.notify_one();
+            }
+        })
+        .await
+        .unwrap();
+        tokio::time::timeout(Duration::from_secs(3), n2.notified())
+            .await
+            .expect("expected clean reconnect after 1008 expired handle");
+        s2.close().await.unwrap();
     }
 }

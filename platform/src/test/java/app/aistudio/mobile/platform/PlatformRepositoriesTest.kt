@@ -20,6 +20,12 @@ import app.aistudio.mobile.contract.UiDependencies
 import app.aistudio.mobile.platform.data.db.AccountEntity
 import app.aistudio.mobile.platform.data.db.AiStudioDatabase
 import app.aistudio.mobile.platform.fake.FakeCoreGateway
+import app.aistudio.mobile.contract.ToolsConfig
+import app.aistudio.mobile.platform.data.AuthProvider
+import app.aistudio.mobile.platform.data.db.ChatMessageEntity
+import app.aistudio.mobile.platform.data.db.ChatSessionEntity
+import app.aistudio.mobile.platform.diagnostics.DiagnosticsRepositoryImpl
+import app.aistudio.mobile.platform.media.normalizeMimeType
 import app.aistudio.mobile.platform.secure.SecureStore
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.toList
@@ -255,6 +261,162 @@ class PlatformRepositoriesTest {
         val first = channel.events.first()
         assertTrue(first is LiveEvent.Failed)
         assertTrue(((first as LiveEvent.Failed).error as CoreError.Internal).detail.contains("mikrofon", ignoreCase = true))
+    }
+
+    private suspend fun seedSessionWithInteraction(): String {
+        val sessionId = "sesi-ix"
+        db.sessionDao().upsert(
+            ChatSessionEntity(
+                id = sessionId, accountId = "acc-1", title = "Sesi IX",
+                model = "fake-fast", systemInstruction = null,
+                settings = RunSettings(), tools = ToolsConfig(),
+                updatedAtMillis = 1L, interactionId = "ix-lama",
+            ),
+        )
+        db.messageDao().upsert(
+            ChatMessageEntity(
+                id = "m-user", sessionId = sessionId, accountId = "acc-1", role = "user",
+                parts = listOf(Part.Text("Halo")), usage = null, citations = emptyList(),
+                createdAtMillis = 10L,
+            ),
+        )
+        db.messageDao().upsert(
+            ChatMessageEntity(
+                id = "m-model", sessionId = sessionId, accountId = "acc-1", role = "model",
+                parts = listOf(Part.Text("Hai")), usage = null, citations = emptyList(),
+                createdAtMillis = 20L,
+            ),
+        )
+        return sessionId
+    }
+
+    // Issue #16.1: cabang ulang tidak boleh meneruskan interactionId lama ke server.
+    @Test
+    fun regenerate_clearsInteractionIdBeforeBranching() = runBlocking {
+        seedActiveAccount()
+        val sessionId = seedSessionWithInteraction()
+        deps().chats.regenerate(sessionId, "m-model").toList()
+        val req = fake.generateRequests.last()
+        assertEquals(null, req.previousInteractionId)
+        assertEquals(false, req.useInteractionsApi)
+        assertEquals(null, db.sessionDao().getById(sessionId)?.interactionId)
+    }
+
+    @Test
+    fun editAndRerun_clearsInteractionIdBeforeBranching() = runBlocking {
+        seedActiveAccount()
+        val sessionId = seedSessionWithInteraction()
+        deps().chats.editAndRerun(sessionId, "m-user", "Halo baru").toList()
+        val req = fake.generateRequests.last()
+        assertEquals(null, req.previousInteractionId)
+        assertEquals(false, req.useInteractionsApi)
+    }
+
+    // Issue #16.2: judul kosong dari Drive memakai nama berkas sebagai fallback.
+    @Test
+    fun librarySync_blankTitleFallsBackToDriveFileName() = runBlocking {
+        seedActiveAccount()
+        val prompt = StudioPrompt(
+            title = "", systemInstruction = null, settings = RunSettings(), model = "fake-fast",
+            chunks = listOf(StudioChunk("user", "isi", false, listOf(Part.Text("isi")))), extraJson = "",
+        )
+        fake.seedDriveFile("Catatan Penting.json", prompt, "2026-01-01T00:00:00Z")
+        deps().library.sync()
+        val titles = db.sessionDao().listForAccount("acc-1").map { it.title }
+        assertTrue("judul sesi: $titles", titles.contains("Catatan Penting"))
+    }
+
+    // Issue #16.2: pesan hanya lampiran non-teks bukan chunk thought (all{} vakum).
+    @Test
+    fun librarySync_attachmentOnlyMessageNotMarkedThought() = runBlocking {
+        seedActiveAccount()
+        val deps = deps()
+        val session = deps.chats.createSession("fake-fast")
+        db.messageDao().upsert(
+            ChatMessageEntity(
+                id = "m-att", sessionId = session.id, accountId = "acc-1", role = "user",
+                parts = listOf(Part.InlineData("image/png", "@@@")),
+                usage = null, citations = emptyList(), createdAtMillis = 30L,
+            ),
+        )
+        deps.library.sync()
+        val entity = db.sessionDao().getById(session.id)!!
+        val stored = fake.driveReadPrompt(AuthContext(driveAccessToken = "fake-token"), entity.driveFileId!!)
+        val chunk = stored.chunks.single { c -> c.parts.any { it is Part.InlineData } }
+        assertEquals(false, chunk.isThought)
+    }
+
+    // Issue #16.3: probe native via CoreGateway + probe akses Drive nyata.
+    @Test
+    fun diagnostics_probesNativeLibAndDriveAccess() = runBlocking {
+        seedActiveAccount()
+        val diag = DiagnosticsRepositoryImpl(context, db, secure, AuthProvider(db, secure), fake) { "" }
+        var results = diag.runDiagnostics().toMap()
+        assertTrue(results["Library native Rust"] ?: "", results["Library native Rust"]!!.contains("Aktif"))
+        assertTrue(results["Drive"] ?: "", results["Drive"]!!.contains("folder AI Studio ditemukan"))
+        fake.simulateMissingNativeLib = true
+        results = diag.runDiagnostics().toMap()
+        assertTrue(results["Library native Rust"] ?: "", results["Library native Rust"]!!.contains("Tidak ditemukan"))
+    }
+
+    // Issue #16.4: MIME berparameter (TTS PCM) dinormalisasi sebelum MediaStore.
+    @Test
+    fun mediaMimeType_normalizesParameters() {
+        assertEquals("audio/l16", normalizeMimeType("audio/L16;codec=pcm;rate=24000"))
+        assertEquals("image/png", normalizeMimeType(" IMAGE/PNG "))
+    }
+
+    // Issue #16.4: close() menutup channel inti (NonCancellable) sebelum scope batal.
+    @Test
+    fun liveClose_closesUnderlyingChannel() = runBlocking {
+        seedActiveAccount()
+        val app = context.applicationContext as Application
+        shadowOf(app).grantPermissions(Manifest.permission.RECORD_AUDIO)
+        val channel = deps().live.start(LiveConfig(model = "fake-smart"))
+        channel.close()
+        assertEquals(true, fake.lastLiveChannel?.closed)
+    }
+
+    // Amandemen 0001 / Issue #32: opt-in Interactions memulai sesi stateful baru
+    // (previous=null pada giliran pertama) lalu memakai interactionId berikutnya.
+    @Test
+    fun interactionsOptIn_startsStatefulThenReusesInteractionId() = runBlocking {
+        seedActiveAccount()
+        val deps = deps()
+        val session = deps.chats.createSession("fake-fast")
+        assertEquals(false, session.useInteractionsApi)
+        deps.chats.updateSession(session.copy(useInteractionsApi = true))
+
+        deps.chats.send(session.id, "Halo interaksi", emptyList()).toList()
+        val first = fake.generateRequests.last()
+        assertEquals(true, first.useInteractionsApi)
+        assertEquals(null, first.previousInteractionId)
+        assertEquals("fake-interaction-1", db.sessionDao().getById(session.id)?.interactionId)
+
+        deps.chats.send(session.id, "Lanjut", emptyList()).toList()
+        val second = fake.generateRequests.last()
+        assertEquals(true, second.useInteractionsApi)
+        assertEquals("fake-interaction-1", second.previousInteractionId)
+    }
+
+    // Amandemen 0001 / Issue #32: kapabilitas model ter-cache per akun dan terekspos presisi.
+    @Test
+    fun modelCapabilities_cachedPerAccountAndExposed() = runBlocking {
+        seedActiveAccount()
+        val deps = deps()
+        deps.models.refresh()
+        val models = deps.models.models.first()
+        val smart = models.single { it.id == "fake-smart" }
+        assertTrue(smart.supportsThinkingLevels)
+        assertTrue(smart.supportsThinkingBudget)
+        assertTrue(smart.supportsTools)
+        assertTrue(smart.supportsSafetySettings)
+        assertEquals(false, smart.supportsMediaResolution)
+        val fast = models.single { it.id == "fake-fast" }
+        assertEquals(false, fast.supportsTools)
+        assertEquals(false, fast.supportsThinkingLevels)
+        val media = models.single { it.id == "fake-media" }
+        assertTrue(media.supportsMediaResolution)
     }
 
     private fun app.aistudio.mobile.platform.data.db.ChatSessionEntity.toDomain() =

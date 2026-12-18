@@ -1,7 +1,8 @@
 # Ownership Guard — pemilik: PLATFORM (Treaty B.2/B.4.4/C.8.2).
-# Memastikan PR hanya menyentuh path milik agen berdasarkan awalan branch.
-# Label `scaffold` membypass guard untuk PR scaffold awal (B.3a);
-# branch arena/* diperlakukan sebagai agen platform sesi ini.
+# Memastikan PR hanya menyentuh path milik agen berdasarkan awalan branch
+# (rust/, platform/, ui/) atau — untuk branch arena/* (Arena) yang dipakai
+# semua agen — awalan judul PR [rust]/[platform]/[ui] (Treaty B.4.2).
+# Label `scaffold` membypass guard untuk PR scaffold awal (B.3a).
 name: Ownership Guard
 
 on:
@@ -42,14 +43,17 @@ jobs:
           pr = os.environ["PR_NUMBER"]
 
           labels = []
+          title = ""
           try:
               out = subprocess.check_output(
-                  ["gh", "pr", "view", pr, "--json", "labels"],
+                  ["gh", "pr", "view", pr, "--json", "labels,title"],
                   text=True, timeout=30,
               )
-              labels = [x["name"] for x in json.loads(out).get("labels", [])]
+              data = json.loads(out)
+              labels = [x["name"] for x in data.get("labels", [])]
+              title = data.get("title", "") or ""
           except Exception as exc:
-              print(f"::warning::Tidak dapat membaca label PR ({exc}); lanjut tanpa label.")
+              print(f"::warning::Tidak dapat membaca label/judul PR ({exc}); lanjut tanpa label.")
 
           if "scaffold" in labels:
               print("Label scaffold ditemukan — guard dilewati (Treaty B.3a).")
@@ -86,15 +90,39 @@ jobs:
               ],
           }
 
+          def owner_from_title(t):
+              low = (t or "").strip().lower()
+              for cand in ("rust", "platform", "ui"):
+                  if low.startswith(f"[{cand}]"):
+                      return cand
+              return None
+
           if head.startswith("rust/"):
               owner = "rust"
-          elif head.startswith("platform/") or head.startswith("arena/"):
+          elif head.startswith("platform/"):
               owner = "platform"
           elif head.startswith("ui/"):
               owner = "ui"
           else:
-              print(f"::error::Awalan branch tidak dikenal: {head} (pakai rust/, platform/, atau ui/).")
-              sys.exit(1)
+              # Branch arena/* dipakai SEMUA agen di Arena: tentukan pemilik dari
+              # awalan judul PR [rust]/[platform]/[ui] (B.4.2), fallback: simpulkan
+              # dari file berubah bila seragam masuk wilayah satu agen (Issue #9).
+              owner = owner_from_title(title)
+              if owner is None and head.startswith("arena/"):
+                  owners_seen = set()
+                  for path in changed:
+                      if path.startswith("contract/") or path.startswith("docs/treaty/"):
+                          continue
+                      matched = [o for o, pats in rules.items()
+                                 if any(fnmatch.fnmatch(path, p) for p in pats)]
+                      owners_seen.update(matched if matched else {"?"})
+                  if len(owners_seen) == 1 and "?" not in owners_seen:
+                      owner = next(iter(owners_seen))
+                      print(f"Catatan: pemilik disimpulkan dari file berubah ({owner}) karena judul PR tanpa prefix agen.")
+              if owner is None:
+                  print(f"::error::Tidak dapat menentukan pemilik PR dari branch '{head}' maupun judul '{title}'.")
+                  print("Pakai awalan branch rust/, platform/, ui/ atau awalan judul [rust]/[platform]/[ui] (Treaty B.4.2).")
+                  sys.exit(1)
 
           treaty_amendment = "treaty-amendment" in labels
           violations = []

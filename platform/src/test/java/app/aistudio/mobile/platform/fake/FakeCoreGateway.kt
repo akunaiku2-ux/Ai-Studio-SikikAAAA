@@ -49,6 +49,14 @@ class FakeCoreGateway : CoreGateway {
 
     var streamDelayMillis: Long = 0L
 
+    /** Semua GenerateRequest yang masuk streamGenerate (untuk asersi tes). */
+    val generateRequests = mutableListOf<GenerateRequest>()
+
+    /** Simulasi .so hilang: estimateTokensLocal melempar UnsatisfiedLinkError. */
+    var simulateMissingNativeLib: Boolean = false
+
+    var lastLiveChannel: FakeLiveChannel? = null
+
     val models: List<ModelInfo> = listOf(
         ModelInfo(
             id = "fake-fast", displayName = "Fake Fast", description = "Model cepat palsu",
@@ -59,11 +67,14 @@ class FakeCoreGateway : CoreGateway {
             id = "fake-smart", displayName = "Fake Smart", description = "Model berpikir palsu",
             inputTokenLimit = 256_000, outputTokenLimit = 16_384,
             supportsThinking = true, supportsMultimodal = true, isMedia = false, isFast = false,
+            supportsThinkingLevels = true, supportsThinkingBudget = true,
+            supportsTools = true, supportsSafetySettings = true,
         ),
         ModelInfo(
             id = "fake-media", displayName = "Fake Media", description = "Model media palsu",
             inputTokenLimit = 32_000, outputTokenLimit = 4_096,
             supportsThinking = false, supportsMultimodal = false, isMedia = true, isFast = false,
+            supportsMediaResolution = true,
         ),
     )
 
@@ -90,6 +101,7 @@ class FakeCoreGateway : CoreGateway {
     // ---------- Generate ----------
 
     override fun streamGenerate(auth: AuthContext, req: GenerateRequest): Flow<StreamEvent> = flow {
+        generateRequests.add(req)
         if (auth.apiKey == INVALID_KEY) throw CoreError.Unauthorized("kunci fake ditolak")
         if (req.model == "fake-error-network") throw CoreError.Network("jaringan fake")
         if (req.model == "fake-error-429") {
@@ -154,7 +166,10 @@ class FakeCoreGateway : CoreGateway {
         return TokenCount(estimateTokensLocal("x".repeat(chars)))
     }
 
-    override fun estimateTokensLocal(text: String): Int = (text.length + 3) / 4
+    override fun estimateTokensLocal(text: String): Int {
+        if (simulateMissingNativeLib) throw UnsatisfiedLinkError("fake: libaistudio_core.so tidak termuat")
+        return (text.length + 3) / 4
+    }
 
     override suspend fun listModels(auth: AuthContext): List<ModelInfo> {
         if (auth.apiKey.isNullOrBlank() || auth.apiKey == INVALID_KEY) {
@@ -179,7 +194,7 @@ class FakeCoreGateway : CoreGateway {
 
     override suspend fun liveConnect(auth: AuthContext, config: LiveConfig): LiveChannel {
         if (auth.apiKey == INVALID_KEY) throw CoreError.Unauthorized("kunci fake ditolak")
-        return FakeLiveChannel()
+        return FakeLiveChannel().also { lastLiveChannel = it }
     }
 
     override fun generateMedia(auth: AuthContext, req: MediaRequest): Flow<MediaEvent> = flow {

@@ -178,9 +178,15 @@ internal class UniffiNativeBridge(private val inner: FfiCoreBridge) : NativeBrid
         return object : NativeLiveChannel {
             private val closed = AtomicBoolean(false)
 
-            override suspend fun sendAudio(pcm16k: ByteArray) = ch.sendAudio(pcm16k)
-            override suspend fun sendVideoFrame(jpeg: ByteArray) = ch.sendVideoFrame(jpeg)
-            override suspend fun sendText(text: String) = ch.sendText(text)
+            override suspend fun sendAudio(pcm16k: ByteArray) =
+                guardLiveSend(closed) { ch.sendAudio(pcm16k) }
+
+            override suspend fun sendVideoFrame(jpeg: ByteArray) =
+                guardLiveSend(closed) { ch.sendVideoFrame(jpeg) }
+
+            override suspend fun sendText(text: String) =
+                guardLiveSend(closed) { ch.sendText(text) }
+
             override suspend fun close() {
                 if (closed.compareAndSet(false, true)) {
                     try {
@@ -255,4 +261,14 @@ internal class UniffiNativeBridge(private val inner: FfiCoreBridge) : NativeBrid
         inner.decrypt(masterKey, sealed)
 
     override fun sha256Hex(data: ByteArray): String = inner.sha256Hex(data)
+}
+
+internal inline fun guardLiveSend(closed: AtomicBoolean, block: () -> Unit) {
+    if (closed.get()) throw CoreException.Network("live session is closed")
+    try {
+        block()
+    } catch (e: IllegalStateException) {
+        if (closed.get()) throw CoreException.Network("live session is closed")
+        throw e
+    }
 }
