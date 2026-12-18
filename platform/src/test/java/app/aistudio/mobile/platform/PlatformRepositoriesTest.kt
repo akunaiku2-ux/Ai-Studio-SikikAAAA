@@ -589,16 +589,23 @@ class PlatformRepositoriesTest {
 
         // Berlangganan dulu (deterministik), baru gerbang penyelesaian dibuka
         // agar aliran inti berakhir setelah pengoleksi UI terpasang.
+        // finally-cancel wajib: tanpa itu, runBlocking menunggu anak async
+        // yang menggantung selamanya bila Failed tak kunjung tiba (hang CI
+        // PR #87) alih-alih gagal-cepat lewat withTimeout.
         val failedDeferred = async {
             channel.events.first { it is LiveEvent.Failed }
         }
-        fake.lastLiveChannel!!.completionLatch.complete(Unit)
-        val failed = withTimeout(5_000) { failedDeferred.await() }
-        assertTrue((failed as LiveEvent.Failed).error is CoreError.Internal)
-        withTimeout(5_000) {
-            while (fake.lastLiveChannel?.closed != true) delay(10)
+        try {
+            fake.lastLiveChannel!!.completionLatch.complete(Unit)
+            val failed = withTimeout(5_000) { failedDeferred.await() }
+            assertTrue((failed as LiveEvent.Failed).error is CoreError.Internal)
+            withTimeout(5_000) {
+                while (fake.lastLiveChannel?.closed != true) delay(10)
+            }
+            assertEquals(true, fake.lastLiveChannel?.closed)
+        } finally {
+            failedDeferred.cancel()
         }
-        assertEquals(true, fake.lastLiveChannel?.closed)
     }
 
     @Test

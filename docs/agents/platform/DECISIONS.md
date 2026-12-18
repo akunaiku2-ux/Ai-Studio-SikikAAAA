@@ -444,3 +444,11 @@ Keputusan (satu PR platform, tanpa perubahan kontrak):
   tes Live.
 - Tes regresi `liveSession_closesWhenCoreStreamCompletes`:
   UI menerima Failed, kanal fake tertutup tanpa close manual.
+  Tes dibentengi `finally`-cancel pada langganan async-nya agar
+  kegagalan tiba sebagai timeout 5 detik, bukan hang tanpa batas
+  pada `runBlocking`.
+- Infrastruktur tes: timeout 5 menit per task tes Gradle (+
+  failFast, logging started/failed) diterapkan lewat
+  `subprojects` di build root — konfigurasi di proyek root saja
+  tidak menjangkau task tes modul. Dipicu hang CI berulang
+  60 menit tanpa jejak pada PR ini.
