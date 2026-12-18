@@ -94,3 +94,17 @@ ditulis di `FINAL_REPORT.md` setelah CI memberi bukti.
 - Audit lain bersih: batal `linkDrive` ramah berbahasa Indonesia,
   JPEG Live ter-throttle, `SyncQueue` diproses, diagnostik
   lengkap, kontrak tak berubah oleh RUST #61/#67.
+
+## Lanjutan (sesi berikutnya) — mode drive.file (D26)
+
+- `LibraryRepositoryImpl.sync()` kini memeriksa mode scope akun:
+  pada `DRIVE_FILE_ONLY` sinkron berhenti anggun (tanpa panggilan
+  Drive) dengan pesan pengarah ke impor/ekspor JSON manual —
+  sebelumnya selalu mencoba folder yang tak mungkin terlihat
+  pada scope itu. Antrean sync dipertahankan untuk penautan
+  ulang scope penuh. Tes regresi + counter panggilan fake.
+- Komentar SPI `camera-camera2` ditambahkan di build platform
+  agar tidak terhapus keliru sebagai "tak terpakai".
+- Terverifikasi bersih: `paths:` CI lengkap per C.8.1, tes
+  `export()` artefak ada, degradasi izin kamera Live anggun.
+  Rincian: DECISIONS D26, FINAL_REPORT Addendum-5.

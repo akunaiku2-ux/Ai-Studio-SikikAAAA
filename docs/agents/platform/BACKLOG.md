@@ -199,3 +199,17 @@ uji 7 hari), AGP 9.5 treaty (Issue #29), instrumentasi emulator (B-7).
   per C.5.12, kontrak tak berubah oleh RUST #61/#67 (build
   `main` hijau pada tree tersebut), pencarian UI tetap berbasis
   judul sesuai D22.
+
+## Lanjutan sesi berikutnya — mode drive.file berhenti anggun (C.5.1/C.5.6)
+
+- [x] `sync()` pada mode `DRIVE_FILE_ONLY` berhenti sebelum
+      panggilan Drive apa pun dengan pesan fallback JSON manual;
+      antrean sync dipertahankan untuk penautan ulang scope
+      penuh. Tes `driveFileOnlySync_skipsRemoteAndStatesManualFallback`
+      (+ counter panggilan di `FakeCoreGateway`) (D26).
+- [x] Komentar SPI `camera-camera2` di `platform/build.gradle.kts`
+      (dependensi runtime tanpa impor — jangan dihapus) (D26).
+- Terverifikasi tetap bersih: trigger CI `paths:` lengkap per
+  C.8.1 (kedua event), `export()` artefak teruji, izin kamera
+  Live degradasi anggun (bind preview dilewati), `room-ktx`
+  terpakai (`withTransaction`), helper `enqueueUpsert` hidup.

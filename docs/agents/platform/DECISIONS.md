@@ -337,3 +337,36 @@ Keputusan (satu PR platform, tanpa perubahan kontrak):
   dari `:platform` — tidak dipakai sama sekali di modul itu
   (WorkManager hanya dipakai Worker di `:app`, yang sudah
   mendeklarasikannya sendiri).
+
+## D26 — Mode drive.file: sync() berhenti anggun ke fallback JSON manual
+
+Audit sesi ini menemukan `LibraryRepositoryImpl.doSync()` selalu
+berupaya sinkron folder "Google AI Studio" tanpa memeriksa mode
+scope akun. Pada mode `DRIVE_FILE_ONLY` (C.5.1: scope `drive.file`
+dengan fallback impor/ekspor JSON manual) upaya itu mustahil —
+scope tersebut hanya menjangkau berkas buatan aplikasi sendiri,
+folder milik web tidak terlihat — sehingga pengguna mode ini
+mendapat error menyesatkan ("Buka aistudio.google.com/prompts
+sekali agar folder dibuat...") untuk folder yang sebenarnya tak
+mungkin terlihat, dan `SyncWorker` harian mengulang panggilan
+yang sama percumanya.
+
+Keputusan (satu PR platform, tanpa perubahan kontrak):
+
+- `doSync()` membaca `driveScopeMode` akun aktif dari Room; bila
+  `DRIVE_FILE_ONLY`, sinkron berhenti **sebelum panggilan Drive
+  apa pun** dengan pesan Indonesia yang mengarahkan ke ekspor/
+  impor JSON manual (tersaji lewat `syncState` "error:<pesan>"
+  yang sudah ada). Antrean `SyncQueue` dipertahankan utuh —
+  diproses normal bila pengguna menautkan ulang Drive dengan
+  scope penuh (`FULL_DRIVE`), tanpa kehilangan perubahan lokal.
+- Tes regresi `driveFileOnlySync_skipsRemoteAndStatesManualFallback`
+  (counter panggilan ditambahkan ke `FakeCoreGateway`) membuktikan
+  nol panggilan `driveFindStudioFolder`/`driveList` dan pesan
+  fallback JSON manual. Jalur `FULL_DRIVE` tak berubah (tes
+  librarySync lama tetap hijau).
+- Sekalian (B.8.7): komentar di `platform/build.gradle.kts`
+  menandai `camera-camera2` sebagai dependensi SPI runtime
+  CameraX yang wajib ada meski tanpa impor langsung — mencegah
+  penghapusan keliru pada audit kebersihan berikutnya
+  (`room-ktx` terverifikasi terpakai via `withTransaction`).
