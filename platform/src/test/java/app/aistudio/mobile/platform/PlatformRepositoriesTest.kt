@@ -9,7 +9,6 @@ import android.content.Context
 import android.content.Intent
 import android.content.pm.ActivityInfo
 import android.content.pm.ResolveInfo
-import android.content.res.AssetFileDescriptor
 import android.database.Cursor
 import android.database.MatrixCursor
 import android.net.Uri
@@ -972,13 +971,13 @@ private class FakeMediaProviderForTest : ContentProvider() {
 
     override fun getType(uri: Uri): String? = null
 
-    override fun openAssetFileDescriptor(
+    override fun openFileDescriptor(
         uri: Uri,
         mode: String,
         cancellationSignal: CancellationSignal?,
-    ): AssetFileDescriptor {
+    ): ParcelFileDescriptor {
         if (failOpen) throw java.io.FileNotFoundException("stream dipaksa null oleh tes")
-        val pfd = if (failWrite) {
+        return if (failWrite) {
             ParcelFileDescriptor.open(File("/dev/full"), ParcelFileDescriptor.MODE_WRITE_ONLY)
         } else {
             val tmp = File.createTempFile("media-fake", ".bin")
@@ -987,6 +986,5 @@ private class FakeMediaProviderForTest : ContentProvider() {
                 ParcelFileDescriptor.MODE_CREATE or ParcelFileDescriptor.MODE_WRITE_ONLY,
             )
         }
-        return AssetFileDescriptor(pfd, 0, AssetFileDescriptor.UNKNOWN_LENGTH)
     }
 }
