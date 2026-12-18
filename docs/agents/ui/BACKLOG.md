@@ -2,7 +2,7 @@
 
 Kotak dicentang hanya bila kriteria butir terbukti. `Parsial` berarti kode/dokumen tersedia, bukan kelulusan.
 
-- [ ] C.1/C.9: konsolidasi scaffold dengan PLATFORM; SDK dan resolver bisa build; UI checks hijau di PR dan `main`. Scaffold di main sudah diadopsi; run PR 50087383679 lulus unit dan lint. Guard dan bukti CI main masih terbuka.
+- [ ] C.1/C.9: konsolidasi scaffold dengan PLATFORM; SDK dan resolver bisa build; UI checks hijau di PR dan `main`. Scaffold di main sudah diadopsi; run PR 50087383679 lulus unit dan lint. UI checks main lulus pada f8371d3; Guard cabang arena/* masih salah mengklasifikasi UI.
 - [ ] C.2/C.3: audit keenam referensi (kode, tema, tangkapan layar), selesaikan token dan aturan aksesibilitas. Parsial: `docs/design/DESIGN_LANGUAGE.md`.
 - [ ] C.4: cocokkan fitur AI Studio dengan dokumentasi publik resmi dan lengkapi matriks kemampuan model. Parsial: `AISTUDIO_UI_MAP.md` dan `RESEARCH.md`.
 - [ ] C.5: tema, aksen, gerak terbatas dan tes kontras. Parsial: `AiStudioTheme`, tes kontras inti lulus di CI; kontras seluruh komponen belum diaudit.
@@ -12,13 +12,13 @@ Kotak dicentang hanya bila kriteria butir terbukti. `Parsial` berarti kode/dokum
 - [ ] C.6.1: navigasi adaptif dan predictive/shared back, ViewModel factory dan SavedStateHandle. Parsial: halaman Compose dengan `rememberSaveable`.
 - [ ] C.6.2–3: top bar/filter model, switcher akun, drawer mode dan pengelompokan riwayat. Parsial: filter model chat baru dan aktif, switcher akun, pencarian dan kelompok riwayat tanggal lokal; tes pergantian model dan isolasi akun lulus pada CI f4237d4.
 - [ ] C.6.4: feed, sitasi, aksi pesan, thinking duration, code card dan auto-scroll. Parsial: AST, teks parsial, thinking expandable, aksi edit/ulang/salin/token, sitasi HTTP(S), kartu kode dan layar penuh. Scroll mengikuti streaming dan ada tombol menuju akhir; durasi thinking dan uji interaksi scroll masih terbuka.
-- [ ] C.6.5: lampiran dengan SAF/kamera/progres, Live Mode, chip alat. Parsial: composer teks/draf/token, picker kamera/galeri/dokumen/audio, progres unggah wavy, dan tombol Live. Chip alat dan verifikasi perangkat belum tuntas.
+- [ ] C.6.5: lampiran dengan SAF/kamera/progres, Live Mode, chip alat. Parsial: composer teks/draf/token, picker kamera/galeri/dokumen/audio, progres unggah wavy, dan tombol Live. Chip alat yang dikonfigurasi dan shortcut ke Run Settings ditambahkan; verifikasi perangkat belum tuntas.
 - [ ] C.6.6: run settings tiga tab, validasi dan wiring semua parameter/alat/kemampuan via `updateSession`. Parsial: system, sampling, stop sequences, thinking level/budget, media resolution, JSON schema, tools dan safety serta pemulihan form. Tes form dan penyimpanan repository lulus pada CI f4237d4; matriks kemampuan penuh dan Interactions memerlukan issue #32.
 - [ ] C.6.7: Live screen, izin kontekstual, CameraX preview, mic meter, transkrip, suara dan stop ditulis. Verifikasi perangkat, dukungan metadata model, aksi interupsi manual dan tes CI belum tuntas.
 - [ ] C.6.8: formulir empat mode, progres, Coil/Media3, simpan lewat repository ditulis. Fake gambar tersedia; kompatibilitas per model, hasil audio/video dan verifikasi perangkat masih terbuka.
 - [ ] C.6.9: CRUD, cari, dan terapkan templat. Implementasi dan tes fake lulus pada CI; audit perilaku lengkap masih terbuka.
 - [ ] C.6.10: pohon berkas, tampilan kode, share ZIP via URI konten, dan preview eksternal atas konfirmasi. Kode dan tes pohon ada; FileProvider Platform dan verifikasi UI belum terbukti.
-- [ ] C.6.11: akun/key/Drive, tema dan preferensi lengkap, bantuan dan diagnostik. Parsial: tema/gerak/aksen/wrap, masuk dan keluar, validasi key, scope serta sync Drive dan diagnostik. Impor/ekspor prompt JSON lewat SAF telah ditulis (tes belum berjalan); panduan belum ada.
+- [ ] C.6.11: akun/key/Drive, tema dan preferensi lengkap, bantuan dan diagnostik. Parsial: tema/gerak/aksen/wrap, masuk dan keluar, validasi key, scope serta sync Drive dan diagnostik. Impor/ekspor prompt JSON lewat SAF telah ditulis (tes belum berjalan); panduan parameter bilingual telah ditambahkan; validasi menyeluruh masih terbuka.
 - [ ] C.6.12: CTA masuk, pengaturan key serta penautan Drive tersedia; onboarding bertahap dan audit keadaan kosong/galat/luring semua mode belum tuntas.
 - [ ] C.8: tes reducer/ViewModel untuk stream, stop, draf, akun, pengaturan; jalankan lint. Parsial: reducer stream, error dan stop; tes Compose simpan Run Settings dan isolasi akun lulus di CI.
 - [ ] C.8–9: tes Compose JVM + golden empat tema, scan dependency, laporan CI dan audit performa/a11y.

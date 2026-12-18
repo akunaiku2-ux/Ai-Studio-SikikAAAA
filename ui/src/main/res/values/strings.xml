@@ -194,4 +194,27 @@
     <string name="chat_jump_latest">Ke pesan terbaru</string>
     <string name="pick_model_current">Model untuk chat ini</string>
     <string name="media_aspect_ratio">Rasio aspek (dukungan bergantung pada model)</string>
+    <string name="guide_title">Panduan parameter</string>
+    <string name="guide_caveat">Dukungan dan rentang dapat berbeda menurut model. Periksa dokumentasi model sebelum mengirim permintaan.</string>
+    <string name="guide_expanded">Terbuka</string>
+    <string name="guide_collapsed">Tertutup</string>
+    <string name="guide_system">Instruksi sistem</string>
+    <string name="guide_system_description">Arahan tingkat tinggi untuk perilaku model dalam percakapan. Jangan masukkan rahasia yang tidak ingin dikirim ke penyedia API.</string>
+    <string name="guide_sampling">Temperature, Top-P dan Top-K</string>
+    <string name="guide_sampling_description">Temperature mengatur variasi keluaran. Top-P membatasi pilihan berdasarkan probabilitas kumulatif; Top-K membatasi jumlah kandidat. Nilai kosong memakai bawaan model.</string>
+    <string name="guide_output">Token keluaran dan urutan berhenti</string>
+    <string name="guide_output_description">Token keluaran membatasi panjang respons. Urutan berhenti menghentikan generasi ketika urutan tersebut ditemukan; masukkan satu urutan per baris.</string>
+    <string name="guide_thinking">Thinking level dan budget</string>
+    <string name="guide_thinking_description">Pilih level atau budget sesuai kemampuan model. Budget -1 meminta pengaturan otomatis jika model mendukungnya. Sertakan pemikiran hanya jika diperlukan; dukungan dapat berbeda antar model.</string>
+    <string name="guide_media">Resolusi media</string>
+    <string name="guide_media_description">Mengatur resolusi pemrosesan media pada model yang mendukungnya. Resolusi lebih tinggi dapat memengaruhi latensi dan penggunaan token.</string>
+    <string name="guide_json">Keluaran terstruktur</string>
+    <string name="guide_json_description">Format JSON dapat disertai JSON Schema berupa objek. Pastikan schema dan tipe respons didukung oleh model; hasil tetap perlu divalidasi oleh aplikasi penerima.</string>
+    <string name="guide_tools">Alat dan fungsi</string>
+    <string name="guide_tools_description">Search, Maps, URL Context, dan Code Execution memerlukan dukungan model. Deklarasi fungsi menjelaskan fungsi yang tersedia; deklarasi saja tidak menjalankan kode fungsi Anda.</string>
+    <string name="guide_safety">Keamanan</string>
+    <string name="guide_safety_description">Ambang keamanan menentukan kapan kategori konten diblokir. Opsi yang tersedia dan kebijakan yang berlaku dapat berbeda menurut model dan layanan.</string>
+    <string name="guide_interactions">Interactions API</string>
+    <string name="guide_interactions_description">Interactions API adalah mode percakapan stateful. Pemilihnya belum tersedia pada sesi chat karena kontrak repository belum mendukungnya.</string>
+    <string name="chat_attachment_type">Lampiran: %1$s</string>
 </resources>

@@ -194,4 +194,27 @@
     <string name="chat_jump_latest">Jump to latest</string>
     <string name="pick_model_current">Model for this chat</string>
     <string name="media_aspect_ratio">Aspect ratio (support depends on the model)</string>
+    <string name="guide_title">Parameter guide</string>
+    <string name="guide_caveat">Support and ranges may vary by model. Check the model documentation before sending a request.</string>
+    <string name="guide_expanded">Expanded</string>
+    <string name="guide_collapsed">Collapsed</string>
+    <string name="guide_system">System instructions</string>
+    <string name="guide_system_description">High-level guidance for the model during a conversation. Do not include secrets that you do not want sent to the API provider.</string>
+    <string name="guide_sampling">Temperature, Top-P and Top-K</string>
+    <string name="guide_sampling_description">Temperature controls output variability. Top-P limits choices by cumulative probability; Top-K limits the number of candidates. Empty values use model defaults.</string>
+    <string name="guide_output">Output tokens and stop sequences</string>
+    <string name="guide_output_description">Output tokens limit response length. A stop sequence ends generation when it is encountered; enter one sequence per line.</string>
+    <string name="guide_thinking">Thinking level and budget</string>
+    <string name="guide_thinking_description">Choose a level or budget supported by the model. Budget -1 requests automatic settings where supported. Include thoughts only when needed; support varies by model.</string>
+    <string name="guide_media">Media resolution</string>
+    <string name="guide_media_description">Controls media processing resolution for supported models. Higher resolution may affect latency and token usage.</string>
+    <string name="guide_json">Structured output</string>
+    <string name="guide_json_description">JSON output can include a JSON Schema object. Check that the model supports the schema and response type; consuming applications must still validate results.</string>
+    <string name="guide_tools">Tools and functions</string>
+    <string name="guide_tools_description">Search, Maps, URL Context and Code Execution require model support. Function declarations describe available functions; declarations alone do not execute your code.</string>
+    <string name="guide_safety">Safety</string>
+    <string name="guide_safety_description">Safety thresholds control when a content category is blocked. Available options and applicable policies may vary by model and service.</string>
+    <string name="guide_interactions">Interactions API</string>
+    <string name="guide_interactions_description">Interactions API is a stateful conversation mode. The chat session selector is not yet available because the repository contract does not support it.</string>
+    <string name="chat_attachment_type">Attachment: %1$s</string>
 </resources>

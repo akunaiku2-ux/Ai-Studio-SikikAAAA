@@ -26,9 +26,13 @@ import app.aistudio.mobile.contract.*
 internal fun ChatMessageContent(message: ChatMessage, markdown: MarkdownService, wrapCode: Boolean) {
     val textParts = message.parts.filterIsInstance<Part.Text>()
     val body = textParts.filterNot { it.isThought }.joinToString("\n") { it.text }
+    val attachmentTypes = remember(message.parts) { attachmentMimeTypes(message.parts) }
     if (message.role == "user") {
         Surface(color = MaterialTheme.colorScheme.surfaceContainer, shape = MaterialTheme.shapes.large) {
-            Text(body, Modifier.padding(12.dp), style = MaterialTheme.typography.bodyLarge)
+            Column(Modifier.padding(12.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                if (body.isNotEmpty()) Text(body, style = MaterialTheme.typography.bodyLarge)
+                AttachmentDescriptions(attachmentTypes)
+            }
         }
         return
     }
@@ -45,9 +49,25 @@ internal fun ChatMessageContent(message: ChatMessage, markdown: MarkdownService,
         }
         if (message.isStreaming) StudioProgress(Modifier.fillMaxWidth())
         MarkdownBlocks(blocks, wrapCode)
+        AttachmentDescriptions(attachmentTypes)
         CitationLinks(message.citations)
     }
 }
+
+@Composable
+private fun AttachmentDescriptions(mimeTypes: List<String>) {
+    mimeTypes.forEach { mime ->
+        Text(stringResource(R.string.chat_attachment_type, mime), style = MaterialTheme.typography.labelMedium)
+    }
+}
+
+internal fun attachmentMimeTypes(parts: List<Part>): List<String> = parts.mapNotNull { part ->
+    when (part) {
+        is Part.FileData -> part.mimeType
+        is Part.InlineData -> part.mimeType
+        else -> null
+    }
+}.map { it.ifBlank { "application/octet-stream" } }
 
 @Composable
 private fun MarkdownBlocks(blocks: List<MdBlock>, wrapCode: Boolean) {

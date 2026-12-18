@@ -94,6 +94,8 @@ public fun AiStudioAppRoot(deps: UiDependencies) {
                         stringResource(if (it == "ochre") R.string.settings_accent_ochre else R.string.settings_accent_default)
                     }, { accent -> update { it.copy(accentId = accent) } })
                     if (failed) Text(stringResource(R.string.preference_error), color = MaterialTheme.colorScheme.error)
+                    HorizontalDivider()
+                    ParameterGuide()
                 }
             }
         }
