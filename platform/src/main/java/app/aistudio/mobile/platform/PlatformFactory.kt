@@ -85,7 +85,7 @@ object PlatformFactory {
             templates = TemplateRepositoryImpl(db, authProvider),
             live = live,
             media = MediaRepositoryImpl(appContext, core, authProvider),
-            artifacts = ArtifactRepositoryImpl(appContext, db),
+            artifacts = ArtifactRepositoryImpl(appContext, db, authProvider),
             diagnostics = DiagnosticsRepositoryImpl(
                 context = appContext,
                 db = db,
