@@ -7,7 +7,9 @@ import androidx.compose.ui.semantics.SemanticsProperties
 import androidx.compose.ui.test.assertIsEnabled
 import androidx.compose.ui.test.assertIsNotEnabled
 import androidx.compose.ui.test.junit4.createComposeRule
+import androidx.compose.ui.test.onAllNodesWithContentDescription
 import androidx.compose.ui.test.onAllNodesWithText
+import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performTextInput
@@ -51,16 +53,16 @@ class ModelChangeBusyTest {
             }
         }
         compose.setContent { PromptsScreen(deps, session.id, onAppliedSession = {}, navigate = {}, openArtifacts = {}, openSettings = {}) }
-        compose.waitUntil(10_000) { compose.onAllNodesWithText(text(R.string.run_settings_short)).fetchSemanticsNodes().isNotEmpty() }
+        compose.waitUntil(10_000) { compose.onAllNodesWithContentDescription(text(R.string.run_settings_short)).fetchSemanticsNodes().isNotEmpty() }
         compose.onNodeWithText(text(R.string.composer_hint)).performTextInput("Draft")
         compose.onNodeWithText("Model Demo").performClick()
         compose.onNodeWithText("Model Alternatif").performClick()
-        compose.onNodeWithText(text(R.string.run_settings_short)).assertIsNotEnabled()
+        compose.onNodeWithContentDescription(text(R.string.run_settings_short)).assertIsNotEnabled()
         compose.onNodeWithText(text(R.string.run_search)).assertIsNotEnabled()
         compose.onNodeWithText(text(R.string.send_chat)).assertIsNotEnabled()
         compose.runOnIdle { gate.complete(Unit) }
         compose.waitUntil(10_000) { compose.onAllNodesWithText("Model Alternatif").fetchSemanticsNodes().isNotEmpty() }
-        compose.onNodeWithText(text(R.string.run_settings_short)).assertIsEnabled()
+        compose.onNodeWithContentDescription(text(R.string.run_settings_short)).assertIsEnabled()
         compose.onNodeWithText(text(R.string.run_search)).assertIsEnabled()
         compose.onNodeWithText(text(R.string.send_chat)).assertIsEnabled()
     }
@@ -80,15 +82,15 @@ class ModelChangeBusyTest {
             }
         }
         compose.setContent { PromptsScreen(deps, session.id, onAppliedSession = {}, navigate = {}, openArtifacts = {}, openSettings = {}) }
-        compose.waitUntil(10_000) { compose.onAllNodesWithText(text(R.string.run_settings_short)).fetchSemanticsNodes().isNotEmpty() }
+        compose.waitUntil(10_000) { compose.onAllNodesWithContentDescription(text(R.string.run_settings_short)).fetchSemanticsNodes().isNotEmpty() }
         compose.onNodeWithText(text(R.string.composer_hint)).performTextInput("Draft")
         compose.onNodeWithText(text(R.string.send_chat)).performClick()
         compose.onNodeWithText("Model Demo").assertIsNotEnabled()
-        compose.onNodeWithText(text(R.string.run_settings_short)).assertIsNotEnabled()
+        compose.onNodeWithContentDescription(text(R.string.run_settings_short)).assertIsNotEnabled()
         compose.onNodeWithText(text(R.string.run_search)).assertIsNotEnabled()
         compose.onNodeWithText(text(R.string.stop_chat)).performClick()
         compose.onNodeWithText("Model Demo").assertIsEnabled()
-        compose.onNodeWithText(text(R.string.run_settings_short)).assertIsEnabled()
+        compose.onNodeWithContentDescription(text(R.string.run_settings_short)).assertIsEnabled()
         compose.onNodeWithText(text(R.string.run_search)).assertIsEnabled()
     }
     @Test fun busyStateDoesNotLeakAcrossSessionChanges() {
@@ -117,7 +119,7 @@ class ModelChangeBusyTest {
             compose.onNodeWithText(text(R.string.composer_hint)).fetchSemanticsNode().config[SemanticsProperties.EditableText].text == "Second draft"
         }
         compose.onNodeWithText("Model Demo").assertIsEnabled()
-        compose.onNodeWithText(text(R.string.run_settings_short)).assertIsEnabled()
+        compose.onNodeWithContentDescription(text(R.string.run_settings_short)).assertIsEnabled()
         compose.runOnIdle { applied = first.id }
         compose.waitUntil(10_000) {
             compose.onNodeWithText(text(R.string.composer_hint)).fetchSemanticsNode().config[SemanticsProperties.EditableText].text == "First draft"

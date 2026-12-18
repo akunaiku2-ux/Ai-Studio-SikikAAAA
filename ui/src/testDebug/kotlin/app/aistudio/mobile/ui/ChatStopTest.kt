@@ -5,6 +5,7 @@ import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.assertTextContains
 import androidx.compose.ui.test.junit4.createComposeRule
 import androidx.compose.ui.test.onAllNodesWithText
+import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performTextInput
@@ -47,7 +48,7 @@ class ChatStopTest {
             }
         }
         compose.setContent { AiStudioAppRoot(deps) }
-        compose.onNodeWithText(label(R.string.new_chat)).performClick()
+        compose.onNodeWithContentDescription(label(R.string.new_chat)).performClick()
         val input = compose.onNodeWithText(label(R.string.composer_hint))
         input.performTextInput("First draft")
         compose.onNodeWithText(label(R.string.send_chat)).performClick()
@@ -76,7 +77,7 @@ class ChatStopTest {
             }
         }
         compose.setContent { AiStudioAppRoot(deps) }
-        compose.onNodeWithText(label(R.string.new_chat)).performClick()
+        compose.onNodeWithContentDescription(label(R.string.new_chat)).performClick()
         val input = compose.onNodeWithText(label(R.string.composer_hint))
         input.performTextInput("Keep this draft")
         compose.onNodeWithText(label(R.string.send_chat)).performClick()

@@ -19,6 +19,7 @@ import app.aistudio.mobile.contract.*
 import app.aistudio.mobile.designsystem.AiModalSheet
 import app.aistudio.mobile.designsystem.LocalSheetClose
 import app.aistudio.mobile.designsystem.TabularText
+import app.aistudio.mobile.designsystem.Sym
 import app.aistudio.mobile.designsystem.studioPressFeedback
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Job
@@ -141,14 +142,16 @@ private fun AccountPrompts(deps: UiDependencies, accountId: String, appliedSessi
                     }
                 },
                 navigationIcon = {
-                    TextButton(onClick = { scope.launch { drawer.open() } }) { Text(stringResource(R.string.history)) }
+                    IconButton(modifier = Modifier.size(48.dp), onClick = { scope.launch { drawer.open() } }) {
+                        Icon(Sym.Menu, contentDescription = stringResource(R.string.history))
+                    }
                 },
                 actions = {
-                    if (activeSession != null) TextButton(enabled = !changingModel && !chatBusy, onClick = { settingsOpen = true }) {
-                        Text(stringResource(R.string.run_settings_short))
+                    if (activeSession != null) IconButton(modifier = Modifier.size(48.dp), enabled = !changingModel && !chatBusy, onClick = { settingsOpen = true }) {
+                        Icon(Sym.Tune, contentDescription = stringResource(R.string.run_settings_short))
                     }
-                    TextButton(enabled = model != null && !creating, onClick = {
-                        val chosen = model ?: return@TextButton
+                    IconButton(modifier = Modifier.size(48.dp), enabled = model != null && !creating, onClick = {
+                        val chosen = model ?: return@IconButton
                         creating = true
                         val requestVersion = ++selectionVersion
                         scope.launch {
@@ -164,7 +167,7 @@ private fun AccountPrompts(deps: UiDependencies, accountId: String, appliedSessi
                                 creating = false
                             }
                         }
-                    }) { Text(stringResource(R.string.new_chat)) }
+                    }) { Icon(Sym.Add, contentDescription = stringResource(R.string.new_chat)) }
                 },
             )
         }) { padding ->
