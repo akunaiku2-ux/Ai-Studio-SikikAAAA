@@ -19,6 +19,9 @@ import androidx.camera.core.Preview
 import androidx.camera.core.UseCase
 import androidx.camera.lifecycle.ProcessCameraProvider
 import androidx.core.content.ContextCompat
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.LifecycleEventObserver
+import androidx.lifecycle.ProcessLifecycleOwner
 import app.aistudio.mobile.contract.CoreError
 import app.aistudio.mobile.contract.CoreGateway
 import app.aistudio.mobile.contract.LiveChannel
@@ -62,6 +65,14 @@ class LiveRepositoryImpl(
 
     private val appContext: Context = context.applicationContext
     private val cameraScope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
+    private val lifecycleScope = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate)
+
+    /** Aplikasi masuk latar (ON_STOP proses): sesi Live ditutup agar mikrofon/kamera lepas (C.5.8). */
+    private val appBackgroundObserver = LifecycleEventObserver { _, event ->
+        if (event == Lifecycle.Event.ON_STOP) {
+            lifecycleScope.launch { closeSession() }
+        }
+    }
     private val levelFlow = MutableStateFlow(0f)
 
     @Volatile
@@ -87,6 +98,7 @@ class LiveRepositoryImpl(
         val liveSession = LiveSession(coreChannel, config)
         session = liveSession
         liveSession.begin()
+        runCatching { ProcessLifecycleOwner.get().lifecycle.addObserver(appBackgroundObserver) }
         return liveSession
     }
 
@@ -177,6 +189,7 @@ class LiveRepositoryImpl(
     }
 
     internal suspend fun closeSession() {
+        runCatching { ProcessLifecycleOwner.get().lifecycle.removeObserver(appBackgroundObserver) }
         session?.close()
         session = null
         levelFlow.value = 0f

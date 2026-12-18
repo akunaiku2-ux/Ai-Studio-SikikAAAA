@@ -9,6 +9,7 @@ import androidx.core.splashscreen.SplashScreen.Companion.installSplashScreen
 import app.aistudio.mobile.contract.UiDependencies
 import app.aistudio.mobile.platform.auth.DriveAuthBridge
 import app.aistudio.mobile.ui.AiStudioAppRoot
+import app.aistudio.mobile.work.ModelRefreshScheduler
 import app.aistudio.mobile.work.SyncScheduler
 import dagger.hilt.android.AndroidEntryPoint
 import javax.inject.Inject
@@ -29,6 +30,7 @@ class MainActivity : ComponentActivity() {
         super.onCreate(savedInstanceState)
         enableEdgeToEdge()
         SyncScheduler.enqueuePeriodicSync(this)
+        ModelRefreshScheduler.enqueuePeriodicModelRefresh(this)
         setContent {
             AiStudioAppRoot(deps)
         }
