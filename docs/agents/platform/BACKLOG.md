@@ -308,6 +308,12 @@ uji 7 hari), AGP 9.5 treaty (Issue #29), instrumentasi emulator (B-7).
       mengimplementasikan pencatatan + penolakan tanpa opt-in.
       2 tes repository + 2 tes fake (D36).
 
+## Lanjutan — Issue #90: createSession atomik batal (C.5.4)
+
+- [x] Upsert sesi + enqueue sync dalam satu transaksi +
+      `ensureActive()` di dalamnya: batal sebelum ID kembali =
+      rollback penuh, tanpa sesi/op yatim. 2 tes baru (D37).
+
 ## Lanjutan — Issue #130: cleanup MediaStore (C.5.9)
 
 - [x] Baris pending dihapus pada kegagalan stream/tulis/

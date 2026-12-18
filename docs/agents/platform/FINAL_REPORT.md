@@ -591,3 +591,29 @@ panggilan bila opt-in aktif, `BadRequest` bila tidak, dengan
 kapabilitas yang dapat diatur tes. Empat tes baru (dua delegasi
 repository termasuk no-op pasca-tutup, dua perilaku fake)
 mengunci semantiknya.
+
+## Addendum-16 — Issue #90: createSession atomik terhadap pembatalan (D37)
+
+Urutan UI menerapkan templat — `createSession`, lalu
+`updateSession`, lalu `saveDraft` — memiliki jendela yang tidak
+dapat dibersihkan UI: pembatalan setelah repository menulis
+baris sesi tetapi sebelum ID sempat kembali meninggalkan sesi
+yatim yang tidak dapat diidentifikasi untuk dihapus.
+Implementasi lama memang menulis baris sesi dan antrean sync
+sebagai dua operasi suspend terpisah tanpa penjaga pembatalan.
+
+Dua opsi yang diajukan issue (operasi atomik
+create-with-template/draft, atau id dari pemanggil) sama-sama
+menuntut perubahan kontrak treaty — tidak proporsional karena
+UI sudah menangani kegagalan setelah ID diterima (PR #88).
+Dipilih jaminan atomisitas di repository tanpa perubahan
+kontrak: upsert sesi dan enqueue sync kini berjalan dalam satu
+transaksi Room dengan `ensureActive()` setelah penulisan
+terakhir di dalamnya, sehingga pembatalan pada titik mana pun
+— termasuk tepat setelah upsert — menggugurkan transaksi
+secara utuh (rollback) dan meneruskan pembatalan apa adanya:
+tidak ada sesi maupun operasi sync yang tertinggal, dan tidak
+ada sesi milik akun lain yang tersentuh. Tes regresi mencakup
+pembatalan di tengah pembuatan (async dibatalkan sebelum selesai) dan
+coroutine yang telah batal sebelum panggilan, keduanya
+memastikan nol sesi dan nol antrean tertinggal.
