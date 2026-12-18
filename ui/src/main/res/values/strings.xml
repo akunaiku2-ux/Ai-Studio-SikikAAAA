@@ -120,6 +120,8 @@
     <string name="media_no_results">Model tidak mengembalikan hasil.</string>
     <string name="media_failure">Gagal membuat media. Periksa model dan jaringan.</string>
     <string name="media_save">Simpan ke galeri</string>
+    <string name="media_save_numbered">Simpan hasil %1$d ke galeri</string>
+    <string name="media_preview_numbered">Pratinjau hasil media %1$d</string>
     <string name="media_saved">Media tersimpan.</string>
     <string name="media_save_failure">Media gagal disimpan.</string>
     <string name="artifacts_title">Kode dan artefak</string>

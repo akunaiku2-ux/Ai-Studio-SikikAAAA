@@ -120,6 +120,8 @@
     <string name="media_no_results">The model returned no results.</string>
     <string name="media_failure">Could not generate media. Check the model and network.</string>
     <string name="media_save">Save to gallery</string>
+    <string name="media_save_numbered">Save result %1$d to gallery</string>
+    <string name="media_preview_numbered">Generated media preview %1$d</string>
     <string name="media_saved">Media saved.</string>
     <string name="media_save_failure">Could not save media.</string>
     <string name="artifacts_title">Code and artifacts</string>
