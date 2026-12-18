@@ -1,15 +1,26 @@
-# Laporan tahap awal UI — 17 Desember 2026
+# Laporan UI sementara — 17 Desember 2026
 
-**Status: Definition of Done belum terpenuhi.**
+**Definition of Done belum terpenuhi; ini bukan laporan kelulusan akhir.** Status berikut mencakup perubahan yang sudah digabung ke `main` hingga PR #99, bukan bukti untuk setiap commit setelahnya. Riwayat keputusan ada di [STATUS.md](STATUS.md); pekerjaan terbuka dirinci di [BACKLOG.md](BACKLOG.md).
 
-- Prompt tersimpan utuh dan sudah dipush. `main` hanya berisi LICENSE saat diperiksa; branch ini menambah scaffold enam modul dan kontrak B.5 tanpa perubahan tipe. Tidak ada perubahan di `main`.
-- Draft [bahasa desain](../../design/DESIGN_LANGUAGE.md) dan [peta UI](../../design/AISTUDIO_UI_MAP.md) tersedia. Telaah situs ArtCraft/AI Studio dan audit visual referensi belum tuntas.
-- `:designsystem` tidak memiliki dependensi modul proyek. `:ui` memakai `:contract` dan `:designsystem` tanpa Rust/Platform. Implementasi saat ini meliputi tema, segmented group, angka tabular, dan layar awal preferensi yang membaca/menyimpan melalui `UiDependencies`. Tidak ada WebView atau paket ikon extended pada sumber UI.
-- Pemeriksaan yang dijalankan: perbandingan prompt byte-per-byte; arsip wrapper terbaca; parsing YAML/XML/TOML; pemindaian sumber UI. `./gradlew --version` tidak dapat berjalan tanpa Java. Tes kontras ditambahkan tetapi belum dieksekusi; tidak ada klaim Android build, lint, screenshot atau CI hijau.
-- Lihat [blockers](BLOCKERS.md) dan [backlog](BACKLOG.md). Belum ada fake/katalog, alur chat/live/media, integrasi Platform/Rust, golden screenshot, atau dua putaran audit lulus.
+## Hasil yang tersedia
 
-## Lanjutan: irisan Prompts & Chat
+- Master prompt tersimpan di [MASTER_PROMPT_3_AGEN_UI.md](MASTER_PROMPT_3_AGEN_UI.md); salinannya telah dibandingkan byte-per-byte dengan lampiran awal. Implementasi awal dipulihkan dari PR #1 dan digabung melalui PR #20, kemudian dilanjutkan dalam PR UI terpisah.
+- Modul native `:ui` dan `:designsystem` menyediakan tema, komponen Compose, navigasi, chat, Run Settings, Live, Generate Media, templat, artefak, pengaturan akun dan Drive. UI mengonsumsi `:contract`; katalog debug menggunakan fake terisolasi. Ketersediaan kode tidak berarti seluruh perilaku pada perangkat sudah diaudit.
+- Katalog dapat mensimulasikan normal, lambat, galat dan kosong; ia menyediakan gambar demo, nada WAV sintetis untuk jalur pratinjau ucapan/musik, dan ZIP artefak lokal. Nada itu **bukan** hasil sintesis ucapan atau musik; kamera, video dan penyimpanan media belum disimulasikan.
+- Telaah sumber referensi dipatok di [DESIGN_LANGUAGE.md](../../design/DESIGN_LANGUAGE.md); hanya dua screenshot referensi yang telah diperiksa. ArtCraft dan antarmuka AI Studio tidak dapat diakses dari lingkungan ini. Jangan menyimpulkan audit visual keenam referensi telah selesai.
 
-- Tambahan native: drawer riwayat dengan pencarian, pemilih model untuk chat baru, riwayat pesan, draft repository, hitung token tertunda, aksi Kirim/Hentikan/Buat ulang, tampilan pemikiran yang dapat dibuka, serta rendering blok Markdown melalui kontrak (bukan parser Kotlin). Galat stream menjaga respons parsial.
-- Ditambahkan empat tes reducer snapshot/galat/penghentian, belum dieksekusi. Nama resource Indonesia/Inggris dan TOML diperiksa statis. Build Android masih belum terverifikasi.
-- Belum ada alur onboarding, pengubah model sesi aktif, lampiran, kemampuan app tetap streaming lintas navigasi, aksi kode/sitasi penuh, fake/katalog, atau layar lanjutan. Model picker memilih model untuk chat baru saja.
+## Bukti pengujian yang dapat diperiksa
+
+- [PR #81](https://github.com/akunaiku2-ux/Ai-Studio-SikikAAAA/pull/81): golden `SegmentedGroup` Light, Dark, Dusk, OLED, dibandingkan per piksel di Robolectric/Roborazzi; tes regresi satu piksel dan tinjauan visual baseline. Ini **bukan** screenshot seluruh layar, dynamic color, atau seluruh aksen.
+- [PR #77](https://github.com/akunaiku2-ux/Ai-Studio-SikikAAAA/pull/77) dan [#78](https://github.com/akunaiku2-ux/Ai-Studio-SikikAAAA/pull/78): Compose scroll sentuh, stop stream, respons parsial dan retensi draf dengan fake. Metode scroll lainnya dan perangkat nyata belum terbukti.
+- [PR #86](https://github.com/akunaiku2-ux/Ai-Studio-SikikAAAA/pull/86), [#88](https://github.com/akunaiku2-ux/Ai-Studio-SikikAAAA/pull/88), dan [#91](https://github.com/akunaiku2-ux/Ai-Studio-SikikAAAA/pull/91): tes batas salinan lampiran, penyimpanan templat dan perlindungan Run Settings selama penyimpanan. SAF/kamera dan Back/TalkBack perangkat tetap memerlukan pengujian.
+- [PR #94](https://github.com/akunaiku2-ux/Ai-Studio-SikikAAAA/pull/94) dan [#98](https://github.com/akunaiku2-ux/Ai-Studio-SikikAAAA/pull/98): tes ZIP katalog debug dan safeguards UI berbagi/pratinjau; ini bukan verifikasi provider produksi atau berbagi pada perangkat.
+- [PR #99 UI checks](https://github.com/akunaiku2-ux/Ai-Studio-SikikAAAA/actions/runs/50240550170) lulus unit/Compose dan lint; [build APK](https://github.com/akunaiku2-ux/Ai-Studio-SikikAAAA/actions/runs/50240550013), ownership guard dan secret scan PR tersebut juga lulus. Tes WAV memeriksa struktur PCM dan skenario galat, bukan pemutaran audio fisik. Bukti PR ini tidak secara otomatis membuktikan semua commit `main` berikutnya.
+- Pemeriksaan batas native menggunakan tes dan scanner sumber; scanner tidak membuktikan seluruh graf dependensi transitif hasil resolusi.
+
+## Kesenjangan dan koordinasi
+
+1. Audit kode, tema dan visual keenam referensi serta pencocokan fitur AI Studio resmi masih parsial. Screenshot layar lebih luas, dynamic color dan audit seluruh kontras belum selesai.
+2. TalkBack, urutan fokus, font besar, predictive Back, SAF, kamera, Live/audio/video, berbagi, kompatibilitas model dan performa perlu pengujian perangkat. Sandbox tidak menyediakan JDK/Android SDK; CI Android bukan pengganti pengujian tersebut.
+3. Pembatalan sebelum `createSession` mengembalikan ID dilacak pada [#90](https://github.com/akunaiku2-ux/Ai-Studio-SikikAAAA/issues/90); galat pembukaan browser artefak yang ditelan Platform pada [#93](https://github.com/akunaiku2-ux/Ai-Studio-SikikAAAA/issues/93); penguatan isolasi akun ekspor JSON pada [#97](https://github.com/akunaiku2-ux/Ai-Studio-SikikAAAA/issues/97).
+4. Dua putaran audit penuh bersih dan bukti lengkap integrasi lintas agen belum tersedia. Jangan menandai DoD selesai sampai seluruh kriteria dan bukti pada master prompt terpenuhi.
