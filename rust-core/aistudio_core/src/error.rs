@@ -106,6 +106,11 @@ impl CoreError {
         let detail = sanitize_error_text(formatted.trim());
         let code = obj.and_then(|m| m.get("code")).and_then(Value::as_i64);
         match code {
+            Some(1) => {
+                return Self::Cancelled {
+                    partial_text: String::new(),
+                };
+            }
             Some(3 | 5 | 6 | 9 | 11 | 400 | 404 | 409 | 413 | 422) => {
                 return Self::BadRequest { detail };
             }
@@ -153,11 +158,19 @@ impl CoreError {
                     };
                 }
                 "deadline_exceeded" | "timeout" => return Self::Timeout,
+                "cancelled" | "canceled" => {
+                    return Self::Cancelled {
+                        partial_text: String::new(),
+                    };
+                }
                 "service_unavailable" | "unavailable" => return Self::Network { detail },
                 _ => {}
             }
         }
         match status_str.unwrap_or("") {
+            "CANCELLED" => Self::Cancelled {
+                partial_text: String::new(),
+            },
             "INVALID_ARGUMENT"
             | "NOT_FOUND"
             | "ALREADY_EXISTS"
@@ -626,6 +639,24 @@ mod tests {
                 "fallback"
             ),
             CoreError::Network { .. }
+        ));
+        assert!(matches!(
+            CoreError::from_api_error_value(&serde_json::json!({"code": 1}), "fallback"),
+            CoreError::Cancelled { partial_text } if partial_text.is_empty()
+        ));
+        assert!(matches!(
+            CoreError::from_api_error_value(
+                &serde_json::json!({"code": "cancelled", "message": "stopped"}),
+                "fallback"
+            ),
+            CoreError::Cancelled { .. }
+        ));
+        assert!(matches!(
+            CoreError::from_api_error_value(
+                &serde_json::json!({"status": "CANCELLED", "message": "aborted"}),
+                "fallback"
+            ),
+            CoreError::Cancelled { .. }
         ));
     }
 }

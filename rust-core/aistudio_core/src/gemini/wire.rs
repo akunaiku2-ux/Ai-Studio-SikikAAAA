@@ -100,12 +100,15 @@ pub(crate) fn rejects_max_output_tokens(model: &str) -> bool {
 /// Normalizes a requested thinking level to the nearest supported level for models with
 /// restricted level sets (per Gemini thinking & image-generation docs, Oct 2026):
 /// - `gemini-3-pro*`: `low`, `high`
-/// - `gemini-3.1-flash-image*` / `gemini-3.1-flash-lite-image*`: `minimal`, `high`
+/// - `gemini-3.1-flash-image*`, `gemini-3.1-flash-lite-image*`, `gemma-4-*`: `minimal`, `high`
 /// - `nano-banana-3*` / `nano-banana-2.1*`: `minimal`, `medium`, `high`
-/// - `gemini-4-*` (non-Live), `gemini-3.8-*`, `gemini-3.1-pro*`, `gemini-2.5-*`: `low`+
+/// - `gemini-4-*` (non-Live), `gemini-3.8-*`, `gemini-3.7-*`, `gemini-3.1-pro*`, `gemini-2.5-*`: `low`+
 pub(crate) fn normalize_thinking_level(model: &str, lvl: FfiThinkingLevel) -> FfiThinkingLevel {
     let id = strip_model_prefix(model).to_ascii_lowercase();
-    if id.starts_with("gemini-3.1-flash-lite-image") || id.starts_with("gemini-3.1-flash-image") {
+    if id.starts_with("gemini-3.1-flash-lite-image")
+        || id.starts_with("gemini-3.1-flash-image")
+        || id.starts_with("gemma-4-")
+    {
         return match lvl {
             FfiThinkingLevel::Low | FfiThinkingLevel::Medium => FfiThinkingLevel::High,
             other => other,
@@ -129,6 +132,7 @@ pub(crate) fn normalize_thinking_level(model: &str, lvl: FfiThinkingLevel) -> Ff
     }
     let no_minimal = (id.starts_with("gemini-4-") && !id.starts_with("gemini-4-live"))
         || id.starts_with("gemini-3.8-")
+        || id.starts_with("gemini-3.7-")
         || id.starts_with("gemini-3.1-pro")
         || id.starts_with("gemini-2.5-");
     if no_minimal {
@@ -861,6 +865,8 @@ pub fn classify_model(wire: ModelWire) -> FfiModelInfo {
         && !base_ref.is_some_and(|b| b.contains("extended-thinking"));
     let matches_live_v1 = |s: &str| s == "gemini-live-1" || s.starts_with("gemini-live-1-");
     let is_gemini_live_v1 = matches_live_v1(&lower) || base_ref.is_some_and(matches_live_v1);
+    let is_gemma_4 =
+        lower.starts_with("gemma-4-") || base_ref.is_some_and(|b| b.starts_with("gemma-4-"));
     let supports_thinking_levels = supports_thinking
         && !is_38_live_no_levels
         && !is_transcribe
@@ -870,7 +876,8 @@ pub fn classify_model(wire: ModelWire) -> FfiModelInfo {
         && (version.is_some_and(|v| v >= (3, 0))
             || is_gemini_live_v1
             || is_nano_banana_levels
-            || is_robotics_levels);
+            || is_robotics_levels
+            || is_gemma_4);
     let supports_thinking_budget = supports_thinking
         && !supports_thinking_levels
         && !is_transcribe
@@ -1493,5 +1500,44 @@ mod tests {
             normalize_thinking_level("gemini-3.1-flash-image", FfiThinkingLevel::Minimal),
             FfiThinkingLevel::Minimal
         );
+    }
+
+    #[test]
+    fn gemini_37_flash_and_gemma_4_thinking_levels() {
+        assert_eq!(
+            normalize_thinking_level("gemini-3.7-flash", FfiThinkingLevel::Minimal),
+            FfiThinkingLevel::Low
+        );
+        assert_eq!(
+            normalize_thinking_level("gemini-3.7-flash", FfiThinkingLevel::Medium),
+            FfiThinkingLevel::Medium
+        );
+        assert_eq!(
+            normalize_thinking_level("gemma-4-31b-it", FfiThinkingLevel::Minimal),
+            FfiThinkingLevel::Minimal
+        );
+        assert_eq!(
+            normalize_thinking_level("gemma-4-31b-it", FfiThinkingLevel::Low),
+            FfiThinkingLevel::High
+        );
+        assert_eq!(
+            normalize_thinking_level("gemma-4-26b-a4b-it", FfiThinkingLevel::Medium),
+            FfiThinkingLevel::High
+        );
+        let g4_on = classify_model(ModelWire {
+            name: "models/gemma-4-31b-it".to_owned(),
+            thinking: Some(true),
+            ..ModelWire::default()
+        });
+        assert!(g4_on.supports_thinking);
+        assert!(g4_on.supports_thinking_levels);
+        assert!(!g4_on.supports_thinking_budget);
+
+        let g4_unknown = classify_model(ModelWire {
+            name: "models/gemma-4-31b-it".to_owned(),
+            ..ModelWire::default()
+        });
+        assert!(!g4_unknown.supports_thinking);
+        assert!(!g4_unknown.supports_thinking_levels);
     }
 }

@@ -108,6 +108,16 @@ impl LiveSessionHandle {
     }
 }
 
+struct CloseGuard<C: FnOnce()>(Option<C>);
+
+impl<C: FnOnce()> Drop for CloseGuard<C> {
+    fn drop(&mut self) {
+        if let Some(cb) = self.0.take() {
+            cb();
+        }
+    }
+}
+
 pub async fn connect<F>(
     cfg: Arc<RuntimeConfig>,
     auth: &FfiAuthContext,
@@ -117,6 +127,20 @@ pub async fn connect<F>(
 where
     F: Fn(FfiLiveEvent) + Send + Sync + 'static,
 {
+    connect_with_close(cfg, auth, live_cfg, on_event, || {}).await
+}
+
+pub async fn connect_with_close<F, C>(
+    cfg: Arc<RuntimeConfig>,
+    auth: &FfiAuthContext,
+    live_cfg: FfiLiveConfig,
+    on_event: F,
+    on_closed: C,
+) -> CoreResult<LiveSessionHandle>
+where
+    F: Fn(FfiLiveEvent) + Send + Sync + 'static,
+    C: FnOnce() + Send + 'static,
+{
     let api_key = Zeroizing::new(GeminiClient::require_api_key(auth)?.to_owned());
     let ws = dial_and_setup(&cfg, &api_key, &live_cfg, None).await?;
     let (tx, rx) = mpsc::channel(OUTBOUND_CHANNEL_CAPACITY);
@@ -124,6 +148,7 @@ where
     let cancel_loop = Arc::clone(&cancel);
 
     tokio::spawn(async move {
+        let _close_guard = CloseGuard(Some(on_closed));
         run_session_loop(ws, cfg, api_key, live_cfg, rx, cancel_loop, on_event).await;
     });
 
@@ -1205,5 +1230,63 @@ mod tests {
             [FfiLiveEvent::AudioChunk { pcm24k }] if pcm24k == &[1, 2, 3]
         );
         assert!(ok);
+    }
+
+    #[tokio::test]
+    async fn live_session_invokes_on_closed_on_normal_close() {
+        let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
+        let addr = listener.local_addr().unwrap();
+
+        tokio::spawn(async move {
+            let (stream, _) = listener.accept().await.unwrap();
+            let mut ws = accept_async(stream).await.unwrap();
+            let _ = ws.next().await;
+            ws.send(Message::Text(r#"{"setupComplete":{}}"#.into()))
+                .await
+                .unwrap();
+            ws.send(Message::Close(Some(CloseFrame {
+                code: CloseCode::Normal,
+                reason: "done".into(),
+            })))
+            .await
+            .unwrap();
+        });
+
+        let cfg = Arc::new(RuntimeConfig {
+            gemini_ws_base_url: format!("ws://{addr}"),
+            connect_timeout: Duration::from_secs(2),
+            ..Default::default()
+        });
+        let auth = FfiAuthContext {
+            api_key: Some("k".to_owned()),
+            drive_access_token: None,
+        };
+        let live_cfg = FfiLiveConfig {
+            model: "gemini-3.8-live".to_owned(),
+            voice_name: "Puck".to_owned(),
+            response_audio: true,
+            system_instruction: None,
+            affective_dialog: false,
+            proactive_audio: false,
+            with_video: false,
+        };
+        let closed = Arc::new(tokio::sync::Notify::new());
+        let closed_c = Arc::clone(&closed);
+        let events = Arc::new(Mutex::new(Vec::<FfiLiveEvent>::new()));
+        let ev_c = Arc::clone(&events);
+        let _session = connect_with_close(
+            cfg,
+            &auth,
+            live_cfg,
+            move |ev| ev_c.lock().unwrap().push(ev),
+            move || closed_c.notify_one(),
+        )
+        .await
+        .unwrap();
+
+        tokio::time::timeout(Duration::from_secs(2), closed.notified())
+            .await
+            .expect("on_closed must fire when server closes with code 1000");
+        assert!(events.lock().unwrap().is_empty());
     }
 }

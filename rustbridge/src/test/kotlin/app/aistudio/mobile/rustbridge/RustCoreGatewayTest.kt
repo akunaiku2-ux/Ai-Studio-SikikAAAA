@@ -230,7 +230,7 @@ class RustCoreGatewayTest {
         var closed = false
         var emitter: ((FfiLiveEvent) -> Unit)? = null
         val fake = FakeNativeBridge(
-            onLiveConnect = { _, _, onEvent ->
+            onLiveConnect = { _, _, onEvent, _ ->
                 emitter = onEvent
                 object : NativeLiveChannel {
                     override suspend fun sendAudio(pcm16k: ByteArray) {}
@@ -262,7 +262,7 @@ class RustCoreGatewayTest {
         var closed = false
         var emitter: ((FfiLiveEvent) -> Unit)? = null
         val fake = FakeNativeBridge(
-            onLiveConnect = { _, _, onEvent ->
+            onLiveConnect = { _, _, onEvent, _ ->
                 emitter = onEvent
                 object : NativeLiveChannel {
                     override suspend fun sendAudio(pcm16k: ByteArray) {}
@@ -371,7 +371,7 @@ class RustCoreGatewayTest {
         var videoBytes: ByteArray? = null
         var emitter: ((FfiLiveEvent) -> Unit)? = null
         val fake = FakeNativeBridge(
-            onLiveConnect = { _, _, onEvent ->
+            onLiveConnect = { _, _, onEvent, _ ->
                 emitter = onEvent
                 object : NativeLiveChannel {
                     override suspend fun sendAudio(pcm16k: ByteArray) {
@@ -397,6 +397,69 @@ class RustCoreGatewayTest {
         ch.sendVideoFrame(byteArrayOf(7, 6))
         assertArrayEquals(byteArrayOf(9, 8), audioBytes)
         assertArrayEquals(byteArrayOf(7, 6), videoBytes)
+    }
+
+    @Test
+    fun liveChannelCompletesEventsFlowOnCloseAndDrainsWhenClosedEarly() = runTest {
+        var emit1: ((FfiLiveEvent) -> Unit)? = null
+        var close1: (() -> Unit)? = null
+        val fake1 = FakeNativeBridge(
+            onLiveConnect = { _, _, onEvent, onClosed ->
+                emit1 = onEvent
+                close1 = onClosed
+                object : NativeLiveChannel {
+                    override suspend fun sendAudio(pcm16k: ByteArray) {}
+                    override suspend fun sendVideoFrame(jpeg: ByteArray) {}
+                    override suspend fun sendText(text: String) {}
+                    override suspend fun close() {}
+                }
+            },
+        )
+        val ch1 = RustCoreGateway(fake1).liveConnect(AuthContext(apiKey = "k"), LiveConfig("gemini-3.8-live"))
+        val collected = async { ch1.events.toList() }
+        testScheduler.runCurrent()
+        emit1?.invoke(FfiLiveEvent.Transcript("hi", fromUser = false))
+        close1?.invoke()
+        emit1?.invoke(FfiLiveEvent.Transcript("ignored-after-close", fromUser = false))
+        assertEquals(listOf(LiveEvent.Transcript("hi", fromUser = false)), collected.await())
+        // Subsequent collectors observe an already-closed flow immediately.
+        assertEquals(emptyList<LiveEvent>(), ch1.events.toList())
+
+        var emit2: ((FfiLiveEvent) -> Unit)? = null
+        var close2: (() -> Unit)? = null
+        val fake2 = FakeNativeBridge(
+            onLiveConnect = { _, _, onEvent, onClosed ->
+                emit2 = onEvent
+                close2 = onClosed
+                object : NativeLiveChannel {
+                    override suspend fun sendAudio(pcm16k: ByteArray) {}
+                    override suspend fun sendVideoFrame(jpeg: ByteArray) {}
+                    override suspend fun sendText(text: String) {}
+                    override suspend fun close() {}
+                }
+            },
+        )
+        val ch2 = RustCoreGateway(fake2).liveConnect(AuthContext(apiKey = "k"), LiveConfig("gemini-3.8-live"))
+        emit2?.invoke(FfiLiveEvent.TurnComplete)
+        close2?.invoke()
+        assertEquals(listOf(LiveEvent.TurnComplete), ch2.events.toList())
+        ch2.close()
+
+        val fake3 = FakeNativeBridge(
+            onLiveConnect = { _, _, _, _ ->
+                object : NativeLiveChannel {
+                    override suspend fun sendAudio(pcm16k: ByteArray) {}
+                    override suspend fun sendVideoFrame(jpeg: ByteArray) {}
+                    override suspend fun sendText(text: String) {}
+                    override suspend fun close() {}
+                }
+            },
+        )
+        val ch3 = RustCoreGateway(fake3).liveConnect(AuthContext(apiKey = "k"), LiveConfig("gemini-3.8-live"))
+        val collected3 = async { ch3.events.toList() }
+        testScheduler.runCurrent()
+        ch3.close()
+        assertEquals(emptyList<LiveEvent>(), collected3.await())
     }
 
     @Test
@@ -512,7 +575,7 @@ class RustCoreGatewayTest {
             (FfiAuthContext, FfiMediaRequest, (FfiMediaEvent) -> Unit, (CoreException) -> Unit, () -> Unit) -> TaskCanceller
         )? = null,
         private val onLiveConnect: (
-            (FfiAuthContext, FfiLiveConfig, (FfiLiveEvent) -> Unit) -> NativeLiveChannel
+            (FfiAuthContext, FfiLiveConfig, (FfiLiveEvent) -> Unit, () -> Unit) -> NativeLiveChannel
         )? = null,
     ) : NativeBridge {
         private var lastPrompt: FfiStudioPrompt? = null
@@ -587,7 +650,8 @@ class RustCoreGatewayTest {
             auth: FfiAuthContext,
             config: FfiLiveConfig,
             onEvent: (FfiLiveEvent) -> Unit,
-        ): NativeLiveChannel = onLiveConnect!!.invoke(auth, config, onEvent)
+            onClosed: () -> Unit,
+        ): NativeLiveChannel = onLiveConnect!!.invoke(auth, config, onEvent, onClosed)
 
         override fun startGenerateMedia(
             auth: FfiAuthContext,
