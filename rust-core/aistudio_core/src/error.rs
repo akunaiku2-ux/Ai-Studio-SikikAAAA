@@ -474,7 +474,10 @@ fn redact_bearer_token(input: &str) -> String {
         let start = cursor + rel;
         let prefix_end = start + PREFIX.len();
         let after = &input[prefix_end..];
-        let ws_len = after.bytes().take_while(|&b| b == b' ' || b == b'\t').count();
+        let ws_len = after
+            .bytes()
+            .take_while(|&b| b == b' ' || b == b'\t')
+            .count();
         if !is_key_boundary(input, start) || ws_len == 0 {
             out.push_str(&input[cursor..prefix_end]);
             cursor = prefix_end;

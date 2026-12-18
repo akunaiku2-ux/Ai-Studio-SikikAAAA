@@ -239,7 +239,10 @@ where
         let (bytes, interruption) = match next {
             Ok(Ok(Some(b))) => (Some(b), None),
             Ok(Ok(None)) => (None, Some((terminal_status.is_none() && !saw_done, None))),
-            Err(_) => (None, Some((terminal_status.is_none(), Some(CoreError::Timeout)))),
+            Err(_) => (
+                None,
+                Some((terminal_status.is_none(), Some(CoreError::Timeout))),
+            ),
             Ok(Err(err)) => (None, Some((true, Some(CoreError::from_reqwest(err))))),
         };
         let Some(bytes) = bytes else {
