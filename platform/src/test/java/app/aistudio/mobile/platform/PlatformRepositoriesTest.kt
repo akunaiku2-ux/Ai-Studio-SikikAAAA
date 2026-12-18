@@ -12,7 +12,6 @@ import android.content.pm.ResolveInfo
 import android.database.Cursor
 import android.database.MatrixCursor
 import android.net.Uri
-import android.os.CancellationSignal
 import android.os.ParcelFileDescriptor
 import android.provider.MediaStore
 import androidx.core.content.FileProvider
@@ -971,11 +970,7 @@ private class FakeMediaProviderForTest : ContentProvider() {
 
     override fun getType(uri: Uri): String? = null
 
-    override fun openFileDescriptor(
-        uri: Uri,
-        mode: String,
-        cancellationSignal: CancellationSignal?,
-    ): ParcelFileDescriptor {
+    override fun openFile(uri: Uri, mode: String): ParcelFileDescriptor {
         if (failOpen) throw java.io.FileNotFoundException("stream dipaksa null oleh tes")
         return if (failWrite) {
             ParcelFileDescriptor.open(File("/dev/full"), ParcelFileDescriptor.MODE_WRITE_ONLY)
