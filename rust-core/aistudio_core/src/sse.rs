@@ -38,6 +38,12 @@ impl SseParser {
         self.last_event_id.as_deref()
     }
 
+    /// Returns `true` if bytes from an unfinished non-comment line or an undispatched event are
+    /// still buffered (for example, when transport EOF occurs mid-event).
+    pub fn has_incomplete_frame(&self) -> bool {
+        self.buf.first().is_some_and(|&b| b != b':') || self.has_data || self.has_event
+    }
+
     pub fn push(&mut self, mut chunk: &[u8]) -> CoreResult<Vec<SseEvent>> {
         let mut events = Vec::new();
         if chunk.is_empty() {
@@ -320,5 +326,15 @@ mod tests {
         let evs = parser.push(b"id: hb-42\n\n").unwrap();
         assert!(evs.is_empty());
         assert_eq!(parser.last_event_id(), Some("hb-42"));
+        assert!(!parser.has_incomplete_frame());
+
+        assert!(parser.push(b": keep-alive").unwrap().is_empty());
+        assert!(!parser.has_incomplete_frame());
+        assert!(parser.push(b"\ndata: part\n").unwrap().is_empty());
+        assert!(parser.has_incomplete_frame());
+        assert_eq!(parser.push(b"\n").unwrap().len(), 1);
+        assert!(!parser.has_incomplete_frame());
+        assert!(parser.push(b"event: delta").unwrap().is_empty());
+        assert!(parser.has_incomplete_frame());
     }
 }

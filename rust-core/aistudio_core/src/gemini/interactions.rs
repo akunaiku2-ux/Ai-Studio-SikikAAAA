@@ -14,7 +14,7 @@ use crate::drive::encode_path_segment;
 use crate::error::{CoreError, CoreResult};
 use crate::gemini::wire::{
     format_fenced_code, normalize_thinking_level, rejects_max_output_tokens, require_model_id,
-    supports_per_part_media_resolution,
+    strip_model_prefix, supports_per_part_media_resolution,
 };
 use crate::gemini::{sleep_or_cancel, GeminiClient};
 use crate::sse::SseParser;
@@ -120,6 +120,78 @@ pub async fn poll_interaction(
     }
 }
 
+const MAX_STREAM_RESUMES: usize = 3;
+
+struct StreamResume<'a> {
+    interaction_id: Option<&'a str>,
+    latest_event_id: Option<&'a str>,
+    last_resumed_event_id: &'a mut Option<String>,
+    resume_count: &'a mut usize,
+    partial_text: &'a mut String,
+}
+
+async fn try_resume_stream(
+    client: &GeminiClient,
+    api_key: &str,
+    cancel: &Arc<CancelToken>,
+    resume: StreamResume<'_>,
+) -> CoreResult<Option<reqwest::Response>> {
+    if *resume.resume_count >= MAX_STREAM_RESUMES {
+        return Ok(None);
+    }
+    let resume_event_id = resume
+        .latest_event_id
+        .filter(|s| !s.is_empty())
+        .filter(|id| resume.last_resumed_event_id.as_deref() != Some(*id))
+        .map(ToOwned::to_owned);
+    let (Some(id), Some(last_id)) = (resume.interaction_id, resume_event_id) else {
+        return Ok(None);
+    };
+    let resume_url = format!(
+        "{}/v1beta/interactions/{}",
+        client.cfg.gemini_base_url,
+        encode_path_segment(id)
+    );
+    *resume.resume_count += 1;
+    *resume.last_resumed_event_id = Some(last_id.clone());
+    let resume_fut = client
+        .http
+        .get(&resume_url)
+        .header(crate::gemini::API_KEY_HEADER, api_key)
+        .header(reqwest::header::ACCEPT, "text/event-stream")
+        .query(&[
+            ("stream", "true"),
+            ("alt", "sse"),
+            ("last_event_id", last_id.as_str()),
+        ])
+        .send();
+    let resumed = tokio::select! {
+        biased;
+        () = cancel.cancelled() => {
+            return Err(CoreError::Cancelled {
+                partial_text: std::mem::take(resume.partial_text),
+            });
+        }
+        r = tokio::time::timeout(client.cfg.request_timeout, resume_fut) => r,
+    };
+    if let Ok(Ok(r)) = resumed {
+        let st = r.status();
+        if st.is_success() {
+            return Ok(Some(r));
+        }
+        if matches!(st.as_u16(), 401 | 403) {
+            let headers = r.headers().clone();
+            let text = tokio::time::timeout(client.cfg.request_timeout, r.text())
+                .await
+                .ok()
+                .and_then(Result::ok)
+                .unwrap_or_default();
+            return Err(CoreError::from_http(st, &headers, &text));
+        }
+    }
+    Ok(None)
+}
+
 pub async fn stream_generate<F>(
     client: &GeminiClient,
     auth: &FfiAuthContext,
@@ -143,8 +215,8 @@ where
     let mut latest_event_id: Option<String> = None;
     let mut last_sse_id: Option<String> = None;
     let mut finished = false;
+    let mut saw_done = false;
     let mut terminal_status: Option<String> = None;
-    const MAX_STREAM_RESUMES: usize = 3;
     let mut resume_count = 0usize;
     let mut last_resumed_event_id: Option<String> = None;
     let mut pending_calls: BTreeMap<i64, (String, String)> = BTreeMap::new();
@@ -164,70 +236,44 @@ where
             }
             chunk = tokio::time::timeout(chunk_timeout, resp.chunk()) => chunk,
         };
-        let bytes = match next {
-            Ok(Ok(Some(b))) => b,
-            Ok(Ok(None)) => break,
-            Err(_) if finished => break,
-            Err(_) => return Err(CoreError::Timeout),
-            Ok(Err(err)) => {
-                if finished {
-                    break;
-                }
-                if resume_count < MAX_STREAM_RESUMES {
-                    let resume_event_id = latest_event_id
-                        .as_deref()
-                        .filter(|s| !s.is_empty())
-                        .filter(|id| last_resumed_event_id.as_deref() != Some(*id))
-                        .map(ToOwned::to_owned);
-                    if let (Some(ref id), Some(last_id)) = (&interaction_id, resume_event_id) {
-                        resume_count += 1;
-                        last_resumed_event_id = Some(last_id.clone());
-                        let resume_url = format!(
-                            "{}/v1beta/interactions/{}",
-                            client.cfg.gemini_base_url,
-                            encode_path_segment(id)
-                        );
-                        let resume_fut = client
-                            .http
-                            .get(&resume_url)
-                            .header(crate::gemini::API_KEY_HEADER, api_key)
-                            .header(reqwest::header::ACCEPT, "text/event-stream")
-                            .query(&[
-                                ("stream", "true"),
-                                ("alt", "sse"),
-                                ("last_event_id", last_id.as_str()),
-                            ])
-                            .send();
-                        let resumed = tokio::select! {
-                            biased;
-                            () = cancel.cancelled() => {
-                                return Err(CoreError::Cancelled { partial_text });
-                            }
-                            r = tokio::time::timeout(client.cfg.request_timeout, resume_fut) => r,
-                        };
-                        if let Ok(Ok(r)) = resumed {
-                            let st = r.status();
-                            if st.is_success() {
-                                resp = r;
-                                parser = SseParser::new();
-                                last_sse_id = None;
-                                continue;
-                            }
-                            if matches!(st.as_u16(), 401 | 403) {
-                                let headers = r.headers().clone();
-                                let text =
-                                    tokio::time::timeout(client.cfg.request_timeout, r.text())
-                                        .await
-                                        .ok()
-                                        .and_then(Result::ok)
-                                        .unwrap_or_default();
-                                return Err(CoreError::from_http(st, &headers, &text));
-                            }
-                        }
-                    }
-                }
-                return Err(CoreError::from_reqwest(err));
+        let (bytes, interruption) = match next {
+            Ok(Ok(Some(b))) => (Some(b), None),
+            Ok(Ok(None)) => (None, Some((terminal_status.is_none() && !saw_done, None))),
+            Err(_) => (None, Some((terminal_status.is_none(), Some(CoreError::Timeout)))),
+            Ok(Err(err)) => (None, Some((true, Some(CoreError::from_reqwest(err))))),
+        };
+        let Some(bytes) = bytes else {
+            if finished {
+                break;
             }
+            let Some((allow_resume, fallback_err)) = interruption else {
+                break;
+            };
+            if allow_resume {
+                if let Some(r) = try_resume_stream(
+                    client,
+                    api_key,
+                    cancel,
+                    StreamResume {
+                        interaction_id: interaction_id.as_deref(),
+                        latest_event_id: latest_event_id.as_deref(),
+                        last_resumed_event_id: &mut last_resumed_event_id,
+                        resume_count: &mut resume_count,
+                        partial_text: &mut partial_text,
+                    },
+                )
+                .await?
+                {
+                    resp = r;
+                    parser = SseParser::new();
+                    last_sse_id = None;
+                    continue;
+                }
+            }
+            if let Some(err) = fallback_err {
+                return Err(err);
+            }
+            break;
         };
         let mut saw_json_id = false;
         for sse in parser.push(&bytes)? {
@@ -239,7 +285,11 @@ where
                 return Err(CoreError::Cancelled { partial_text });
             }
             let data = sse.data.trim();
-            if data.is_empty() || data == "[DONE]" {
+            if data.is_empty() {
+                continue;
+            }
+            if data == "[DONE]" {
+                saw_done = true;
                 continue;
             }
             let val: Value = serde_json::from_str(data).map_err(|e| CoreError::Parse {
@@ -454,7 +504,7 @@ where
                         Some("cancelled") => {
                             return Err(CoreError::Cancelled { partial_text });
                         }
-                        Some(st @ ("incomplete" | "requires_action")) => {
+                        Some(st @ ("incomplete" | "requires_action" | "requires_continuation")) => {
                             terminal_status = Some(st.to_ascii_uppercase());
                         }
                         _ => {}
@@ -537,11 +587,18 @@ where
             }
         }
     }
+    let truncated_frame = parser.has_incomplete_frame();
     let _ = parser.finish()?;
+    if !finished && terminal_status.is_none() && truncated_frame {
+        return Err(CoreError::Network {
+            detail: "Interactions SSE stream ended with an incomplete event".to_owned(),
+        });
+    }
     flush_pending_calls(&mut pending_calls, cancel, &mut partial_text, &mut on_event)?;
     if !finished {
+        let default_reason = if saw_done { "STOP" } else { "INCOMPLETE" };
         on_event(FfiStreamEvent::Finished {
-            reason: terminal_status.unwrap_or_else(|| "STOP".to_owned()),
+            reason: terminal_status.unwrap_or_else(|| default_reason.to_owned()),
         });
     }
     Ok(())
@@ -570,6 +627,24 @@ fn flush_pending_calls<F: FnMut(FfiStreamEvent)>(
         on_event(FfiStreamEvent::Call { name, args_json });
     }
     Ok(())
+}
+
+/// Single foreground hop cap per `aistudio.google.com/docs/long-decode` (Dec 2026):
+/// `gemini-4-carbon` and deprecated alias `gemini-4-argon` cap non-streaming hops at 32,768
+/// tokens; streaming and all other models (`gemini-4-neon`, `gemini-4-hydrogen`, etc.) use
+/// 65,536 tokens. Requests exceeding the cap enable `background: true` (with `store: true`).
+fn foreground_hop_token_limit(model: &str, stream: bool) -> i32 {
+    if !stream {
+        let id = strip_model_prefix(model).to_ascii_lowercase();
+        if id == "gemini-4-carbon"
+            || id.starts_with("gemini-4-carbon-")
+            || id == "gemini-4-argon"
+            || id.starts_with("gemini-4-argon-")
+        {
+            return 32_768;
+        }
+    }
+    65_536
 }
 
 fn build_interaction_body(req: &FfiGenerateRequest, stream: bool) -> CoreResult<Value> {
@@ -638,9 +713,9 @@ fn build_interaction_body(req: &FfiGenerateRequest, stream: bool) -> CoreResult<
     if let Some(max) = req.settings.max_output_tokens {
         if !rejects_max_output_tokens(&req.model) {
             gen_cfg.insert("max_output_tokens".to_owned(), Value::from(max));
-            if max > 65_536 {
-                // Long decode (> 64K) requires `background: true` (and `store: true`, set above)
-                // for both streaming and non-streaming Interactions requests (else HTTP 400).
+            if max > foreground_hop_token_limit(&req.model, stream) {
+                // Exceeding the single foreground hop cap requires `background: true` (with
+                // `store: true`, set above) so the server continues hops automatically.
                 root.insert("background".to_owned(), Value::Bool(true));
             }
         }
@@ -1766,6 +1841,20 @@ mod tests {
         let sync_body = build_interaction_body(&req, false).unwrap();
         assert!(sync_body.get("background").is_none());
 
+        for model in ["gemini-4-carbon", "models/gemini-4-argon"] {
+            req.model = model.to_owned();
+            for (max, stream, want_bg) in [
+                (32_768, false, false),
+                (32_769, false, true),
+                (40_000, true, false),
+                (65_537, true, true),
+            ] {
+                req.settings.max_output_tokens = Some(max);
+                let body = build_interaction_body(&req, stream).unwrap();
+                assert_eq!(body.get("background") == Some(&json!(true)), want_bg);
+            }
+        }
+
         req.model = "gemini-nano-banana-3".to_owned();
         req.settings.max_output_tokens = Some(100_000);
         let nb_body = build_interaction_body(&req, true).unwrap();
@@ -2260,5 +2349,150 @@ mod tests {
             .iter()
             .any(|e| matches!(e, FfiStreamEvent::Finished { reason } if reason == "STOP"));
         assert!(done);
+    }
+
+    #[tokio::test]
+    async fn stream_resumes_on_clean_eof_and_idle_timeout() {
+        let sse_ok = |b: &str| {
+            ResponseTemplate::new(200)
+                .insert_header("content-type", "text/event-stream")
+                .set_body_string(b.to_owned())
+        };
+        let req = FfiGenerateRequest {
+            model: "gemini-4-carbon".to_owned(),
+            use_interactions_api: true,
+            ..FfiGenerateRequest::default()
+        };
+
+        // 1. Clean EOF before terminal event resumes via `last_event_id`.
+        let srv = MockServer::start().await;
+        let p1 = concat!(
+            "data: {\"event_type\":\"interaction.created\",\"event_id\":\"e1\",",
+            "\"interaction\":{\"id\":\"int-eof\"}}\n\n",
+            "data: {\"event_type\":\"step.delta\",\"index\":0,",
+            "\"delta\":{\"type\":\"text\",\"text\":\"hi\"}}\n\n",
+        );
+        let p2 = concat!(
+            "data: {\"event_type\":\"step.delta\",\"event_id\":\"e2\",\"index\":0,",
+            "\"delta\":{\"type\":\"text\",\"text\":\"!\"}}\n\n",
+            "data: {\"event_type\":\"interaction.completed\",",
+            "\"interaction\":{\"id\":\"int-eof\",\"status\":\"completed\"}}\n\n",
+        );
+        Mock::given(method("POST"))
+            .and(path("/v1beta/interactions"))
+            .respond_with(sse_ok(p1))
+            .expect(1)
+            .mount(&srv)
+            .await;
+        Mock::given(method("GET"))
+            .and(path("/v1beta/interactions/int-eof"))
+            .and(query_param("last_event_id", "e1"))
+            .respond_with(sse_ok(p2))
+            .expect(1)
+            .mount(&srv)
+            .await;
+        let (c1, mut text, mut reason) = (mock_gemini(&srv.uri()), String::new(), String::new());
+        stream_generate(&c1, &auth(), &req, &CancelToken::new(), |ev| match ev {
+            FfiStreamEvent::TextDelta { text: t } => text.push_str(&t),
+            FfiStreamEvent::Finished { reason: r } => reason = r,
+            _ => {}
+        })
+        .await
+        .unwrap();
+        assert_eq!((text.as_str(), reason.as_str()), ("hi!", "COMPLETED"));
+
+        // 2. Idle chunk timeout resumes via `last_event_id`.
+        let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+        let addr = listener.local_addr().unwrap();
+        tokio::spawn(async move {
+            use tokio::io::{AsyncReadExt, AsyncWriteExt};
+            let mut buf = [0u8; 4096];
+            let (mut s1, _) = listener.accept().await.unwrap();
+            let _ = s1.read(&mut buf).await;
+            let body1 = concat!(
+                "id: t1\ndata: {\"event_type\":\"interaction.created\",",
+                "\"interaction\":{\"id\":\"int-to\"}}\n\n",
+                "data: {\"event_type\":\"step.delta\",\"index\":0,",
+                "\"delta\":{\"type\":\"text\",\"text\":\"wait\"}}\n\n",
+            );
+            let h1 = concat!(
+                "HTTP/1.1 200 OK\r\ncontent-type: text/event-stream\r\n",
+                "transfer-encoding: chunked\r\n\r\n",
+            );
+            let first = format!("{h1}{:x}\r\n{body1}\r\n", body1.len());
+            let _ = s1.write_all(first.as_bytes()).await;
+            let _ = s1.flush().await;
+
+            // Keep `s1` open so `chunk_timeout` triggers, then answer the resume GET.
+            let (mut s2, _) = listener.accept().await.unwrap();
+            let _ = s2.read(&mut buf).await;
+            let body2 = concat!(
+                "data: {\"event_type\":\"step.delta\",\"index\":0,",
+                "\"delta\":{\"type\":\"text\",\"text\":\"-ok\"}}\n\n",
+                "data: {\"event_type\":\"interaction.completed\",",
+                "\"interaction\":{\"id\":\"int-to\",\"status\":\"completed\"}}\n\n",
+            );
+            let r2 = format!(
+                "HTTP/1.1 200 OK\r\ncontent-type: text/event-stream\r\n\
+                 content-length: {}\r\nconnection: close\r\n\r\n{body2}",
+                body2.len()
+            );
+            let _ = s2.write_all(r2.as_bytes()).await;
+            drop(s1);
+        });
+        let cfg = Arc::new(crate::runtime::RuntimeConfig {
+            gemini_base_url: format!("http://{addr}"),
+            request_timeout: std::time::Duration::from_millis(500),
+            max_retries: 0,
+            ..Default::default()
+        });
+        let fast = GeminiClient::new(crate::runtime::build_http_client(&cfg).unwrap(), cfg);
+        let mut to_text = String::new();
+        stream_generate(&fast, &auth(), &req, &CancelToken::new(), |ev| {
+            if let FfiStreamEvent::TextDelta { text: t } = ev {
+                to_text.push_str(&t);
+            }
+        })
+        .await
+        .unwrap();
+        assert_eq!(to_text, "wait-ok");
+
+        // 3. `requires_continuation`, clean EOF without terminal/id, and truncated frame.
+        let cases = [
+            (
+                "event: interaction.status_update\ndata: {\"status\":\"requires_continuation\"}\n\n",
+                Some("REQUIRES_CONTINUATION"),
+            ),
+            (
+                concat!(
+                    "data: {\"event_type\":\"step.delta\",\"index\":0,",
+                    "\"delta\":{\"type\":\"text\",\"text\":\"x\"}}\n\n",
+                ),
+                Some("INCOMPLETE"),
+            ),
+            ("data: {\"event_type\":\"step.delta\"", None),
+        ];
+        for (body, expected) in cases {
+            let s = MockServer::start().await;
+            Mock::given(method("POST"))
+                .and(path("/v1beta/interactions"))
+                .respond_with(sse_ok(body))
+                .mount(&s)
+                .await;
+            let (c, mut got) = (mock_gemini(&s.uri()), None);
+            let res = stream_generate(&c, &auth(), &req, &CancelToken::new(), |ev| {
+                if let FfiStreamEvent::Finished { reason: r } = ev {
+                    got = Some(r);
+                }
+            })
+            .await;
+            match expected {
+                Some(want) => {
+                    res.unwrap();
+                    assert_eq!(got.as_deref(), Some(want));
+                }
+                None => assert!(matches!(res, Err(CoreError::Network { .. }))),
+            }
+        }
     }
 }
