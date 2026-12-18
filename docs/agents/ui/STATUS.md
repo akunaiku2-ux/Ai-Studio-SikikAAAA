@@ -35,3 +35,6 @@ PR #86 memperkuat penyalinan lampiran berbatas dan menangani kegagalan pemilih, 
 
 
 PR #91 melindungi Run Settings dari penutupan oleh pengguna selama penyimpanan; tes Compose menguji gestur dan penutupan programatis, bukan Back/TalkBack perangkat. PR #94 menambahkan ekspor ZIP artefak offline khusus katalog debug dengan FileProvider terpisah dan tes konten serta path. UI checks, build APK arm64-v8a, guard dan secret scan kedua PR lulus. Berbagi perangkat dan integrasi provider produksi belum diverifikasi. Issue #90 melacak celah pembatalan sebelum ID sesi dikembalikan; issue #93 melacak galat pembukaan browser artefak yang ditelan Platform.
+
+
+PR #102 menangani galat pemutaran Media3 asinkron dan menambahkan live region untuk umpan balik media; PR #106 membatalkan pengiriman Live milik sesi yang berakhir dan melindungi sesi baru dari hasil lama. UI checks, build APK, guard dan secret scan kedua PR lulus. Tes memakai fake/Robolectric, bukan bukti audio fisik atau TalkBack. Potensi celah pembersihan startup/close Live dan pengiriman pada channel tertutup dilacak pada issue #107. Telaah visual parsial kini mencakup lima sumber; situs ArtCraft belum tersedia.
