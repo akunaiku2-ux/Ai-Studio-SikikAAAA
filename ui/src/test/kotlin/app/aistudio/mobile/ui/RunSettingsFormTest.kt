@@ -84,9 +84,19 @@ class RunSettingsFormTest {
         assertEquals(0.5, requireNotNull(saved.settings.temperature), 0.0)
     }
 
+    @Test fun uneditedImportedSchemaIsNotSilentlyClearedOrValidated() {
+        val legacy = session.copy(settings = session.settings.copy(responseMimeType = null, responseSchemaJson = "legacy schema"))
+        val form = RunSettingsForm(legacy).apply { temperature = "0.3" }
+        val saved = requireNotNull(form.applyTo(legacy))
+        assertEquals("legacy schema", saved.settings.responseSchemaJson)
+        assertNull(saved.settings.responseMimeType)
+        val malformedJson = legacy.copy(settings = legacy.settings.copy(responseMimeType = "application/json"))
+        assertEquals("legacy schema", requireNotNull(RunSettingsForm(malformedJson).applyTo(malformedJson)).settings.responseSchemaJson)
+    }
+
     @Test fun structuredOutputAndFunctionDeclarationsMustHaveExpectedJsonShape() {
         val form = RunSettingsForm(session)
-        form.responseFormat = ResponseFormat.JSON
+        form.chooseResponseFormat(ResponseFormat.JSON)
         form.schema = "[]"
         assertFalse(form.valid())
         form.schema = """{"type":"object"}"""

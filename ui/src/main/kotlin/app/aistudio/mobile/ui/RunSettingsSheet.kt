@@ -88,9 +88,9 @@ internal fun RunSettingsSheet(
                     ChoiceField(stringResource(R.string.run_media_resolution), form.resolution, MediaResolution.entries,
                         { if (it == MediaResolution.UNSPECIFIED) stringResource(R.string.run_default) else it.name }, mediaSupported) { form.resolution = it }
                     ChoiceField(stringResource(R.string.run_response_format), form.responseFormat, ResponseFormat.entries,
-                        { stringResource(it.label) }, true) { form.responseFormat = it }
+                        { stringResource(it.label) }, true) { form.chooseResponseFormat(it) }
                     if (form.responseFormat == ResponseFormat.JSON) {
-                        SettingsField(form.schema, { form.schema = it }, R.string.run_schema)
+                        SettingsField(form.schema, form::updateSchema, R.string.run_schema)
                     }
                 }
                 2 -> {

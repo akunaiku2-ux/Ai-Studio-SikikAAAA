@@ -46,8 +46,11 @@ internal class RunSettingsForm(session: ChatSession) {
     var resolution by mutableStateOf(session.settings.mediaResolution)
     var responseFormat by mutableStateOf(ResponseFormat.entries.firstOrNull { it != ResponseFormat.OTHER && it.mime == session.settings.responseMimeType } ?: ResponseFormat.OTHER)
     var schema by mutableStateOf(session.settings.responseSchemaJson.orEmpty())
+    var responseEdited by mutableStateOf(false)
     var safety by mutableStateOf(session.settings.safety)
 
+    fun chooseResponseFormat(format: ResponseFormat) { responseFormat = format; responseEdited = true }
+    fun updateSchema(value: String) { schema = value; responseEdited = true }
     fun chooseThinkingMode(mode: ThinkingMode) { thinkingMode = mode; thinkingEdited = true }
     fun setSafety(category: String, threshold: String) {
         safety = safety.filterNot { it.category == category } + if (threshold.isBlank()) emptyList() else listOf(SafetySetting(category, threshold))
@@ -56,7 +59,7 @@ internal class RunSettingsForm(session: ChatSession) {
     fun valid(toolsEditable: Boolean = true, thinkingEditable: Boolean = true): Boolean = temperature.inRange(0.0..2.0) && topP.inRange(0.0..1.0) &&
         topK.isPositiveInt() && maxTokens.isPositiveInt() &&
         (!thinkingEditable || !thinkingEdited || thinkingMode != ThinkingMode.BUDGET || budget.trim().toIntOrNull()?.let { it >= -1 } == true) &&
-        (responseFormat != ResponseFormat.JSON || schema.isBlank() || schema.isJsonObject()) &&
+        (!responseEdited || responseFormat != ResponseFormat.JSON || schema.isBlank() || schema.isJsonObject()) &&
         (!toolsEditable || functions.isBlank() || functions.isJsonArray() || functions.isJsonObject())
 
     fun applyTo(session: ChatSession, toolsEditable: Boolean = true, mediaEditable: Boolean = true,
@@ -72,9 +75,9 @@ internal class RunSettingsForm(session: ChatSession) {
                 ThinkingMode.BUDGET -> ThinkingConfig(budgetTokens = budget.trim().toInt(), includeThoughts = includeThoughts)
             },
             mediaResolution = if (mediaEditable) resolution else session.settings.mediaResolution,
-            responseMimeType = if (responseFormat == ResponseFormat.OTHER) session.settings.responseMimeType else responseFormat.mime,
-            responseSchemaJson = if (responseFormat == ResponseFormat.JSON) schema.takeUnless(String::isBlank)
-                else if (responseFormat == ResponseFormat.OTHER) session.settings.responseSchemaJson else null,
+            responseMimeType = if (!responseEdited || responseFormat == ResponseFormat.OTHER) session.settings.responseMimeType else responseFormat.mime,
+            responseSchemaJson = if (!responseEdited || responseFormat == ResponseFormat.OTHER) session.settings.responseSchemaJson
+                else if (responseFormat == ResponseFormat.JSON) schema.takeUnless(String::isBlank) else null,
             safety = if (safetyEditable) safety else session.settings.safety,
         ),
         tools = if (!toolsEditable) session.tools else session.tools.copy(googleSearch = search, googleMaps = maps,
@@ -92,7 +95,7 @@ internal class RunSettingsForm(session: ChatSession) {
             save = { listOf(it.system, it.temperature, it.topP, it.topK, it.maxTokens, it.stops,
                 it.search, it.maps, it.url, it.code, it.functions, it.thinkingMode.name, it.thinkingEdited,
                 it.level.name, it.budget, it.includeThoughts, it.resolution.name, it.responseFormat.name, it.schema,
-                ArrayList(it.safety.flatMap { setting -> listOf(setting.category, setting.threshold) }), it.useInteractions) },
+                ArrayList(it.safety.flatMap { setting -> listOf(setting.category, setting.threshold) }), it.useInteractions, it.responseEdited) },
             restore = { saved -> RunSettingsForm(session).apply {
                 system = saved[0] as String; temperature = saved[1] as String; topP = saved[2] as String
                 topK = saved[3] as String; maxTokens = saved[4] as String; stops = saved[5] as String
@@ -105,6 +108,7 @@ internal class RunSettingsForm(session: ChatSession) {
                 @Suppress("UNCHECKED_CAST")
                 safety = (saved[19] as List<String>).chunked(2).map { SafetySetting(it[0], it[1]) }
                 useInteractions = saved.getOrNull(20) as? Boolean ?: session.useInteractionsApi
+                responseEdited = saved.getOrNull(21) as? Boolean ?: false
             } },
         )
     }
