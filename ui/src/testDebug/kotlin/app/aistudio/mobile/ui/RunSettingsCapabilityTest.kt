@@ -1,6 +1,8 @@
 package app.aistudio.mobile.ui
 
 import androidx.compose.ui.test.assertIsNotEnabled
+import androidx.compose.ui.test.assertIsEnabled
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.ui.test.junit4.createComposeRule
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
@@ -36,4 +38,24 @@ class RunSettingsCapabilityTest {
         compose.onNodeWithText(text(R.string.run_save)).performClick()
         compose.runOnIdle { assertEquals(session.tools, saved?.tools) }
     }
+
+    @Test fun savingTemporarilyDisablesEditingAndTabs() {
+        val session = ChatSession("s", "Chat", "model", null, RunSettings(), ToolsConfig(), 0, null)
+        val model = ModelInfo("model", "Model", null, null, null, true, true, false, true)
+        val saving = mutableStateOf(false)
+        compose.setContent {
+            RunSettingsSheet(session, listOf(model), saving = saving.value, failed = false,
+                onDismiss = {}, onSave = { _, _ -> saving.value = true })
+        }
+        compose.onNodeWithText(text(R.string.run_save)).performClick()
+        compose.onNodeWithText(text(R.string.run_system_instruction)).assertIsNotEnabled()
+        compose.onNodeWithText(text(R.string.run_interactions)).assertIsNotEnabled()
+        compose.onNodeWithText(text(R.string.run_parameters)).assertIsNotEnabled()
+        compose.onNodeWithText(text(R.string.run_tools)).assertIsNotEnabled()
+        compose.onNodeWithText(text(R.string.run_save)).assertIsNotEnabled()
+        compose.runOnIdle { saving.value = false }
+        compose.onNodeWithText(text(R.string.run_system_instruction)).assertIsEnabled()
+        compose.onNodeWithText(text(R.string.run_parameters)).assertIsEnabled()
+    }
+
 }

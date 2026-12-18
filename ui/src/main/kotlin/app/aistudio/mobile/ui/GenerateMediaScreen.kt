@@ -64,32 +64,30 @@ internal fun GenerateMediaScreen(deps: UiDependencies, onBack: () -> Unit) {
         verticalArrangement = Arrangement.spacedBy(12.dp)) {
         TextButton(onClick = onBack) { Text(stringResource(R.string.back_to_chat)) }
         Text(stringResource(R.string.media_title), style = MaterialTheme.typography.headlineMedium)
-        SegmentedGroup(MediaMode.entries, mode, { stringResource(it.label) }, { if (!busy) mode = it })
+        SegmentedGroup(MediaMode.entries, mode, { stringResource(it.label) }, { mode = it }, enabled = !busy)
         Text(stringResource(R.string.media_model_note_pick))
         if (candidates.isEmpty()) Text(stringResource(R.string.media_model_empty))
         else SegmentedGroup(candidates.map { it.id }, selected.orEmpty(),
-            { id -> candidates.first { it.id == id }.displayName }, { if (!busy) selected = it })
+            { id -> candidates.first { it.id == id }.displayName }, { selected = it }, enabled = !busy)
         OutlinedTextField(prompt, { prompt = it }, Modifier.fillMaxWidth(), enabled = !busy, maxLines = 8,
             label = { Text(stringResource(if (mode == MediaMode.SPEECH) R.string.media_speech_text else R.string.composer_hint)) })
         if (mode == MediaMode.IMAGE || mode == MediaMode.VIDEO) {
             val ratios = if (mode == MediaMode.IMAGE) IMAGE_ASPECT_RATIOS else VIDEO_ASPECT_RATIOS
             Text(stringResource(R.string.media_aspect_ratio))
             SegmentedGroup(ratios, ratio, { it }, { selectedRatio ->
-                if (!busy) {
-                    if (mode == MediaMode.IMAGE) imageAspectRatio = selectedRatio else videoAspectRatio = selectedRatio
-                }
-            })
+                if (mode == MediaMode.IMAGE) imageAspectRatio = selectedRatio else videoAspectRatio = selectedRatio
+            }, enabled = !busy)
         }
         if (mode == MediaMode.SPEECH) {
             FilterChip(multiSpeaker, enabled = !busy, onClick = { multiSpeaker = !multiSpeaker },
                 label = { Text(stringResource(R.string.media_multi_speaker)) })
             if (multiSpeaker) OutlinedTextField(firstSpeaker, { firstSpeaker = it }, enabled = !busy, singleLine = true,
                 label = { Text(stringResource(R.string.media_speaker_one)) })
-            VoiceChoices(voice) { if (!busy) voice = it }
+            VoiceChoices(voice, enabled = !busy) { voice = it }
             if (multiSpeaker) {
                 OutlinedTextField(secondSpeaker, { secondSpeaker = it }, enabled = !busy, singleLine = true,
                     label = { Text(stringResource(R.string.media_speaker_two)) })
-                VoiceChoices(otherVoice) { if (!busy) otherVoice = it }
+                VoiceChoices(otherVoice, enabled = !busy) { otherVoice = it }
             }
         }
         if (busy) {
@@ -134,8 +132,8 @@ internal fun GenerateMediaScreen(deps: UiDependencies, onBack: () -> Unit) {
 }
 
 @Composable
-private fun VoiceChoices(selected: String, onSelect: (String) -> Unit) {
-    SegmentedGroup(listOf("Kore", "Puck", "Charon", "Aoede"), selected, { it }, onSelect)
+private fun VoiceChoices(selected: String, enabled: Boolean, onSelect: (String) -> Unit) {
+    SegmentedGroup(listOf("Kore", "Puck", "Charon", "Aoede"), selected, { it }, onSelect, enabled = enabled)
 }
 
 @Composable
