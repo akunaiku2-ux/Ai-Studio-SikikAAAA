@@ -251,3 +251,39 @@ oleh CI pada PR yang memuat addendum ini. Tidak ada perubahan
 kontrak; tidak ada temuan lain pada putaran audit ini (pencarian
 sesi UI terkonfirmasi berbasis judul sesuai D22, `SyncWorker`
 terjadwal dari `MainActivity`, backlog kosong, CI `main` hijau).
+
+## Addendum-4 — reset state akun saat ganti/keluar (C.5.1, D25)
+
+Audit sesi berikutnya menemukan celah isolasi antar-akun:
+`AccountRepositoryImpl.switchTo` hanya membalik flag akun aktif
+dan `signOut` menghapus data, tanpa membatalkan stream chat yang
+sedang berjalan atau sesi Live aktif milik akun lama. Stream/sesi
+akun sebelumnya dengan demikian terus berjalan di bawah akun baru
+(panggilan API atas nama akun lama; mikrofon/kamera tetap terbuka),
+melanggar mandat C.5.1 "`switchTo` mereset seluruh state yang
+bergantung akun dengan bersih".
+
+Perbaikan (wilayah platform saja, tanpa perubahan kontrak):
+
+- Hook `onAccountStateReset` pada `AccountRepositoryImpl`,
+  dipanggil sebelum perpindahan akun dan sebelum penghapusan data
+  saat keluar akun.
+- `PlatformFactory` memasang hook ke
+  `ChatRepositoryImpl.cancelAllActiveStreams()` (baru: cancel +
+  join semua job aktif; parsial tetap disimpan jalur
+  `CancellationException` yang sudah ada, join mencegah baris
+  "terlahir kembali" pasca-signOut) dan
+  `LiveRepositoryImpl.closeSession()`.
+- Tes regresi baru dengan model palsu `fake-slow`:
+  `accountSwitch_cancelsActiveStreamPreservesPartialAndClosesLive`
+  dan `signOut_cancelsActiveStreamAndLeavesNoResurrectedRows`.
+- Dependensi `androidx.work.runtime.ktx` yang tak terpakai di
+  `:platform` dihapus (B.8.7).
+
+Area lain yang diverifikasi bersih pada putaran ini: penanganan
+pembatalan `linkDrive` (pesan Indonesia yang ramah), throttle JPEG
+kamera Live (~400 ms via `ImageCapture`), antrean `SyncQueue`
+benar-benar diproses `sync()`, kelengkapan `DiagnosticsRepository`
+(C.5.12), dan konsistensi kontrak dengan platform sesudah RUST
+#61/#67 (build `main` hijau pada tree tersebut). Pencarian sesi UI
+terkonfirmasi tetap berbasis judul sesuai D22.

@@ -32,9 +32,12 @@ import app.aistudio.mobile.platform.data.db.ChatSessionEntity
 import app.aistudio.mobile.platform.diagnostics.DiagnosticsRepositoryImpl
 import app.aistudio.mobile.platform.media.normalizeMimeType
 import app.aistudio.mobile.platform.secure.SecureStore
+import kotlinx.coroutines.async
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.toList
 import kotlinx.coroutines.runBlocking
+import kotlinx.coroutines.withTimeout
 import org.junit.After
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNotNull
@@ -141,6 +144,57 @@ class PlatformRepositoriesTest {
         assertTrue(cancelFailure.error is CoreError.Cancelled)
         val cancelText = cancelFailure.partial?.parts?.filterIsInstance<Part.Text>()?.joinToString("") { it.text } ?: ""
         assertTrue(cancelText.contains("teks parsial"))
+    }
+
+    // C.5.1: switchTo mereset state akun lama — stream chat aktif dibatalkan
+    // (parsial tetap tersimpan di sesi akun lama) dan sesi Live ditutup.
+    @Test
+    fun accountSwitch_cancelsActiveStreamPreservesPartialAndClosesLive() = runBlocking {
+        seedActiveAccount()
+        insertAccount("acc-2", "dua@contoh.id", active = false)
+        val app = context.applicationContext as Application
+        shadowOf(app).grantPermissions(Manifest.permission.RECORD_AUDIO)
+        val deps = deps()
+
+        deps.live.start(LiveConfig(model = "fake-smart"))
+        assertEquals(false, fake.lastLiveChannel?.closed)
+
+        val session = deps.chats.createSession("fake-slow")
+        val sendJob = async { deps.chats.send(session.id, "halo", emptyList()).toList() }
+        withTimeout(5_000) {
+            while (db.messageDao().listForSession(session.id).none { it.isStreaming }) delay(10)
+        }
+
+        deps.accounts.switchTo("acc-2")
+
+        assertTrue(sendJob.isCancelled)
+        assertEquals(true, fake.lastLiveChannel?.closed)
+        val stored = deps.chats.messages(session.id).first()
+        assertTrue(stored.none { it.isStreaming })
+        assertTrue(
+            stored.last().parts.filterIsInstance<Part.Text>().joinToString("") { it.text }
+                .contains("stream lambat"),
+        )
+    }
+
+    // C.5.1: signOut membatalkan stream aktif SEBELUM data dihapus dan
+    // menunggu selesai — tidak ada baris akun yang terlahir kembali dari
+    // penyimpanan parsial pasca-batal.
+    @Test
+    fun signOut_cancelsActiveStreamAndLeavesNoResurrectedRows() = runBlocking {
+        seedActiveAccount()
+        val deps = deps()
+        val session = deps.chats.createSession("fake-slow")
+        val sendJob = async { deps.chats.send(session.id, "halo", emptyList()).toList() }
+        withTimeout(5_000) {
+            while (db.messageDao().listForSession(session.id).none { it.isStreaming }) delay(10)
+        }
+
+        deps.accounts.signOut("acc-1")
+
+        assertTrue(sendJob.isCancelled)
+        assertTrue(db.messageDao().listForSession(session.id).isEmpty())
+        assertTrue(deps.chats.sessions().first().isEmpty())
     }
 
     @Test

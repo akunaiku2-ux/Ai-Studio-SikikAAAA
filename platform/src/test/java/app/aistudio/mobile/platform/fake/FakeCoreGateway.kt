@@ -112,6 +112,10 @@ class FakeCoreGateway : CoreGateway {
             emit(StreamEvent.TextDelta("teks parsial"))
             throw CoreError.Cancelled("teks parsial")
         }
+        if (req.model == "fake-slow") {
+            emit(StreamEvent.TextDelta("stream lambat"))
+            delay(Long.MAX_VALUE) // stream tanpa akhir; tes membatalkannya (stop/ganti akun)
+        }
         if (req.settings.thinking?.includeThoughts == true) {
             emit(StreamEvent.ThoughtDelta("memikirkan "))
         }
