@@ -40,6 +40,17 @@ internal interface NativeLiveChannel {
     suspend fun sendVideoFrame(jpeg: ByteArray)
     suspend fun sendText(text: String)
     suspend fun close()
+    val supportsManualActivity: Boolean get() = false
+    suspend fun beginActivity() {
+        throw CoreException.BadRequest(
+            "Manual activity signaling requires LiveConfig.manualActivityDetection = true.",
+        )
+    }
+    suspend fun endActivity() {
+        throw CoreException.BadRequest(
+            "Manual activity signaling requires LiveConfig.manualActivityDetection = true.",
+        )
+    }
 }
 
 internal interface NativeBridge {
@@ -178,8 +189,11 @@ internal class UniffiNativeBridge(private val inner: FfiCoreBridge) : NativeBrid
                 override fun onClosed() = onClosed()
             },
         )
+        val manualActivity = ch.supportsManualActivity()
         return object : NativeLiveChannel {
             private val closed = AtomicBoolean(false)
+
+            override val supportsManualActivity: Boolean = manualActivity
 
             override suspend fun sendAudio(pcm16k: ByteArray) =
                 guardLiveSend(closed) { ch.sendAudio(pcm16k) }
@@ -189,6 +203,12 @@ internal class UniffiNativeBridge(private val inner: FfiCoreBridge) : NativeBrid
 
             override suspend fun sendText(text: String) =
                 guardLiveSend(closed) { ch.sendText(text) }
+
+            override suspend fun beginActivity() =
+                guardLiveSend(closed) { ch.beginActivity() }
+
+            override suspend fun endActivity() =
+                guardLiveSend(closed) { ch.endActivity() }
 
             override suspend fun close() {
                 if (closed.compareAndSet(false, true)) {
