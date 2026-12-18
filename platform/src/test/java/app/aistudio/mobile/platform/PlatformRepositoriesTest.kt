@@ -950,7 +950,8 @@ private class FakeMediaProviderForTest : ContentProvider() {
     override fun onCreate(): Boolean = true
 
     override fun insert(uri: Uri, values: ContentValues?): Uri {
-        insertedValues.add(values ?: ContentValues())
+        // Salin: pemanggil memakai ulang ContentValues yang sama untuk update.
+        insertedValues.add(ContentValues(values ?: ContentValues()))
         return ContentUris.withAppendedId(uri, nextId++.toLong())
     }
 
@@ -960,7 +961,7 @@ private class FakeMediaProviderForTest : ContentProvider() {
         selection: String?,
         selectionArgs: Array<out String>?,
     ): Int {
-        updateValues.add(values ?: ContentValues())
+        updateValues.add(ContentValues(values ?: ContentValues()))
         return updateResult
     }
 
