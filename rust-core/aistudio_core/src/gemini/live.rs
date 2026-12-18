@@ -1178,7 +1178,15 @@ mod tests {
     #[test]
     fn empty_mime_type_inline_audio_decodes() {
         let mut handle = None;
-        let cfg = make_live();
+        let cfg = FfiLiveConfig {
+            model: "gemini-3.8-live".to_owned(),
+            voice_name: "Aoede".to_owned(),
+            response_audio: true,
+            system_instruction: None,
+            affective_dialog: false,
+            proactive_audio: false,
+            with_video: false,
+        };
         let events = std::sync::Mutex::new(Vec::new());
         let raw = json!({
             "serverContent": {

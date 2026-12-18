@@ -1220,7 +1220,7 @@ mod tests {
         assert!(parsed.model.is_none());
         let out = serialize_prompt_json(&parsed).unwrap();
         let v: Value = serde_json::from_str(&out).unwrap();
-        assert_eq!(v["model"], json!({"id": "x"}));
-        assert_eq!(v["runSettings"]["model"], json!(42));
+        assert_eq!(v["model"], serde_json::json!({"id": "x"}));
+        assert_eq!(v["runSettings"]["model"], serde_json::json!(42));
     }
 }
