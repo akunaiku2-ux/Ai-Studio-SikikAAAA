@@ -16,10 +16,13 @@ import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.unit.dp
 import app.aistudio.mobile.contract.ArtifactFile
+import app.aistudio.mobile.contract.ArtifactRepository
 import app.aistudio.mobile.contract.UiDependencies
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.flow.catch
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.ensureActive
+import kotlin.coroutines.coroutineContext
 
 @Composable
 internal fun ArtifactsScreen(deps: UiDependencies, sessionId: String, onBack: () -> Unit) {
@@ -50,15 +53,17 @@ internal fun ArtifactsScreen(deps: UiDependencies, sessionId: String, onBack: ()
                 failed = false
                 scope.launch {
                     try {
-                        val uri = Uri.parse(deps.artifacts.export(sessionId))
-                        require(uri.scheme == "content" && !uri.authority.isNullOrBlank())
-                        val send = Intent(Intent.ACTION_SEND).apply {
-                            type = "application/zip"
-                            putExtra(Intent.EXTRA_STREAM, uri)
-                            clipData = ClipData.newRawUri(null, uri)
-                            addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
+                        exportArtifactAndShare(deps.artifacts, sessionId) { result ->
+                            val uri = Uri.parse(result)
+                            require(uri.scheme == "content" && !uri.authority.isNullOrBlank())
+                            val send = Intent(Intent.ACTION_SEND).apply {
+                                type = "application/zip"
+                                putExtra(Intent.EXTRA_STREAM, uri)
+                                clipData = ClipData.newRawUri(null, uri)
+                                addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
+                            }
+                            context.startActivity(Intent.createChooser(send, shareTitle))
                         }
-                        context.startActivity(Intent.createChooser(send, shareTitle))
                     } catch (e: CancellationException) { throw e }
                     catch (_: Exception) { failed = true }
                     finally { exporting = false }
@@ -119,4 +124,11 @@ internal fun artifactTree(files: List<ArtifactFile>, closed: Set<String>): List<
         }
     }
     return entries.values.toList()
+}
+
+/** Do not launch an external chooser for an export that returned after the screen was cancelled. */
+internal suspend fun exportArtifactAndShare(repository: ArtifactRepository, sessionId: String, share: (String) -> Unit) {
+    val result = repository.export(sessionId)
+    coroutineContext.ensureActive()
+    share(result)
 }
