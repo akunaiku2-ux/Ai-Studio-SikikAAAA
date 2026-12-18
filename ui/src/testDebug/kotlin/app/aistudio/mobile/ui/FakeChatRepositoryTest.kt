@@ -2,6 +2,7 @@ package app.aistudio.mobile.ui
 
 import app.aistudio.mobile.contract.ChatUiEvent
 import app.aistudio.mobile.contract.CoreError
+import app.aistudio.mobile.contract.Part
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.toList
@@ -31,5 +32,33 @@ class FakeChatRepositoryTest {
         assertTrue(failure.error is CoreError.Network)
         assertEquals(failure.partial, fake.messages(session.id).first().last())
         assertFalse(fake.messages(session.id).first().last().isStreaming)
+    }
+    @Test fun editingPreservesAttachmentsAndRemovesLaterTurns() = runBlocking {
+        val fake = FakeChatRepository(MutableStateFlow<String?>("first"), CatalogScenario.NORMAL)
+        val session = fake.createSession("demo")
+        val attachment = Part.FileData("image/png", "demo://image")
+        fake.send(session.id, "original", listOf(attachment)).toList()
+        fake.send(session.id, "later", emptyList()).toList()
+        val before = fake.messages(session.id).first()
+        fake.editAndRerun(session.id, before.first().id, "edited").toList()
+        val after = fake.messages(session.id).first()
+        assertEquals(2, after.size)
+        assertEquals(listOf(Part.Text("edited"), attachment), after.first().parts)
+        assertEquals("model", after.last().role)
+        assertTrue(after.none { it.parts.contains(Part.Text("later")) })
+    }
+
+    @Test fun regenerationReplacesTargetAndFollowingTurns() = runBlocking {
+        val fake = FakeChatRepository(MutableStateFlow<String?>("first"), CatalogScenario.NORMAL)
+        val session = fake.createSession("demo")
+        fake.send(session.id, "first", emptyList()).toList()
+        fake.send(session.id, "second", emptyList()).toList()
+        val before = fake.messages(session.id).first()
+        fake.regenerate(session.id, before[1].id).toList()
+        val after = fake.messages(session.id).first()
+        assertEquals(2, after.size)
+        assertEquals(before.first(), after.first())
+        assertNotEquals(before[1].id, after[1].id)
+        assertEquals("model", after[1].role)
     }
 }

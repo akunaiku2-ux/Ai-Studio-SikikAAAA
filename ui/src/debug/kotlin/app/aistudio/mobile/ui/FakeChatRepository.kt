@@ -63,24 +63,39 @@ internal class FakeChatRepository(
 
     override fun regenerate(sessionId: String, messageId: String) = flow {
         val owner = owner()
-        val previous = findMessage(owner, sessionId, messageId)
-        emitAll(response(owner, previous))
+        val history = state(owner).messages[sessionId].orEmpty()
+        val index = history.indexOfFirst { it.id == messageId }
+        if (index < 0) throw CoreError.BadRequest("Unknown demo message")
+        replaceHistory(owner, sessionId, history.take(index))
+        emitAll(response(owner, message(sessionId, "model", emptyList())))
     }
 
     override suspend fun editAndRerun(sessionId: String, messageId: String, newText: String) = flow {
         val owner = owner()
-        val edited = findMessage(owner, sessionId, messageId).copy(parts = listOf(Part.Text(newText)))
-        persist(owner, edited)
+        val history = state(owner).messages[sessionId].orEmpty()
+        val index = history.indexOfFirst { it.id == messageId }
+        if (index < 0) throw CoreError.BadRequest("Unknown demo message")
+        val previous = history[index]
+        var replaced = false
+        val parts = previous.parts.map { part ->
+            if (!replaced && part is Part.Text && !part.isThought) {
+                replaced = true
+                part.copy(text = newText, thoughtSignature = null)
+            } else part
+        }
+        val edited = previous.copy(parts = if (replaced) parts else parts + Part.Text(newText))
+        replaceHistory(owner, sessionId, history.take(index) + edited)
         emit(ChatUiEvent.Message(edited))
         emitAll(response(owner, message(sessionId, "model", emptyList())))
+    }
+
+    private fun replaceHistory(owner: String, session: String, messages: List<ChatMessage>) = update(owner) {
+        it.copy(messages = it.messages + (session to messages))
     }
 
     private fun checkedSession(owner: String, id: String) {
         if (state(owner).sessions.none { it.id == id }) throw CoreError.BadRequest("Unknown demo session")
     }
-
-    private fun findMessage(owner: String, session: String, id: String) =
-        state(owner).messages[session]?.firstOrNull { it.id == id } ?: throw CoreError.BadRequest("Unknown demo message")
 
     private fun message(session: String, role: String, parts: List<Part>) =
         ChatMessage(nextId(), session, role, parts, null, emptyList(), sequence.toLong())
