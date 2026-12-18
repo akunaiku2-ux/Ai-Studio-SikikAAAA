@@ -16,6 +16,9 @@ const MIN_SEALED_LEN: usize = NONCE_LEN + 16; // nonce + GCM tag
 
 /// Encrypts `plain` with AES-256-GCM using a 32-byte key and a random 12-byte nonce.
 /// Output layout: `[12-byte nonce][ciphertext + 16-byte authentication tag]`.
+///
+/// The `aes-gcm` crate is compiled with the `zeroize` feature so the expanded AES-256 key schedule
+/// and GHASH subkey inside [`Aes256Gcm`] are cleared on drop alongside the caller key copy.
 pub fn encrypt(master_key: &[u8], plain: &[u8]) -> CoreResult<Vec<u8>> {
     let key_buf = copy_and_validate_key(master_key)?;
     let cipher = Aes256Gcm::new_from_slice(&*key_buf).map_err(|_| CoreError::BadRequest {

@@ -1,4 +1,5 @@
 use std::fmt::Debug;
+use std::ops::Deref;
 use std::sync::{Arc, Mutex};
 
 use zeroize::Zeroize;
@@ -101,6 +102,29 @@ impl FfiLiveChannel {
     }
 }
 
+/// RAII guard that zeroes copied API keys and OAuth tokens in Rust heap memory on drop while
+/// keeping [`FfiAuthContext`] compatible with `#[derive(uniffi::Record)]` (which moves fields).
+struct ZeroizeAuth(FfiAuthContext);
+
+impl Deref for ZeroizeAuth {
+    type Target = FfiAuthContext;
+
+    fn deref(&self) -> &Self::Target {
+        &self.0
+    }
+}
+
+impl Drop for ZeroizeAuth {
+    fn drop(&mut self) {
+        if let Some(ref mut key) = self.0.api_key {
+            key.zeroize();
+        }
+        if let Some(ref mut token) = self.0.drive_access_token {
+            token.zeroize();
+        }
+    }
+}
+
 #[derive(Debug, uniffi::Object)]
 pub struct FfiCoreBridge {
     cfg: Arc<RuntimeConfig>,
@@ -128,6 +152,7 @@ impl FfiCoreBridge {
     ) -> CoreResult<Arc<FfiTaskHandle>> {
         let h = runtime::handle()?;
         let gemini = self.gemini.clone();
+        let auth = ZeroizeAuth(auth);
         let cancel = CancelToken::new();
         let cancel_task = Arc::clone(&cancel);
         h.spawn(async move {
@@ -148,6 +173,7 @@ impl FfiCoreBridge {
         req: FfiGenerateRequest,
     ) -> CoreResult<FfiGenerateResult> {
         let gemini = self.gemini.clone();
+        let auth = ZeroizeAuth(auth);
         runtime::run_on_runtime(async move { gemini.generate(&auth, &req).await }).await
     }
 
@@ -157,6 +183,7 @@ impl FfiCoreBridge {
         req: FfiGenerateRequest,
     ) -> CoreResult<FfiTokenCount> {
         let gemini = self.gemini.clone();
+        let auth = ZeroizeAuth(auth);
         runtime::run_on_runtime(async move { gemini.count_tokens(&auth, &req).await }).await
     }
 
@@ -166,6 +193,7 @@ impl FfiCoreBridge {
 
     pub async fn list_models(&self, auth: FfiAuthContext) -> CoreResult<Vec<FfiModelInfo>> {
         let gemini = self.gemini.clone();
+        let auth = ZeroizeAuth(auth);
         runtime::run_on_runtime(async move { gemini.list_models(&auth).await }).await
     }
 
@@ -179,6 +207,7 @@ impl FfiCoreBridge {
     ) -> CoreResult<Arc<FfiTaskHandle>> {
         let h = runtime::handle()?;
         let gemini = self.gemini.clone();
+        let auth = ZeroizeAuth(auth);
         let cancel = CancelToken::new();
         let cancel_task = Arc::clone(&cancel);
         h.spawn(async move {
@@ -207,6 +236,7 @@ impl FfiCoreBridge {
         listener: Arc<dyn FfiLiveListener>,
     ) -> CoreResult<Arc<FfiLiveChannel>> {
         let cfg = Arc::clone(&self.cfg);
+        let auth = ZeroizeAuth(auth);
         runtime::run_on_runtime(async move {
             let listener_close = Arc::clone(&listener);
             let handle = live::connect_with_close(
@@ -232,6 +262,7 @@ impl FfiCoreBridge {
     ) -> CoreResult<Arc<FfiTaskHandle>> {
         let h = runtime::handle()?;
         let gemini = self.gemini.clone();
+        let auth = ZeroizeAuth(auth);
         let cancel = CancelToken::new();
         let cancel_task = Arc::clone(&cancel);
         h.spawn(async move {
@@ -253,6 +284,7 @@ impl FfiCoreBridge {
         auth: FfiAuthContext,
     ) -> CoreResult<Option<String>> {
         let drive = self.drive.clone();
+        let auth = ZeroizeAuth(auth);
         runtime::run_on_runtime(async move { drive.find_studio_folder(&auth).await }).await
     }
 
@@ -263,6 +295,7 @@ impl FfiCoreBridge {
         page_token: Option<String>,
     ) -> CoreResult<FfiDriveListPage> {
         let drive = self.drive.clone();
+        let auth = ZeroizeAuth(auth);
         runtime::run_on_runtime(async move {
             drive.list(&auth, &folder_id, page_token.as_deref()).await
         })
@@ -275,6 +308,7 @@ impl FfiCoreBridge {
         file_id: String,
     ) -> CoreResult<FfiStudioPrompt> {
         let drive = self.drive.clone();
+        let auth = ZeroizeAuth(auth);
         runtime::run_on_runtime(async move { drive.read_prompt(&auth, &file_id).await }).await
     }
 
@@ -287,6 +321,7 @@ impl FfiCoreBridge {
         prompt: FfiStudioPrompt,
     ) -> CoreResult<FfiDriveFileMeta> {
         let drive = self.drive.clone();
+        let auth = ZeroizeAuth(auth);
         runtime::run_on_runtime(async move {
             drive
                 .write_prompt(&auth, file_id.as_deref(), &folder_id, &name, &prompt)
@@ -302,11 +337,13 @@ impl FfiCoreBridge {
         new_name: String,
     ) -> CoreResult<()> {
         let drive = self.drive.clone();
+        let auth = ZeroizeAuth(auth);
         runtime::run_on_runtime(async move { drive.rename(&auth, &file_id, &new_name).await }).await
     }
 
     pub async fn drive_delete(&self, auth: FfiAuthContext, file_id: String) -> CoreResult<()> {
         let drive = self.drive.clone();
+        let auth = ZeroizeAuth(auth);
         runtime::run_on_runtime(async move { drive.delete(&auth, &file_id).await }).await
     }
 

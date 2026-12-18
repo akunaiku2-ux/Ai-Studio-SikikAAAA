@@ -188,6 +188,9 @@ async fn generate_image<F: FnMut(FfiMediaEvent)>(
     }
 
     // Gemini native image generation (e.g., gemini-nano-banana-3, gemini-3.1-flash-image).
+    // Gemini 3+ and Nano Banana reject `candidateCount > 1` with HTTP 400, so honor `count > 1`
+    // via bounded sequential requests (capped at 4 to match Imagen / UI expectations).
+    const MAX_NATIVE_IMAGE_COUNT: usize = 4;
     let url = format!(
         "{}/v1beta/{model_path}:generateContent",
         client.cfg.gemini_base_url
@@ -198,15 +201,32 @@ async fn generate_image<F: FnMut(FfiMediaEvent)>(
     if !ratio.is_empty() {
         gen_cfg.insert("imageConfig".to_owned(), json!({ "aspectRatio": ratio }));
     }
-    if count > 1 && !short.contains("nano-banana") && !supports_per_part_media_resolution(model) {
+    let single_candidate_only =
+        short.contains("nano-banana") || supports_per_part_media_resolution(model);
+    if count > 1 && !single_candidate_only {
         gen_cfg.insert("candidateCount".to_owned(), json!(count));
     }
     let body = json!({
         "contents": [{ "role": "user", "parts": [{ "text": prompt }] }],
         "generationConfig": Value::Object(gen_cfg),
     });
-    let val = client.post_json_with_retry(&url, api_key, &body).await?;
-    emit_inline_media_from_generate(&val, "image/png", on_event)
+    let iterations = if single_candidate_only {
+        usize::try_from(count)
+            .unwrap_or(1)
+            .clamp(1, MAX_NATIVE_IMAGE_COUNT)
+    } else {
+        1
+    };
+    for idx in 0..iterations {
+        let val = client.post_json_with_retry(&url, api_key, &body).await?;
+        emit_inline_media_from_generate(&val, "image/png", on_event)?;
+        if iterations > 1 {
+            on_event(FfiMediaEvent::Progress {
+                fraction: Some((idx + 1) as f32 / iterations as f32),
+            });
+        }
+    }
+    Ok(())
 }
 
 #[allow(clippy::too_many_arguments)]
@@ -960,9 +980,19 @@ mod tests {
         .await
         .unwrap();
         let reqs = server.received_requests().await.unwrap();
-        let nat_body: Value = reqs.last().unwrap().body_json().unwrap();
-        let gen_cfg = &nat_body["generationConfig"];
-        assert!(gen_cfg.get("candidateCount").is_none());
+        let nat_reqs: Vec<_> = reqs
+            .iter()
+            .filter(|r| r.url.path() == "/v1beta/models/gemini-nano-banana-3:generateContent")
+            .collect();
+        assert_eq!(nat_reqs.len(), 2);
+        for req in nat_reqs {
+            let nat_body: Value = req.body_json().unwrap();
+            assert!(nat_body["generationConfig"].get("candidateCount").is_none());
+        }
+        assert!(nat_evs.iter().any(|e| matches!(
+            e,
+            FfiMediaEvent::Progress { fraction: Some(f) } if (*f - 0.5).abs() < 1e-6
+        )));
         let nat_results: Vec<_> = nat_evs
             .into_iter()
             .filter_map(|e| match e {
@@ -972,7 +1002,10 @@ mod tests {
             .collect();
         assert_eq!(
             nat_results,
-            vec![("image/png".to_owned(), b"FINAL".to_vec())]
+            vec![
+                ("image/png".to_owned(), b"FINAL".to_vec()),
+                ("image/png".to_owned(), b"FINAL".to_vec()),
+            ]
         );
 
         // Multi-speaker TTS
