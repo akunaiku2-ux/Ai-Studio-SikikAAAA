@@ -14,6 +14,7 @@ import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.unit.dp
 import com.github.takahirom.roborazzi.captureRoboImage
 import java.io.File
+import java.awt.image.BufferedImage
 import javax.imageio.ImageIO
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
@@ -52,11 +53,24 @@ class StudioGoldenTest {
         val actual = requireNotNull(ImageIO.read(actualFile)) { "Invalid capture: $actualFile" }
         assertEquals("width ($name)", expected.width, actual.width)
         assertEquals("height ($name)", expected.height, actual.height)
+        assertEquals("$name: differing pixels; inspect $actualFile", 0, differentPixels(expected, actual))
+    }
+
+    @Test fun comparisonDetectsChangedPixels() {
+        val first = BufferedImage(2, 2, BufferedImage.TYPE_INT_ARGB)
+        val second = BufferedImage(2, 2, BufferedImage.TYPE_INT_ARGB)
+        assertEquals(0, differentPixels(first, second))
+        second.setRGB(1, 1, 0xFF112233.toInt())
+        assertEquals(1, differentPixels(first, second))
+    }
+
+    private fun differentPixels(expected: BufferedImage, actual: BufferedImage): Int {
+        require(expected.width == actual.width && expected.height == actual.height)
         var differences = 0
         for (y in 0 until expected.height) for (x in 0 until expected.width) {
             if (expected.getRGB(x, y) != actual.getRGB(x, y)) differences++
         }
-        assertEquals("$name: differing pixels; inspect $actualFile", 0, differences)
+        return differences
     }
 
     @Test fun light() = verify(StudioPalette.LIGHT)
