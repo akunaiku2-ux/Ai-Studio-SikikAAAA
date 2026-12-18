@@ -2149,8 +2149,8 @@ mod tests {
             "status": "completed",
             "steps": [
                 {"type": "text", "text": "ok", "signature": "sig-t"},
-                {"type": "code_execution_call", "code": "1+1", "signature": "sig-c"},
-                {"type": "code_execution_result", "output": "2", "signature": "sig-r"},
+                {"type": "code_execution_call", "arguments": {"code": "1"}, "signature": "sig-c"},
+                {"type": "code_execution_result", "result": "2", "signature": "sig-r"},
                 {"type": "function_call", "name": "ping", "arguments": null},
                 {
                     "type": "model_output",

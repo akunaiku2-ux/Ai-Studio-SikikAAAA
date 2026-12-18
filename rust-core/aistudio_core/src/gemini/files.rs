@@ -1138,7 +1138,7 @@ mod tests {
             .await;
         Mock::given(method("POST"))
             .and(path("/upload/act"))
-            .and(header("x-goog-upload-command", "upload, finalize"))
+            .and(headers("x-goog-upload-command", vec!["upload", "finalize"]))
             .respond_with(ResponseTemplate::new(503))
             .up_to_n_times(1)
             .mount(&server)
