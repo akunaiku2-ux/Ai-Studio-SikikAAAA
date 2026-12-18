@@ -12,7 +12,9 @@ use serde_json::{json, Map, Value};
 use crate::drive::codec::thinking_level_to_lower;
 use crate::drive::encode_path_segment;
 use crate::error::{CoreError, CoreResult};
-use crate::gemini::wire::{format_fenced_code, require_model_id, supports_per_part_media_resolution};
+use crate::gemini::wire::{
+    format_fenced_code, require_model_id, supports_per_part_media_resolution,
+};
 use crate::gemini::{sleep_or_cancel, GeminiClient};
 use crate::sse::SseParser;
 use crate::types::{
