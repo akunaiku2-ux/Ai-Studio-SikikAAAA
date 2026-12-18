@@ -795,6 +795,46 @@ class PlatformRepositoriesTest {
         assertTrue("close() harus berbatas, elapsed=${elapsedMs}ms", elapsedMs < 10_000)
     }
 
+    // Treaty 0003 (#176): wrapper LiveSession mendelegasikan sinyal aktivitas
+    // manual ke kanal inti; setelah sesi ditutup panggilan menjadi no-op
+    // (penjaga closed yang sama dengan send*).
+    @Test
+    fun liveManualActivity_delegatesToCoreChannel() = runBlocking {
+        seedActiveAccount()
+        val app = context.applicationContext as Application
+        shadowOf(app).grantPermissions(Manifest.permission.RECORD_AUDIO)
+        val channel = deps().live.start(
+            LiveConfig(model = "fake-smart", manualActivityDetection = true),
+        )
+
+        assertEquals(true, channel.supportsManualActivity)
+        channel.beginActivity()
+        channel.endActivity()
+        assertEquals(1, fake.lastLiveChannel?.beginActivityCount)
+        assertEquals(1, fake.lastLiveChannel?.endActivityCount)
+
+        channel.close()
+        channel.beginActivity()
+        assertEquals(1, fake.lastLiveChannel?.beginActivityCount)
+    }
+
+    // Treaty 0003 (#176): tanpa opt-in config, BadRequest inti terpropagasi
+    // lewat wrapper apa adanya.
+    @Test
+    fun liveManualActivity_withoutConfigFlag_throwsBadRequest() = runBlocking {
+        seedActiveAccount()
+        val app = context.applicationContext as Application
+        shadowOf(app).grantPermissions(Manifest.permission.RECORD_AUDIO)
+        val channel = deps().live.start(LiveConfig(model = "fake-smart"))
+        try {
+            channel.beginActivity()
+            fail("beginActivity tanpa manualActivityDetection harus ditolak")
+        } catch (e: CoreError.BadRequest) {
+            assertTrue(e.detail.contains("manualActivityDetection"))
+        }
+        channel.close()
+    }
+
     // Issue #107: startup yang dibatalkan setelah kanal inti diperoleh tidak
     // meninggalkan kanal yatim (inti menutup kanal buatannya saat batal), dan
     // start berikutnya pada repository yang sama berjalan normal.

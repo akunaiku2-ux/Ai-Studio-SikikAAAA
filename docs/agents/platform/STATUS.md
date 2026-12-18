@@ -184,6 +184,12 @@ ditulis di `FINAL_REPORT.md` setelah CI memberi bukti.
   `close()` kini berbatas 3 detik di IO (termasuk transport yang
   memblokir thread) dan selalu membatalkan scope worker.
 
+## Lanjutan — Issue #176 / treaty 0003 (D36)
+
+- Wrapper sesi Live kini mendelegasikan sinyal aktivitas manual
+  (kapabilitas + begin/end) ke kanal inti sesuai amandemen 0003;
+  fake merekam panggilan dan menolak tanpa opt-in config.
+
 ## Lanjutan — Issue #130 (D32)
 
 - Simpan galeri bersih saat gagal: baris MediaStore pending

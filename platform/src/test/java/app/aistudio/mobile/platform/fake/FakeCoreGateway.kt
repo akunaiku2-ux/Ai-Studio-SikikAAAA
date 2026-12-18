@@ -216,8 +216,10 @@ class FakeCoreGateway : CoreGateway {
 
     override suspend fun liveConnect(auth: AuthContext, config: LiveConfig): LiveChannel {
         if (auth.apiKey == INVALID_KEY) throw CoreError.Unauthorized("kunci fake ditolak")
-        val channel = FakeLiveChannel(completeEventsImmediately = liveEventsCompleteImmediately)
-            .also { lastLiveChannel = it }
+        val channel = FakeLiveChannel(
+            completeEventsImmediately = liveEventsCompleteImmediately,
+            manualActivityDetection = config.manualActivityDetection,
+        ).also { lastLiveChannel = it }
         // Kait tes startup (#107): jeda sebelum kanal diserahkan ke pemanggil;
         // pembatalan selama jeda menutup kanal yang sudah dibuat (inti yang
         // berperilaku baik tidak meninggalkan kanal yatim).
@@ -364,6 +366,7 @@ class FakeCoreGateway : CoreGateway {
 
 class FakeLiveChannel(
     private val completeEventsImmediately: Boolean = false,
+    private val manualActivityDetection: Boolean = false,
 ) : LiveChannel {
     val receivedAudio = mutableListOf<ByteArray>()
     val receivedTexts = mutableListOf<String>()
@@ -402,6 +405,37 @@ class FakeLiveChannel(
     override suspend fun sendText(text: String) {
         checkOpen()
         receivedTexts.add(text)
+    }
+
+    // Aktivitas manual treaty 0003 (#176): fake mewakili inti yang mendukung
+    // sinyal; tanpa opt-in config, panggilan ditolak BadRequest sama seperti
+    // default kontrak/intI sungguhan.
+    override var supportsManualActivity: Boolean = true
+
+    var beginActivityCount: Int = 0
+        private set
+
+    var endActivityCount: Int = 0
+        private set
+
+    override suspend fun beginActivity() {
+        checkOpen()
+        if (!manualActivityDetection) {
+            throw CoreError.BadRequest(
+                "Manual activity signaling requires LiveConfig.manualActivityDetection = true.",
+            )
+        }
+        beginActivityCount++
+    }
+
+    override suspend fun endActivity() {
+        checkOpen()
+        if (!manualActivityDetection) {
+            throw CoreError.BadRequest(
+                "Manual activity signaling requires LiveConfig.manualActivityDetection = true.",
+            )
+        }
+        endActivityCount++
     }
 
     /** Kait tes (#107): jeda kooperatif di awal close() sebelum `closed`. */

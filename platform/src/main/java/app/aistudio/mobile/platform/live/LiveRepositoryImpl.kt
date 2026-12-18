@@ -392,6 +392,21 @@ class LiveRepositoryImpl(
             return (sqrt(sum / count)).toFloat().coerceIn(0f, 1f)
         }
 
+        // Aktivitas manual treaty 0003 (#176): delegasi penuh ke kanal inti —
+        // tanpa override ini wrapper mewarisi default kontrak (false + lempar
+        // BadRequest) meski inti mendukungnya. Penjaga closed mengikuti pola
+        // send* lain: setelah sesi ditutup panggilan menjadi no-op.
+        override val supportsManualActivity: Boolean
+            get() = coreChannel.supportsManualActivity
+
+        override suspend fun beginActivity() {
+            if (!closed) coreChannel.beginActivity()
+        }
+
+        override suspend fun endActivity() {
+            if (!closed) coreChannel.endActivity()
+        }
+
         override suspend fun sendAudio(pcm16k: ByteArray) {
             if (!closed) coreChannel.sendAudio(pcm16k)
         }

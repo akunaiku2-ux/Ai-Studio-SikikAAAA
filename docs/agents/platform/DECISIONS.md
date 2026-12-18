@@ -659,3 +659,29 @@ kooperatif 60 dtk), `liveClose_boundedWhenTransportCloseBlocksThread`
 di tengah `liveConnect` menutup kanal yang sudah dibuat; start
 berikutnya normal) — kait fake: `liveConnectDelayMs`,
 `closeDelayMs`, `closeBlockMs`.
+
+## D36 — Delegasi sinyal aktivitas manual Live di wrapper platform (treaty 0003, Issue #176)
+
+Amandemen treaty 0003 (`0125233` rangkaian #184) menambahkan
+`LiveConfig.manualActivityDetection`, `LiveChannel.supportsManualActivity`,
+dan `beginActivity()`/`endActivity()` berdefault menolak. Sisi
+rustbridge sudah lengkap (pemetaan config, properti dari UniFFI,
+delegasi berpenjaga closed), tetapi wrapper platform
+`LiveSession` tidak men-override ketiganya — akibatnya UI selalu
+melihat `supportsManualActivity == false` dan sinyal selalu
+ditolak dari lapisan platform, meski inti mendukung.
+
+Keputusan (platform saja): `LiveSession` mendelegasikan
+`supportsManualActivity` (getter ke kanal inti) serta
+`beginActivity()`/`endActivity()` dengan penjaga `closed` yang
+sama seperti `send*` (setelah tutup: no-op); penolakan inti
+(BadRequest saat opt-in config mati) terpropagasi apa adanya.
+`FakeLiveChannel` mengimplementasikan semantik yang sama
+(tercatat per panggilan; BadRequest tanpa opt-in) dengan
+`supportsManualActivity` yang dapat diatur tes.
+`FailedLiveChannel` lokal tetap memakai default kontrak.
+
+Tes: `liveManualActivity_delegatesToCoreChannel`,
+`liveManualActivity_withoutConfigFlag_throwsBadRequest`
+(repository), `liveChannel_manualActivity_recordsWhenEnabled`,
+`liveChannel_manualActivity_throwsBadRequestWhenDisabled` (fake).
