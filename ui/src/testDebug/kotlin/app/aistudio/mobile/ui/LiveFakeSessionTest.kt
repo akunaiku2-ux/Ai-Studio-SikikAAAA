@@ -13,7 +13,7 @@ import org.junit.Assert.assertSame
 import org.junit.Assert.assertTrue
 import org.junit.Test
 
-class LiveTranscriptTest {
+class LiveFakeSessionTest {
     @Test fun transcriptRetainsLatest200LinesAndClearsInterruptionOnNextLine() {
         var state = LiveTranscript().apply(LiveEvent.Interrupted)
         assertTrue(state.interrupted)
