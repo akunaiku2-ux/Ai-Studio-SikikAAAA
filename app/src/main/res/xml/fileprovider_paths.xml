@@ -1,9 +1,0 @@
-<?xml version="1.0" encoding="utf-8"?>
-<!-- Jalur yang boleh dibagikan lewat FileProvider (C.6).
-     ArtifactRepositoryImpl menulis ekspor ZIP ke cacheDir/artifacts
-     dan pratinjau HTML ke cacheDir/web; hanya dua direktori cache
-     itulah yang diekspos, tidak ada berkas lain yang dapat dibagikan. -->
-<paths>
-    <cache-path name="artifacts" path="artifacts/" />
-    <cache-path name="web" path="web/" />
-</paths>

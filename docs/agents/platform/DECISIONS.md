@@ -265,25 +265,30 @@ terpasang (ditemukan pada audit ulang 18 Des 2026):
 
 ## D24 — Deklarasi FileProvider di manifest; smoke-check R8 di CI
 
-Ditemukan pada audit ulang B.8.4 sesi lanjutan (Des 2026): manifest
-`:app` **tidak** mendeklarasikan `<provider>` FileProvider dan tidak
-ada `fileprovider_paths.xml`, padahal C.6 mewajibkannya dan
-`ArtifactRepositoryImpl` memanggil `FileProvider.getUriForFile`
-(authority `<applicationId>.fileprovider`) pada **kedua** jalur —
-ekspor ZIP artefak dan pratinjau HTML — yang berarti keduanya crash
-runtime (`IllegalArgumentException`) di perangkat nyata, sementara
-CI hijau karena tidak ada tes yang menyentuh jalur itu.
+Temuan awal audit B.8.4 sesi lanjutan (Des 2026) mengira provider
+FileProvider belum terdeklarasi karena manifest `:app` tidak
+memuatnya. Verifikasi merger membuktikan sebaliknya: provider sudah
+dideklarasikan di manifest **library `:platform`** dengan authority
+`${applicationId}.fileprovider` dan `res/xml/file_paths.xml` yang
+hanya mengekspos `cacheDir/artifacts/` + `cacheDir/web/` — persis
+dua direktori yang ditulis `ArtifactRepositoryImpl` — sehingga APK
+`:app` mewarisinya lewat manifest merger dan tidak ada crash
+runtime. Upaya pertama "memperbaiki" dengan deklarasi kedua di
+`:app` justru gagal deterministik di CI (`processDebugMainManifest`:
+meta-data `FILE_PROVIDER_PATHS` ganda), dibuktikan pada run PR ini.
 
-Keputusan perbaikan (satu PR platform):
+Keputusan akhir (satu PR platform):
 
-- Manifest `:app` mendeklarasikan provider `androidx.core.content.FileProvider`
-  (`exported=false`, `grantUriPermissions=true`) + `fileprovider_paths.xml`
-  yang hanya mengekspos `cacheDir/artifacts/` dan `cacheDir/web/`
-  (persis dua direktori yang ditulis `ArtifactRepositoryImpl`).
+- **Satu deklarasi dipertahankan di `:platform`** (tempat
+  `ArtifactRepositoryImpl` tinggal; juga membuat tes unit library
+  Robolectric menemukan provider) — deklarasi duplikat di `:app`
+  dibatalkan. C.6 terpenuhi secara runtime melalui merger.
 - Tes regresi Robolectric `FileProviderManifestTest` (`:app`, SDK 34
-  offline) memverifikasi rantai penuh: provider terdaftar + meta-data
-  `FILE_PROVIDER_PATHS` + `getUriForFile` berhasil untuk berkas di
-  `cacheDir/artifacts`.
+  offline) mengunci **hasil merged-manifest**: provider terdaftar +
+  meta-data `FILE_PROVIDER_PATHS` + `getUriForFile` berhasil untuk
+  berkas di `cacheDir/artifacts`. Sebelumnya tidak ada satu pun tes
+  yang menyentuh jalur ini, sehingga penghapusan deklarasi di
+  `:platform` akan lolos CI dan baru crash di perangkat.
 - Proguard: keep eksplisit `AiStudioDatabase_Impl` — Room memuatnya
   lewat refleksi nama kelas, sehingga nama wajib dipertahankan pada
   release ter-R8 (rule lama hanya menjaga kelas database abstrak).

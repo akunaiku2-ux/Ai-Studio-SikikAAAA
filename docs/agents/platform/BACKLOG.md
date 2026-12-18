@@ -159,11 +159,13 @@ uji 7 hari), AGP 9.5 treaty (Issue #29), instrumentasi emulator (B-7).
 
 ## Lanjutan — audit B.8.4 sesi baru di atas `main` terkini
 
-- [x] FileProvider hilang dari manifest `:app` (C.6): ekspor ZIP
-      artefak dan pratinjau HTML akan crash runtime. Diperbaiki:
-      deklarasi `<provider>` + `res/xml/fileprovider_paths.xml`
-      (hanya `artifacts/` & `web/` di cache) + tes regresi
-      `FileProviderManifestTest` (D24).
+- [x] FileProvider (C.6): deklarasi ternyata sudah benar di
+      manifest library `:platform` (authority + `file_paths`
+      artifacts/web) dan diwarisi `:app` lewat merger — deklarasi
+      duplikat di `:app` terbukti gagal merger di CI sehingga
+      dibatalkan; ditambahkan tes penjaga merged-manifest
+      `FileProviderManifestTest` di `:app` (sebelumnya tidak ada
+      tes yang menyentuh jalur ekspor) (D24).
 - [x] Keep eksplisit `AiStudioDatabase_Impl` di proguard (Room
       memuat impl lewat refleksi nama) (D24).
 - [x] Smoke-check R8 di CI per C.4: dex APK wajib memuat marker

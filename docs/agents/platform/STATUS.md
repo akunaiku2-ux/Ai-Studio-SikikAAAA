@@ -65,15 +65,17 @@ ditulis di `FINAL_REPORT.md` setelah CI memberi bukti.
 
 ## Lanjutan (sesi baru, audit B.8.4 atas `main` terkini) — D24
 
-- Audit ulang menemukan satu bug runtime nyata yang lolos dari
-  audit sesi sebelumnya: manifest `:app` tidak mendeklarasikan
-  FileProvider (C.6) sehingga ekspor ZIP artefak dan pratinjau HTML
-  `ArtifactRepositoryImpl` akan crash di perangkat. Diperbaiki
-  beserta `fileprovider_paths.xml` terbatas, tes regresi
-  `FileProviderManifestTest`, keep proguard `AiStudioDatabase_Impl`,
-  smoke-check dex R8 di CI (C.4), dan pembatasan langkah diagnostik
-  CI ke `failure()` (hemat kuota, C.8.3). Rincian: DECISIONS D24,
-  FINAL_REPORT Addendum-3.
+- Audit ulang menguji jalur FileProvider (C.6) secara end-to-end:
+  deklarasi ternyata sudah terpasang benar di manifest library
+  `:platform` (diwarisi `:app` via merger; paths hanya
+  `artifacts/`+`web/`), tetapi tidak ada tes yang menguncinya —
+  ditambahkan tes penjaga merged-manifest
+  `FileProviderManifestTest`. Deklarasi duplikat di `:app` sempat
+  dicoba dan dibatalkan setelah CI membuktikan kegagalan merger.
+  Sekalian: keep proguard `AiStudioDatabase_Impl`, smoke-check dex
+  R8 di CI (C.4), pembatasan langkah diagnostik CI ke `failure()`
+  (hemat kuota, C.8.3), dan blok FAILURE pada komentar diagnostik
+  CI. Rincian: DECISIONS D24, FINAL_REPORT Addendum-3.
 - Selebihnya terverifikasi tetap bersih: tidak ada TODO/stub,
   UI memakai pencarian sesi berbasis judul sesuai D22, backlog
   kosong, tidak ada issue terbuka milik platform (#29 treaty

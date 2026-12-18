@@ -218,19 +218,23 @@ AGP 9.5 treaty (Issue #29), instrumentasi emulator (blocker ABI B-7).
 ## Addendum-3 — audit lanjutan di atas `main` terkini (D24)
 
 Sesi lanjutan menjalankan audit B.8.4 baru terhadap prompt Bagian C
-kalimat-per-kalimat di atas `main` terkini. Satu bug runtime nyata
-ditemukan dan diperbaiki:
+kalimat-per-kalimat di atas `main` terkini. Satu celah cakupan
+bukti ditemukan dan dikunci, disertai dua penguatan CI:
 
-- **FileProvider tidak terdaftar di manifest `:app`** — `export()`
-  (ZIP artefak) dan `openInExternalBrowser()` pada
-  `ArtifactRepositoryImpl` memanggil `FileProvider.getUriForFile`,
-  tetapi manifest tidak memiliki elemen `<provider>` dan
-  `fileprovider_paths.xml` tidak ada, sehingga kedua fitur crash
-  `IllegalArgumentException` di perangkat. Diperbaiki dengan
-  deklarasi provider (authority `${applicationId}.fileprovider`)
-  dan paths terbatas pada `cacheDir/artifacts/` + `cacheDir/web/`,
-  disertai tes regresi `FileProviderManifestTest` yang
-  memverifikasi rantai penuh di Robolectric.
+- **FileProvider (C.6) diverifikasi end-to-end dan dikunci tes** —
+  `export()` dan `openInExternalBrowser()` pada
+  `ArtifactRepositoryImpl` memakai `FileProvider.getUriForFile`.
+  Deklarasi provider ternyata sudah ada dan benar di manifest
+  library `:platform` (authority `${applicationId}.fileprovider`,
+  `file_paths.xml` hanya `cacheDir/artifacts/` + `cacheDir/web/`),
+  diwarisi `:app` lewat manifest merger. Temuan nyatanya adalah
+  ketiadaan bukti: tidak ada tes yang menyentuh jalur ini.
+  Ditambahkan `FileProviderManifestTest` di `:app` yang
+  memverifikasi merged-manifest (provider + meta-data +
+  `getUriForFile` ke `cacheDir/artifacts`). Deklarasi duplikat di
+  manifest `:app` sempat ditambahkan lalu dibatalkan — CI
+  membuktikan merger menolak meta-data `FILE_PROVIDER_PATHS` ganda
+  (`processDebugMainManifest` gagal deterministik).
 - **Keep `AiStudioDatabase_Impl`** ditambahkan ke proguard (Room
   memuat impl database lewat refleksi nama kelas; rule lama hanya
   menjaga kelas abstraknya).

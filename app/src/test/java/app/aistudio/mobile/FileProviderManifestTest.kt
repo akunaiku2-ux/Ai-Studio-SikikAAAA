@@ -13,15 +13,18 @@ import org.robolectric.annotation.Config
 import java.io.File
 
 /**
- * C.6 — manifest :app wajib mendeklarasikan FileProvider. Tanpa itu,
- * `ArtifactRepositoryImpl.export` dan `openInExternalBrowser` crash
- * runtime (`IllegalArgumentException`: authority tidak ditemukan),
- * dan CI tidak pernah menangkapnya karena tidak menyentuh jalur itu.
+ * Penjaga merged-manifest (C.6): FileProvider untuk ekspor artefak
+ * dideklarasikan di manifest library `:platform` dan diwarisi `:app`
+ * lewat manifest merger (authority "<applicationId>.fileprovider",
+ * paths hanya cacheDir/artifacts + cacheDir/web). Tes ini mengunci
+ * hasil gabungannya pada manifest :app — sebelum tes ini tidak ada
+ * satu pun yang menyentuh jalur tersebut, sehingga deklarasi yang
+ * hilang akan lolos CI dan baru crash runtime di perangkat
+ * (`FileProvider.getUriForFile` pada `ArtifactRepositoryImpl`).
  *
- * Tes ini memverifikasi rantai nyata: provider terdaftar di
- * PackageManager dengan meta-data FILE_PROVIDER_PATHS, dan
- * `FileProvider.getUriForFile` berhasil untuk berkas di
- * `cacheDir/artifacts` — lokasi persis ekspor ZIP platform.
+ * Rantai yang diverifikasi: provider terdaftar di PackageManager +
+ * meta-data FILE_PROVIDER_PATHS + `getUriForFile` berhasil untuk
+ * berkas di `cacheDir/artifacts` (lokasi persis ekspor ZIP).
  */
 @RunWith(RobolectricTestRunner::class)
 @Config(sdk = [34]) // runtime dipin offline via Gradle (Issue #47)
