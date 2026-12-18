@@ -35,6 +35,8 @@ import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.NonCancellable
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.ensureActive
+import kotlin.coroutines.coroutineContext
 import kotlinx.coroutines.withContext
 
 @Composable
@@ -58,7 +60,7 @@ internal fun LiveStreamScreen(deps: UiDependencies, onBack: () -> Unit) {
     var session by remember { mutableStateOf<LiveChannel?>(null) }
     var connection by remember { mutableStateOf<Job?>(null) }
     var requested by remember { mutableStateOf<LiveConfig?>(null) }
-    var sending by remember { mutableStateOf(false) }
+    var sending by remember { mutableStateOf<Job?>(null) }
     var state by remember { mutableStateOf(LiveTranscript()) }
     var error by remember { mutableStateOf<Int?>(null) }
 
@@ -78,10 +80,13 @@ internal fun LiveStreamScreen(deps: UiDependencies, onBack: () -> Unit) {
             } catch (e: Exception) {
                 error = liveErrorMessage(e)
             } finally {
+                // A send belongs to this channel, not to the next session.
+                sending?.cancel()
+                sending = null
+                session = null
                 withContext(NonCancellable) {
                     try { channel?.close() } catch (_: Exception) { error = R.string.live_connection_error }
                 }
-                session = null
                 connection = null
             }
         }
@@ -147,16 +152,20 @@ internal fun LiveStreamScreen(deps: UiDependencies, onBack: () -> Unit) {
             Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                 OutlinedTextField(draft, { draft = it }, Modifier.weight(1f), maxLines = 2,
                     label = { Text(stringResource(R.string.composer_hint)) })
-                Button(enabled = session != null && draft.isNotBlank() && !sending, onClick = {
+                Button(enabled = session != null && draft.isNotBlank() && sending == null, onClick = {
                     val channel = session ?: return@Button
                     val text = draft
-                    sending = true
-                    scope.launch {
-                        try { channel.sendText(text); if (draft == text) draft = "" }
-                        catch (e: CancellationException) { throw e }
-                        catch (e: Exception) { error = liveErrorMessage(e) }
-                        finally { sending = false }
+                    sending = scope.launch(start = kotlinx.coroutines.CoroutineStart.LAZY) {
+                        val job = coroutineContext[Job]
+                        try {
+                            channel.sendText(text)
+                            coroutineContext.ensureActive()
+                            if (session === channel && draft == text) draft = ""
+                        } catch (e: CancellationException) { throw e }
+                        catch (e: Exception) { if (session === channel) error = liveErrorMessage(e) }
+                        finally { if (sending === job) sending = null }
                     }
+                    sending?.start()
                 }) { Text(stringResource(R.string.send_chat)) }
             }
             TextButton(onClick = { connection?.cancel() }) { Text(stringResource(R.string.live_end)) }
