@@ -116,3 +116,43 @@ kosong bila semua butir Definition of Done (C.11) hijau.
 - [x] Dua putaran audit diri (FINAL_REPORT.md) + Issue #11 (`for:rust`),
       #12 (`for:ui`) dibuka.
 - [x] `FINAL_REPORT.md` (C.12) ditulis.
+
+## Lanjutan pasca-koreksi pemilik proyek (18 Des 2026)
+
+Atas instruksi "lanjutkan sesuai master prompt", backlog diturunkan ulang
+dari Bagian C dan dikerjakan berurutan — bukan ditutup berdasarkan klaim
+sesi sebelumnya:
+
+- [x] Issue #16 (RUST→Platform): 4 temuan integrasi CoreGateway diperbaiki
+      + tes regresi (PR #38). Issue ditutup.
+- [x] Issue #9 (RUST→Platform): guard mendukung `arena/*` via judul PR,
+      `-PskipRustBuild` pada test/lint, `lib/riscv64/**` di excludes
+      (PR #39). Issue #4 (UI→Platform, konsolidasi scaffold) ditutup
+      sebagai terpenuhi oleh integrasi `main`.
+- [x] Issue #32 (UI→Platform): amandemen aditif 0001 (toggle Interactions
+      + kapabilitas ModelInfo) + persistensi Room v2/migrasi + mapping
+      request + tes (PR #41, D21). RUST mengisi nilai kapabilitas
+      (PR #46; Issue #42). Issue #32 ditutup dari sisi platform.
+- [x] Konvergensi UI: layar Compose sungguhan ter-merge ke `main`
+      (UI PR #20) — catatan lama "stub `AiStudioAppRoot`" tidak lagi
+      berlaku; wiring `:app` tidak berubah dan CI terintegrasi hijau.
+- [x] C.5.5 refresh model berkala: `ModelRefreshWorker` WorkManager
+      harian (PR #43, D23).
+- [x] C.5.8 Live lepas saat latar: observer `ProcessLifecycleOwner`
+      `ON_STOP` menutup sesi (PR #43, D23) + tes.
+- [x] C.5.3 pencarian: keputusan terdokumentasi D22 (judul terindeks;
+      FTS konten ditunda sampai UI membutuhkannya).
+- [x] Dokumentasi ketepatan versi & prosedur: baris usang RESEARCH.md
+      diselaraskan ke katalog aktual (AGP 8.13.2, BOM 2026.06.01, Room
+      2.8.5, CameraX 1.7.0, Lifecycle 2.10.0, Coroutines 1.11.0,
+      Core 1.18.0/Activity 1.13.0); klarifikasi SHA-1 artefak CI di
+      README_SETUP_GCP; daftar workflow di README; addendum CI_AUDIT.
+
+Sisa di luar wewenang platform tidak berubah: B-1 (Client ID+SHA-1),
+B-2 (keystore opsional), B-4 kini selesai oleh UI (PR #20), B-6 (token
+uji 7 hari), AGP 9.5 treaty (Issue #29), instrumentasi emulator (B-7).
+- [x] Issue #44 (UI→Platform): interactionId di-reset atomik saat mode
+      Interactions/model berubah (PR #49).
+- [x] Issue #47 (UI→Platform): runtime Robolectric dipin offline via
+      Gradle di :platform/:app (PR #50) — tidak ada lagi unduhan
+      android-all dari Maven Central saat tes.

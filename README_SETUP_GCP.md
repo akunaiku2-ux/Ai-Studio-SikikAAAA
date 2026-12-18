@@ -38,9 +38,13 @@ keytool -list -v -keystore ~/.android/debug.keystore -alias androiddebugkey -sto
 Cari baris `SHA1:`. Di Windows path-nya
 `C:\Users\<user>\.android\debug.keystore`.
 
-> Build CI memakai keystore debug yang sama untuk artefak debug/release
-> verifikasi. SHA-1 yang didaftarkan di konsol harus berasal dari keystore
-> persis yang dipakai membangun APK yang akan diuji di perangkat.
+> Artefak dari CI dibangun dengan keystore debug **sementara milik runner**
+> (baru di setiap run, SHA-1-nya selalu berubah) — untuk menguji artefak CI,
+> daftarkan SHA-1 keystore release-mu (langkah 2b) dan pakai build release
+> yang ditandatangani dengannya. SHA-1 pada langkah 2a berlaku untuk APK
+> debug yang kamu bangun sendiri di mesinmu. Aturan emasnya: SHA-1 yang
+> didaftarkan harus berasal dari keystore persis yang dipakai membangun APK
+> yang akan diuji di perangkat.
 
 ### 2b. Ambil SHA-1 release (keystore milikmu)
 
