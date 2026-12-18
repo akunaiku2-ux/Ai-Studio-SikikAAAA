@@ -114,11 +114,16 @@ internal class FakeUiDependencies(scenario: CatalogScenario, private val context
     }
     override val media = object : MediaRepository {
         override fun generate(req: MediaRequest): Flow<MediaEvent> = flow {
-            if (req !is MediaRequest.Image) unsupported()
+            if (req is MediaRequest.Video) unsupported()
             emit(MediaEvent.Progress(null))
             delay(if (scenario == CatalogScenario.SLOW) 1100 else 180)
             if (scenario == CatalogScenario.FAILURE) throw CoreError.Network("Demo offline")
-            emit(MediaEvent.Result("image/png", java.util.Base64.getDecoder().decode(demoPng)))
+            val result = when (req) {
+                is MediaRequest.Image -> MediaEvent.Result("image/png", java.util.Base64.getDecoder().decode(demoPng))
+                is MediaRequest.Speech, is MediaRequest.Music -> MediaEvent.Result("audio/wav", demoAudio())
+                is MediaRequest.Video -> unsupported()
+            }
+            emit(result)
         }
         override suspend fun saveToGallery(mimeType: String, bytes: ByteArray, name: String): String = unsupported()
     }
@@ -132,7 +137,24 @@ internal class FakeUiDependencies(scenario: CatalogScenario, private val context
         val demoModels = listOf(demoModel,
             demoModel.copy(id = "demo-chat-alt", displayName = "Model Alternatif", supportsThinking = true, isFast = false,
                 supportsThinkingLevels = false, supportsThinkingBudget = true),
-            demoModel.copy(id = "demo-image", displayName = "Gambar Demo", isMedia = true))
+            demoModel.copy(id = "demo-image", displayName = "Gambar Demo", isMedia = true),
+            demoModel.copy(id = "demo-audio", displayName = "Audio Demo (nada)", isMedia = true))
+        // Short synthetic tone, never a claim of synthesized speech or music.
+        fun demoAudio(): ByteArray {
+            val sampleRate = 8_000
+            val samples = sampleRate / 4
+            val buffer = java.nio.ByteBuffer.allocate(44 + samples * 2).order(java.nio.ByteOrder.LITTLE_ENDIAN)
+            fun tag(value: String) { buffer.put(value.toByteArray(Charsets.US_ASCII)) }
+            tag("RIFF"); buffer.putInt(36 + samples * 2); tag("WAVE")
+            tag("fmt "); buffer.putInt(16); buffer.putShort(1); buffer.putShort(1)
+            buffer.putInt(sampleRate); buffer.putInt(sampleRate * 2); buffer.putShort(2); buffer.putShort(16)
+            tag("data"); buffer.putInt(samples * 2)
+            repeat(samples) { i ->
+                val envelope = minOf(1.0, i / 80.0, (samples - 1 - i) / 80.0)
+                buffer.putShort((kotlin.math.sin(2.0 * Math.PI * 440.0 * i / sampleRate) * envelope * 4000).toInt().toShort())
+            }
+            return buffer.array()
+        }
         const val demoPng = "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+ip1sAAAAASUVORK5CYII="
         fun demoAccounts() = listOf(
             Account("primary", "Akun Demo", "demo@example.invalid", null, true, false, false),
