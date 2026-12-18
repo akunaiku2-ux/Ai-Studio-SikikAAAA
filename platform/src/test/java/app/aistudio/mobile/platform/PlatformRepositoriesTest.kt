@@ -762,6 +762,64 @@ class PlatformRepositoriesTest {
         assertEquals(true, fake.lastLiveChannel?.closed)
     }
 
+    // Issue #107: penutupan transport dibatasi waktu — close() yang menggantung
+    // secara kooperatif (delay 60 dtk) tidak boleh menahan close() sesi.
+    @Test
+    fun liveClose_boundedWhenTransportCloseDelays() = runBlocking {
+        seedActiveAccount()
+        val app = context.applicationContext as Application
+        shadowOf(app).grantPermissions(Manifest.permission.RECORD_AUDIO)
+        val channel = deps().live.start(LiveConfig(model = "fake-smart"))
+        fake.lastLiveChannel!!.closeDelayMs = 60_000
+
+        val startedAt = System.nanoTime()
+        withTimeout(10_000) { channel.close() }
+        val elapsedMs = (System.nanoTime() - startedAt) / 1_000_000
+        assertTrue("close() harus berbatas, elapsed=${elapsedMs}ms", elapsedMs < 10_000)
+    }
+
+    // Issue #107: transport yang MEMBLOKIR thread (non-kooperatif) pun tidak
+    // boleh menahan close() — penutupan berjalan di IO dengan timeout, thread
+    // yang macet ditinggalkan dan scope tetap dibatalkan.
+    @Test
+    fun liveClose_boundedWhenTransportCloseBlocksThread() = runBlocking {
+        seedActiveAccount()
+        val app = context.applicationContext as Application
+        shadowOf(app).grantPermissions(Manifest.permission.RECORD_AUDIO)
+        val channel = deps().live.start(LiveConfig(model = "fake-smart"))
+        fake.lastLiveChannel!!.closeBlockMs = 30_000
+
+        val startedAt = System.nanoTime()
+        withTimeout(10_000) { channel.close() }
+        val elapsedMs = (System.nanoTime() - startedAt) / 1_000_000
+        assertTrue("close() harus berbatas, elapsed=${elapsedMs}ms", elapsedMs < 10_000)
+    }
+
+    // Issue #107: startup yang dibatalkan setelah kanal inti diperoleh tidak
+    // meninggalkan kanal yatim (inti menutup kanal buatannya saat batal), dan
+    // start berikutnya pada repository yang sama berjalan normal.
+    @Test
+    fun liveStart_cancelledDuringConnect_closesAcquiredChannel() = runBlocking {
+        seedActiveAccount()
+        val app = context.applicationContext as Application
+        shadowOf(app).grantPermissions(Manifest.permission.RECORD_AUDIO)
+        val deps = deps()
+        fake.liveConnectDelayMs = 60_000
+
+        val startJob = async { deps.live.start(LiveConfig(model = "fake-smart")) }
+        delay(200)
+        startJob.cancel()
+        withTimeout(5_000) { startJob.join() }
+
+        assertTrue(startJob.isCancelled)
+        assertEquals(true, fake.lastLiveChannel?.closed)
+
+        fake.liveConnectDelayMs = 0
+        val channel = deps.live.start(LiveConfig(model = "fake-smart"))
+        channel.close()
+        assertEquals(true, fake.lastLiveChannel?.closed)
+    }
+
     // Amandemen 0001 / Issue #32: opt-in Interactions memulai sesi stateful baru
     // (previous=null pada giliran pertama) lalu memakai interactionId berikutnya.
     @Test

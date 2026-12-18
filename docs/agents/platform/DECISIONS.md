@@ -626,3 +626,33 @@ Tes: `artifactsOf_scopedToActiveAccountAndFollowsSwitch`,
 `export_unknownSession_throwsNotFound`,
 `export_withoutActiveAccount_throws`,
 `export_ownerSession_succeedsWithoutTmpLeftovers`.
+
+## D35 — Penutupan Live berbatas waktu; startup batal membersihkan kanal (Issue #107, C.5.8)
+
+Dua celah siklus hidup dari inspeksi UI: (1) `start()` memperoleh
+kanal inti lalu `begin()` sebelum kembali — kegagalan/batal di
+antara keduanya membuat UI tak punya pegangan untuk menutup
+kanal yang sudah diperoleh; (2) `close()` memanggil
+`coreChannel.close()` dalam `NonCancellable` sebelum membatalkan
+scope — transport yang tak pernah kembali menahan close()
+selamanya dan menunda pembatalan worker.
+
+Keputusan (platform saja): bagian pasca-akuisisi `start()`
+dibungkus try/catch — pada kegagalan apa pun (CancellationException
+termasuk) sesi-bidang dibersihkan dan sesi ditutup dalam
+`NonCancellable` sebelum kegagalan diteruskan apa adanya.
+Penutupan transport di `close()` kini berbatas 3 detik dijalankan
+di `Dispatchers.IO + NonCancellable` dengan `withTimeoutOrNull`:
+batas melepaskan pemanggil bahkan untuk transport yang memblokir
+thread dan mengabaikan cancellation (thread IO yang macet
+ditinggalkan), dan `scope.cancel()` berada di `finally` sehingga
+worker selalu berhenti. Urutan warisan #16.4 (transport ditutup
+sebelum scope batal, dalam NonCancellable) dipertahankan.
+
+Tes: `liveClose_boundedWhenTransportCloseDelays` (delay
+kooperatif 60 dtk), `liveClose_boundedWhenTransportCloseBlocksThread`
+(`Thread.sleep` 30 dtk di thread IO), dan
+`liveStart_cancelledDuringConnect_closesAcquiredChannel` (batal
+di tengah `liveConnect` menutup kanal yang sudah dibuat; start
+berikutnya normal) — kait fake: `liveConnectDelayMs`,
+`closeDelayMs`, `closeBlockMs`.

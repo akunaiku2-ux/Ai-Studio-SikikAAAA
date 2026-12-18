@@ -177,6 +177,13 @@ ditulis di `FINAL_REPORT.md` setelah CI memberi bukti.
   keberadaannya, dan ZIP ditulis atomik (tmp→rename) dengan
   validasi ulang akun sebelum URI diserahkan.
 
+## Lanjutan — Issue #107 (D35)
+
+- Siklus hidup Live tahan batal: startup yang gagal/batal setelah
+  kanal inti diperoleh membersihkan sesi sebelum gagal diteruskan;
+  `close()` kini berbatas 3 detik di IO (termasuk transport yang
+  memblokir thread) dan selalu membatalkan scope worker.
+
 ## Lanjutan — Issue #130 (D32)
 
 - Simpan galeri bersih saat gagal: baris MediaStore pending
