@@ -7,9 +7,12 @@ import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.camera.view.PreviewView
 import androidx.compose.foundation.layout.*
+import androidx.compose.foundation.gestures.scrollBy
+import androidx.compose.foundation.interaction.collectIsDraggedAsState
 import androidx.compose.foundation.selection.toggleable
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.runtime.saveable.rememberSaveable
@@ -129,11 +132,7 @@ internal fun LiveStreamScreen(deps: UiDependencies, onBack: () -> Unit) {
             Text(stringResource(R.string.live_mic_level))
             LinearProgressIndicator(progress = { if (mic.isFinite()) mic.coerceIn(0f, 1f) else 0f }, modifier = Modifier.fillMaxWidth())
         }
-        if (active) {
-            LazyColumn(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                items(state.lines) { line -> LiveTranscriptLine(line) }
-            }
-        }
+        if (active) LiveTranscriptFeed(state.lines, Modifier.weight(1f))
         if (state.interrupted) Text(stringResource(R.string.live_interrupted))
         (error ?: state.failure?.let(::liveErrorMessage))?.let {
             Text(stringResource(it), Modifier.semantics { liveRegion = LiveRegionMode.Polite }, color = MaterialTheme.colorScheme.error)
@@ -168,6 +167,36 @@ internal fun LiveStreamScreen(deps: UiDependencies, onBack: () -> Unit) {
         val close = LocalSheetClose.current
         listOf("Puck", "Charon", "Kore", "Fenrir", "Aoede").forEach { name ->
             TextButton(onClick = { voice = name; close() }) { Text(name) }
+        }
+    }
+}
+
+@Composable
+internal fun LiveTranscriptFeed(lines: List<LiveEvent.Transcript>, modifier: Modifier = Modifier) {
+    val listState = rememberLazyListState()
+    var followLatest by remember { mutableStateOf(true) }
+    val dragging by listState.interactionSource.collectIsDraggedAsState()
+    LaunchedEffect(listState) {
+        snapshotFlow { dragging to listState.canScrollForward }.collect { (isDragging, canScrollForward) ->
+            if (isDragging) followLatest = !canScrollForward
+        }
+    }
+    LaunchedEffect(lines, followLatest, dragging) {
+        if (followLatest && !dragging && lines.isNotEmpty()) {
+            listState.scrollToItem(lines.lastIndex)
+            val lastSize = listState.layoutInfo.visibleItemsInfo.lastOrNull()?.size ?: 0
+            listState.scrollBy(lastSize.toFloat())
+        }
+    }
+    Column(modifier.fillMaxWidth()) {
+        LazyColumn(Modifier.weight(1f).fillMaxWidth().testTag("live_transcript"), state = listState,
+            verticalArrangement = Arrangement.spacedBy(8.dp)) {
+            items(lines) { line -> LiveTranscriptLine(line) }
+        }
+        if (!followLatest && lines.isNotEmpty()) {
+            TextButton(onClick = { followLatest = true }, modifier = Modifier.align(Alignment.End)) {
+                Text(stringResource(R.string.chat_jump_latest))
+            }
         }
     }
 }
