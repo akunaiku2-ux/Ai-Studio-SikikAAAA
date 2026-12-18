@@ -39,7 +39,7 @@ public fun AiStudioTheme(
         if (isSystemInDarkTheme()) StudioPalette.DARK else StudioPalette.LIGHT
     val dark = actual != StudioPalette.LIGHT
     val useDynamic = usesDynamicColor(actual, dynamicColor, Build.VERSION.SDK_INT)
-    val colors = if (useDynamic) {
+    val colors = if (Build.VERSION.SDK_INT >= 31 && useDynamic) {
         if (dark) dynamicDarkColorScheme(context) else dynamicLightColorScheme(context)
     } else studioColors(actual, accentId)
     CompositionLocalProvider(LocalReduceAnimations provides reduceAnimations) {

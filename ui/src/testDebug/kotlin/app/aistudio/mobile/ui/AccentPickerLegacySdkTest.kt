@@ -14,13 +14,13 @@ import org.robolectric.RuntimeEnvironment
 import org.robolectric.annotation.Config
 
 @RunWith(RobolectricTestRunner::class)
-@Config(sdk = [28])
+@Config(sdk = [34])
 class AccentPickerLegacySdkTest {
     @get:Rule val compose = createComposeRule()
     @Test fun storedAccentRemainsAvailableWhenDynamicColorIsUnsupported() {
         compose.setContent {
             AiStudioTheme(dynamicColor = false, reduceAnimations = true) {
-                AccentPicker(UiPreferences(themeMode = ThemeMode.LIGHT, dynamicColor = true)) { }
+                AccentPicker(UiPreferences(themeMode = ThemeMode.LIGHT, dynamicColor = true), sdkInt = 28) { }
             }
         }
         val resources = RuntimeEnvironment.getApplication()

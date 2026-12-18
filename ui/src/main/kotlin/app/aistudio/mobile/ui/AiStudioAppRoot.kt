@@ -121,8 +121,8 @@ private fun PreferenceSwitch(label: String, value: Boolean, onChange: (Boolean) 
 }
 
 @Composable
-internal fun AccentPicker(prefs: UiPreferences, onSelect: (String) -> Unit) {
-    val overridden = usesDynamicColor(prefs.themeMode.palette(), prefs.dynamicColor, Build.VERSION.SDK_INT)
+internal fun AccentPicker(prefs: UiPreferences, sdkInt: Int = Build.VERSION.SDK_INT, onSelect: (String) -> Unit) {
+    val overridden = usesDynamicColor(prefs.themeMode.palette(), prefs.dynamicColor, sdkInt)
     Text(stringResource(R.string.settings_accent), style = MaterialTheme.typography.titleMedium)
     if (overridden) Text(stringResource(R.string.settings_accent_dynamic_note))
     SegmentedGroup(listOf("default", "ochre"), prefs.accentId, {
