@@ -22,6 +22,7 @@ import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.LiveRegionMode
 import androidx.compose.ui.semantics.liveRegion
 import androidx.compose.ui.semantics.semantics
@@ -134,8 +135,10 @@ internal fun LiveStreamScreen(deps: UiDependencies, onBack: () -> Unit) {
                 modifier = Modifier.fillMaxWidth().height(160.dp),
                 factory = { ctx -> PreviewView(ctx).apply { repository.bindCameraPreview(owner, surfaceProvider) } },
             )
-            Text(stringResource(R.string.live_mic_level))
-            LinearProgressIndicator(progress = { if (mic.isFinite()) mic.coerceIn(0f, 1f) else 0f }, modifier = Modifier.fillMaxWidth())
+            val micLabel = stringResource(R.string.live_mic_level)
+            Text(micLabel)
+            LinearProgressIndicator(progress = { if (mic.isFinite()) mic.coerceIn(0f, 1f) else 0f },
+                modifier = Modifier.fillMaxWidth().semantics { contentDescription = micLabel })
         }
         if (active) LiveTranscriptFeed(state.lines, Modifier.weight(1f))
         if (state.interrupted) Text(stringResource(R.string.live_interrupted))
