@@ -163,7 +163,7 @@ jobs:
 
           echo "=== TLS dependency audit (host + aarch64-linux-android) ==="
           for forbidden in openssl openssl-sys native-tls aws-lc-sys; do
-            if cargo tree --manifest-path rust-core/Cargo.toml -p aistudio_core -i "$forbidden" >/tmp/tree.log 2>&1; then
+            if cargo tree --locked --manifest-path rust-core/Cargo.toml -p aistudio_core -i "$forbidden" >/tmp/tree.log 2>&1; then
               FAILED=1
               echo "ERROR: forbidden crate '$forbidden' found on host target!"
               cat /tmp/tree.log
@@ -176,7 +176,7 @@ jobs:
             else
               echo "OK: '$forbidden' is NOT in host dependency tree."
             fi
-            if cargo tree --manifest-path rust-core/Cargo.toml -p aistudio_core --target aarch64-linux-android -i "$forbidden" >/tmp/tree_android.log 2>&1; then
+            if cargo tree --locked --manifest-path rust-core/Cargo.toml -p aistudio_core --target aarch64-linux-android -i "$forbidden" >/tmp/tree_android.log 2>&1; then
               FAILED=1
               echo "ERROR: forbidden crate '$forbidden' found on aarch64-linux-android target!"
               cat /tmp/tree_android.log
@@ -192,7 +192,7 @@ jobs:
           done
 
           echo "=== Size hygiene & advisory provenance ==="
-          if cargo tree --manifest-path rust-core/Cargo.toml -p aistudio_core -e normal --target aarch64-linux-android -i encoding_rs >/tmp/tree_enc.log 2>&1; then
+          if cargo tree --locked --manifest-path rust-core/Cargo.toml -p aistudio_core -e normal --target aarch64-linux-android -i encoding_rs >/tmp/tree_enc.log 2>&1; then
             FAILED=1
             echo "ERROR: unexpected encoding_rs crate found on aarch64-linux-android target!"
             cat /tmp/tree_enc.log
@@ -209,9 +209,9 @@ jobs:
             echo "--- encoding_rs (android, expected absent) ---"
             cat /tmp/tree_enc.log
             echo "--- aes-gcm features (android, expected zeroize) ---"
-            cargo tree --manifest-path rust-core/Cargo.toml -p aistudio_core -e normal --target aarch64-linux-android -f "{p} [{f}]" -i aes-gcm 2>&1 || true
+            cargo tree --locked --manifest-path rust-core/Cargo.toml -p aistudio_core -e normal --target aarch64-linux-android -f "{p} [{f}]" -i aes-gcm 2>&1 || true
             echo "--- basic-toml (all edges, provenance for RUSTSEC-2026-0374) ---"
-            cargo tree --manifest-path rust-core/Cargo.toml -p aistudio_core -e all --features bindgen-cli -i basic-toml 2>&1 || true
+            cargo tree --locked --manifest-path rust-core/Cargo.toml -p aistudio_core -e all --features bindgen-cli -i basic-toml 2>&1 || true
           } > /tmp/tree_diag.log
           cat /tmp/tree_diag.log
           emit_gz notice TREE_DIAG /tmp/tree_diag.log

@@ -775,10 +775,12 @@ fn parse_gemini_version(id: &str) -> Option<(u32, u32)> {
 }
 
 /// Classifies Gemini `models.list` entries using API metadata (`thinking`, `baseModelId`,
-/// `supportedGenerationMethods`) with conservative family classification (ADR-007, ADR-019).
+/// `supportedGenerationMethods`) with conservative family classification (ADR-007, ADR-019,
+/// ADR-034, ADR-035).
 ///
-/// The five precision capability flags follow Treaty Amendment 0001 semantics: `false` means
-/// unconfirmed (UI disables the corresponding control rather than guessing).
+/// The five precision capability flags (Treaty Amendment 0001) and `supports_live` (Treaty
+/// Amendment 0002) are conservative: `false` means unconfirmed so the UI disables the
+/// corresponding control or excludes the model from Live mode rather than guessing.
 pub fn classify_model(wire: ModelWire) -> FfiModelInfo {
     let id = strip_model_prefix(&wire.name).to_owned();
     let lower = id.to_ascii_lowercase();
@@ -856,11 +858,7 @@ pub fn classify_model(wire: ModelWire) -> FfiModelInfo {
             || lower.starts_with("lyria-4")
             || lower.contains("nano-banana"));
     let is_fast = !is_embedding
-        && (lower.contains("flash")
-            || lower.contains("lite")
-            || lower.contains("hydrogen")
-            || lower.contains("carbon")
-            || lower.contains("argon"));
+        && (lower.contains("flash") || lower.contains("lite") || lower.contains("hydrogen"));
 
     // `GET /v1beta/models` only exposes `thinking`, `baseModelId`, and
     // `supportedGenerationMethods`; derive precision flags strictly for confirmed families.
@@ -1091,6 +1089,18 @@ mod tests {
         });
         assert!(hydrogen.is_fast);
         assert_eq!(caps(&hydrogen), (true, false, true, true, true));
+
+        // Gemini 4 Carbon (deliberate), Argon (deprecated alias -> Carbon), and Neon (moderate)
+        // are not classified as fast (aistudio.google.com/docs/latest-model, Dec 2026).
+        for id in ["gemini-4-carbon", "gemini-4-argon", "gemini-4-neon"] {
+            let m = classify_model(ModelWire {
+                name: format!("models/{id}"),
+                supported_generation_methods: gen_methods.clone(),
+                ..Default::default()
+            });
+            assert!(!m.is_fast, "{id} must not be marked is_fast");
+            assert_eq!(caps(&m), (true, false, true, true, true));
+        }
 
         // Gemini 2.5 uses thinkingBudget (never thinkingLevel on generateContent).
         let g25_lite = classify_model(ModelWire {
