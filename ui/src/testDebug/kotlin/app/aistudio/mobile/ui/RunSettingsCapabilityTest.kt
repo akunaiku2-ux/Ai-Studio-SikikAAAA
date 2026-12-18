@@ -1,0 +1,39 @@
+package app.aistudio.mobile.ui
+
+import androidx.compose.ui.test.assertIsNotEnabled
+import androidx.compose.ui.test.junit4.createComposeRule
+import androidx.compose.ui.test.onNodeWithText
+import androidx.compose.ui.test.performClick
+import app.aistudio.mobile.contract.ChatSession
+import app.aistudio.mobile.contract.ModelInfo
+import app.aistudio.mobile.contract.RunSettings
+import app.aistudio.mobile.contract.ToolsConfig
+import org.junit.Assert.assertEquals
+import org.junit.Rule
+import org.junit.Test
+import org.junit.runner.RunWith
+import org.robolectric.RobolectricTestRunner
+import org.robolectric.RuntimeEnvironment
+import org.robolectric.annotation.Config
+
+@RunWith(RobolectricTestRunner::class)
+@Config(sdk = [34])
+class RunSettingsCapabilityTest {
+    @get:Rule val compose = createComposeRule()
+    private fun text(id: Int) = RuntimeEnvironment.getApplication().getString(id)
+
+    @Test fun unknownToolCapabilityDisablesControlsAndPreservesExistingValues() {
+        val session = ChatSession("s", "Chat", "model", null, RunSettings(),
+            ToolsConfig(googleSearch = true, functionDeclarationsJson = "legacy malformed"), 0, null)
+        val model = ModelInfo("model", "Model", null, null, null, true, true, false, true)
+        var saved: ChatSession? = null
+        compose.setContent {
+            RunSettingsSheet(session, listOf(model), saving = false, failed = false,
+                canEnableInteractions = true, onDismiss = {}, onSave = { value, _ -> saved = value })
+        }
+        compose.onNodeWithText(text(R.string.run_tools)).performClick()
+        compose.onNodeWithText(text(R.string.run_search)).assertIsNotEnabled()
+        compose.onNodeWithText(text(R.string.run_save)).performClick()
+        compose.runOnIdle { assertEquals(session.tools, saved?.tools) }
+    }
+}
