@@ -98,6 +98,7 @@
     <string name="live_permissions_note">Mikrofon diperlukan untuk suara. Kamera hanya diminta jika mode kamera dipilih. Pilih model yang mendukung Live API.</string>
     <string name="live_permission_denied">Izin perangkat tidak diberikan. Ubah izin di Pengaturan atau coba lagi.</string>
     <string name="live_connection_error">Siaran tidak dapat dilanjutkan. Periksa model, API Key, dan koneksi.</string>
+    <string name="live_previous_transcript">Transkrip sesi sebelumnya</string>
     <string name="live_user_line">Anda: %1$s</string>
     <string name="live_model_line">Model: %1$s</string>
     <string name="live_interrupted">Respons terinterupsi.</string>
