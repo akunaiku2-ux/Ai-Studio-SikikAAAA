@@ -452,3 +452,10 @@ Keputusan (satu PR platform, tanpa perubahan kontrak):
   `subprojects` di build root — konfigurasi di proyek root saja
   tidak menjangkau task tes modul. Dipicu hang CI berulang
   60 menit tanpa jejak pada PR ini.
+- Penyebab hang yang ditemukan timeout itu: `FakeCoreGatewayTest`
+  mengumpulkan `channel.events.toList()` tanpa batas — dengan
+  aliran fake lama yang selesai-segera ia pulang, dengan aliran
+  terbuka D28 ia menggantung selamanya. Diubah ke `take(2)`.
+  Diagnostik workflow CI kini juga menyertakan baris STARTED
+  terakhir dari log tes agar tes penghangat berikutnya langsung
+  terlihat.
