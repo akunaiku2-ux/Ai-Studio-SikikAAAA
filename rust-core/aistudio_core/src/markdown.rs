@@ -25,6 +25,7 @@ pub struct MarkdownLexer {
     in_fence: Option<(u8, usize)>,
     in_math: bool,
     saw_multiline_html: bool,
+    pending_in_html_until_blank: bool,
     pending_has_container: bool,
     pending_para_has_bracket: bool,
     pending_has_link_def: bool,
@@ -87,6 +88,7 @@ impl MarkdownLexer {
         self.in_fence = None;
         self.in_math = false;
         self.saw_multiline_html = false;
+        self.pending_in_html_until_blank = false;
         self.pending_has_container = false;
         self.pending_para_has_bracket = false;
         self.pending_has_link_def = false;
@@ -130,10 +132,14 @@ impl MarkdownLexer {
                 if starts_multiline_html(line) {
                     self.saw_multiline_html = true;
                 }
+                if starts_html_line(line) {
+                    self.pending_in_html_until_blank = true;
+                }
                 let trimmed = line.trim();
                 let allow_indented = self.pending_has_container || self.pending_para_has_bracket;
                 if trimmed.is_empty() {
                     self.pending_para_has_bracket = false;
+                    self.pending_in_html_until_blank = false;
                 } else if looks_like_link_ref_def(line, allow_indented) {
                     self.pending_has_link_def = true;
                     candidate_splits.clear();
@@ -158,6 +164,7 @@ impl MarkdownLexer {
                     self.last_blank_end = Some(line_end);
                 }
                 self.pending_para_has_bracket = false;
+                self.pending_in_html_until_blank = false;
                 continue;
             }
 
@@ -185,6 +192,9 @@ impl MarkdownLexer {
             if starts_multiline_html(line) {
                 self.saw_multiline_html = true;
             }
+            if starts_html_line(line) {
+                self.pending_in_html_until_blank = true;
+            }
             if !self.pending_has_container {
                 let (_, qd, li) = strip_opening_container(line);
                 if qd > 0 || li > 0 || starts_tab_or_empty_list_marker(line) {
@@ -194,9 +204,17 @@ impl MarkdownLexer {
 
             if !self.saw_multiline_html {
                 if let Some(fence) = parse_opening_fence(line) {
-                    self.in_fence = Some(fence);
+                    if self.pending_in_html_until_blank {
+                        self.saw_multiline_html = true;
+                    } else {
+                        self.in_fence = Some(fence);
+                    }
                 } else if count_double_dollar(line) % 2 == 1 {
-                    self.in_math = true;
+                    if self.pending_in_html_until_blank {
+                        self.saw_multiline_html = true;
+                    } else {
+                        self.in_math = true;
+                    }
                 }
             }
             if self.in_fence.is_none() && line.contains('[') {
@@ -401,6 +419,10 @@ fn looks_like_link_ref_def(line: &str, in_container: bool) -> bool {
         return true;
     }
     strip_up_to_three_spaces(inner).is_some()
+}
+
+fn starts_html_line(line: &str) -> bool {
+    strip_up_to_three_spaces(line).is_some_and(|rest| rest.starts_with('<'))
 }
 
 fn starts_multiline_html(line: &str) -> bool {
@@ -1066,7 +1088,26 @@ mod tests {
             Just("See [foo bar].\n\n".to_owned()),
             Just("[foo\n    bar]: https://example.com\n\n".to_owned()),
             Just("[foo\n\tbar]: https://example.com\n\n".to_owned()),
+            Just("<div>\n```\n</div>\n\n".to_owned()),
+            Just("<https://example.com>\n```rust\nfoo\n```\n\n".to_owned()),
         ]
+    }
+
+    #[test]
+    fn incremental_handles_html_block_containing_fence_before_link_ref() {
+        for doc in [
+            "See [a].\n\nHello\n\n<div>\n```\n</div>\n\n[a]: https://example.com\n",
+            "See [a].\n\nHello\n\n<span>\n~~~\n\n[a]: https://example.com",
+            "See [a].\n\n<https://example.com>\n```rust\nfoo\n\nbar\n```\n\n[a]: https://example.com\n",
+            "See [a].\n\nHello\n\n<div>\n$$\n</div>\n\n[a]: https://example.com\n",
+            "See [a].\n\nHello\n\n<div>\n```\n</div>\n\nWorld\n\n```\n[a]: https://example.com\n```\n",
+        ] {
+            let mut lexer = MarkdownLexer::new();
+            for line in doc.split_inclusive('\n') {
+                lexer.append(line);
+            }
+            assert_eq!(lexer.finish(), parse_markdown(doc), "doc={doc:?}");
+        }
     }
 
     #[test]
