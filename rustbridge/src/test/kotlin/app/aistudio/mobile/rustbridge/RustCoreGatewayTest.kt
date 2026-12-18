@@ -467,7 +467,7 @@ class RustCoreGatewayTest {
         var seenManual = false
         val calls = mutableListOf<String>()
         var failClosed = false
-        val fake = FakeBridge(
+        val fake = FakeNativeBridge(
             onLiveConnect = { _, cfg, _, _ ->
                 seenManual = cfg.manualActivityDetection
                 object : NativeLiveChannel {
