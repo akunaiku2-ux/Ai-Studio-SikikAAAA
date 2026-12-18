@@ -25,10 +25,10 @@ import app.aistudio.mobile.contract.StudioPrompt
 import app.aistudio.mobile.contract.TokenCount
 import app.aistudio.mobile.contract.UploadEvent
 import app.aistudio.mobile.contract.UsageInfo
+import kotlinx.coroutines.awaitCancellation
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.flow
-import kotlinx.coroutines.flow.flowOf
 import java.io.File
 import java.security.MessageDigest
 import java.time.Instant
@@ -56,6 +56,9 @@ class FakeCoreGateway : CoreGateway {
     var simulateMissingNativeLib: Boolean = false
 
     var lastLiveChannel: FakeLiveChannel? = null
+
+    /** Bila true, aliran events kanal Live selesai segera (server mengakhiri sesi). */
+    var liveEventsCompleteImmediately: Boolean = false
 
     val models: List<ModelInfo> = listOf(
         ModelInfo(
@@ -202,7 +205,8 @@ class FakeCoreGateway : CoreGateway {
 
     override suspend fun liveConnect(auth: AuthContext, config: LiveConfig): LiveChannel {
         if (auth.apiKey == INVALID_KEY) throw CoreError.Unauthorized("kunci fake ditolak")
-        return FakeLiveChannel().also { lastLiveChannel = it }
+        return FakeLiveChannel(completeEventsImmediately = liveEventsCompleteImmediately)
+            .also { lastLiveChannel = it }
     }
 
     override fun generateMedia(auth: AuthContext, req: MediaRequest): Flow<MediaEvent> = flow {
@@ -334,7 +338,9 @@ class FakeCoreGateway : CoreGateway {
     }
 }
 
-class FakeLiveChannel : LiveChannel {
+class FakeLiveChannel(
+    private val completeEventsImmediately: Boolean = false,
+) : LiveChannel {
     val receivedAudio = mutableListOf<ByteArray>()
     val receivedTexts = mutableListOf<String>()
     var videoFrameCount: Int = 0
@@ -342,10 +348,14 @@ class FakeLiveChannel : LiveChannel {
     var closed: Boolean = false
         private set
 
-    override val events: Flow<LiveEvent> = flowOf(
-        LiveEvent.Transcript("transkrip fake", fromUser = false),
-        LiveEvent.TurnComplete,
-    )
+    override val events: Flow<LiveEvent> = flow {
+        emit(LiveEvent.Transcript("transkrip fake", fromUser = false))
+        emit(LiveEvent.TurnComplete)
+        // Aliran nyata inti tetap terbuka selama sesi; mode selesai-segera
+        // meniru server mengakhiri sesi (untuk tes penutupan lokal).
+        if (completeEventsImmediately) return@flow
+        awaitCancellation()
+    }
 
     override suspend fun sendAudio(pcm16k: ByteArray) {
         checkOpen()

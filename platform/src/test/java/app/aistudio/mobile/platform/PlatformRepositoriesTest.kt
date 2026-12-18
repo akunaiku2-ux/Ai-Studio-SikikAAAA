@@ -576,6 +576,25 @@ class PlatformRepositoriesTest {
     }
 
     // C.5.8: aplikasi masuk latar menutup sesi Live (channel inti ikut tertutup).
+    // Server mengakhiri sesi (aliran events inti selesai tanpa Failed):
+    // sesi lokal wajib memberi tahu UI lalu menutup diri — mikrofon lepas
+    // dan kanal inti tertutup, bukan terus menangkap audio ke kanal mati.
+    @Test
+    fun liveSession_closesWhenCoreStreamCompletes() = runBlocking {
+        seedActiveAccount()
+        val app = context.applicationContext as Application
+        shadowOf(app).grantPermissions(Manifest.permission.RECORD_AUDIO)
+        fake.liveEventsCompleteImmediately = true
+        val channel = deps().live.start(LiveConfig(model = "fake-smart"))
+
+        val failed = withTimeout(5_000) { channel.events.first { it is LiveEvent.Failed } }
+        assertTrue((failed as LiveEvent.Failed).error is CoreError.Internal)
+        withTimeout(5_000) {
+            while (fake.lastLiveChannel?.closed != true) delay(10)
+        }
+        assertEquals(true, fake.lastLiveChannel?.closed)
+    }
+
     @Test
     fun liveSession_closesWhenAppBackgrounded() {
         val app = context.applicationContext as Application
