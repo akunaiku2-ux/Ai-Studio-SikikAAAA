@@ -50,7 +50,7 @@ internal fun CodeBlockCard(code: String, language: String?, defaultWrap: Boolean
     if (fullscreen) Dialog(onDismissRequest = { fullscreen = false }, properties = DialogProperties(usePlatformDefaultWidth = false)) {
         Surface(Modifier.fillMaxSize()) {
             Column(Modifier.safeDrawingPadding().padding(16.dp)) {
-                Row {
+                Row(Modifier.fillMaxWidth().horizontalScroll(rememberScrollState())) {
                     TextButton(onClick = { fullscreen = false }) { Text(stringResource(R.string.close_view)) }
                     TextButton(onClick = copy) { Text(copyLabel) }
                     TextButton(onClick = { wrap = !wrap }) { Text(stringResource(if (wrap) R.string.code_no_wrap else R.string.code_wrap)) }
