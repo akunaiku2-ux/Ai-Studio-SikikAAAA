@@ -59,6 +59,26 @@ fn is_cjk(code: u32) -> bool {
 }
 
 #[cfg(test)]
+pub(crate) const CALIBRATION_CASES: &[(&str, i32, i32)] = &[
+    (
+        "Hello, how are you doing today? I would like to build a Rust library.",
+        12,
+        22,
+    ),
+    (
+        "Halo, selamat pagi! Tolong buatkan contoh kode Kotlin untuk Android.",
+        12,
+        22,
+    ),
+    ("fn main() { println!(\"hello, world!\"); }", 9, 20),
+    ("1234567890123456", 14, 18),
+    ("{\"id\": 20261217, \"ok\": true}", 12, 22),
+    ("Café résumé naïve über", 6, 12),
+    ("こんにちは世界、今日はいい天気ですね。", 9, 18),
+    ("🚀🎉🔥✨", 4, 8),
+];
+
+#[cfg(test)]
 mod tests {
     use super::*;
 
@@ -73,25 +93,7 @@ mod tests {
     fn heuristic_matches_reference_ranges() {
         // Heuristic sanity ranges based on SentencePiece/BPE tokenization rules (not measured
         // against the live `countTokens` endpoint without `GEMINI_API_KEY`).
-        let cases: &[(&str, i32, i32)] = &[
-            (
-                "Hello, how are you doing today? I would like to build a Rust library.",
-                12,
-                22,
-            ),
-            (
-                "Halo, selamat pagi! Tolong buatkan contoh kode Kotlin untuk Android.",
-                12,
-                22,
-            ),
-            ("fn main() { println!(\"hello, world!\"); }", 9, 20),
-            ("1234567890123456", 14, 18),
-            ("{\"id\": 20261217, \"ok\": true}", 12, 22),
-            ("Café résumé naïve über", 6, 12),
-            ("こんにちは世界、今日はいい天気ですね。", 9, 18),
-            ("🚀🎉🔥✨", 4, 8),
-        ];
-        for (sample, min_tok, max_tok) in cases {
+        for (sample, min_tok, max_tok) in CALIBRATION_CASES {
             let est = estimate_tokens_local(sample);
             assert!(
                 est >= *min_tok && est <= *max_tok,

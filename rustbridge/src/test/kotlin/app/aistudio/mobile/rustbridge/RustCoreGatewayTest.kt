@@ -501,12 +501,14 @@ class RustCoreGatewayTest {
             supportsTools = true,
             supportsMediaResolution = false,
             supportsSafetySettings = true,
+            supportsLive = true,
         ).toContract()
         assertTrue(a.supportsThinkingLevels)
         assertFalse(a.supportsThinkingBudget)
         assertTrue(a.supportsTools)
         assertFalse(a.supportsMediaResolution)
         assertTrue(a.supportsSafetySettings)
+        assertTrue(a.supportsLive)
 
         val b = FfiModelInfo(
             id = "m-b",
@@ -523,12 +525,14 @@ class RustCoreGatewayTest {
             supportsTools = false,
             supportsMediaResolution = true,
             supportsSafetySettings = false,
+            supportsLive = false,
         ).toContract()
         assertFalse(b.supportsThinkingLevels)
         assertTrue(b.supportsThinkingBudget)
         assertFalse(b.supportsTools)
         assertTrue(b.supportsMediaResolution)
         assertFalse(b.supportsSafetySettings)
+        assertFalse(b.supportsLive)
     }
 
     @Test
@@ -626,6 +630,7 @@ class RustCoreGatewayTest {
                 supportsTools = true,
                 supportsMediaResolution = true,
                 supportsSafetySettings = true,
+                supportsLive = false,
             ),
         )
 
