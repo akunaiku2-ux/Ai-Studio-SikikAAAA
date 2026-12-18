@@ -23,6 +23,8 @@ import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.ensureActive
+import kotlin.coroutines.coroutineContext
 import kotlinx.coroutines.withContext
 import java.io.File
 import java.io.InputStream
@@ -54,9 +56,10 @@ internal fun AttachmentPicker(
             var temp: File? = null
             try {
                 val (file, metadata) = withContext(Dispatchers.IO) {
+                    val copyContext = coroutineContext
                     val created = File.createTempFile("upload-", ".part", context.cacheDir)
                     temp = created
-                    created to source.write(context, created)
+                    created to source.write(context, created) { copyContext.ensureActive() }
                 }
                 var result: UploadEvent.Done? = null
                 chats.upload(file.absolutePath, metadata.mime, metadata.name).collect { event ->
@@ -133,10 +136,10 @@ internal class AttachmentLimitExceeded : Exception()
 private data class AttachmentMetadata(val name: String, val mime: String)
 
 private sealed interface AttachmentSource {
-    fun write(context: Context, target: File): AttachmentMetadata
+    fun write(context: Context, target: File, checkCancellation: () -> Unit): AttachmentMetadata
 
     data class Document(val uri: Uri) : AttachmentSource {
-        override fun write(context: Context, target: File): AttachmentMetadata {
+        override fun write(context: Context, target: File, checkCancellation: () -> Unit): AttachmentMetadata {
             require(uri.scheme == "content")
             val resolver = context.contentResolver
             val name = resolver.query(uri, arrayOf(OpenableColumns.DISPLAY_NAME), null, null, null)?.use {
@@ -145,31 +148,39 @@ private sealed interface AttachmentSource {
             val mime = resolver.getType(uri) ?: "application/octet-stream"
             val safeName = name?.substringAfterLast('/')?.substringAfterLast('\\')?.take(160)
             requireNotNull(resolver.openInputStream(uri)).use { input ->
-                target.outputStream().use { output -> copyAttachmentBounded(input, output) }
+                target.outputStream().use { output -> copyAttachmentBounded(input, output, checkCancellation = checkCancellation) }
             }
             return AttachmentMetadata(safeName?.takeUnless(String::isBlank) ?: "attachment", mime)
         }
     }
 
     data class Photo(val bitmap: Bitmap) : AttachmentSource {
-        override fun write(context: Context, target: File): AttachmentMetadata {
+        override fun write(context: Context, target: File, checkCancellation: () -> Unit): AttachmentMetadata {
+            checkCancellation()
             target.outputStream().use { check(bitmap.compress(Bitmap.CompressFormat.JPEG, 90, it)) }
+            checkCancellation()
             if (target.length() > MAX_ATTACHMENT_BYTES) throw AttachmentLimitExceeded()
             return AttachmentMetadata("camera.jpg", "image/jpeg")
         }
     }
 }
 
-internal fun copyAttachmentBounded(input: InputStream, output: OutputStream, limit: Long = MAX_ATTACHMENT_BYTES) {
+internal fun copyAttachmentBounded(
+    input: InputStream, output: OutputStream, limit: Long = MAX_ATTACHMENT_BYTES,
+    checkCancellation: () -> Unit = {},
+) {
     require(limit > 0)
     val buffer = ByteArray(DEFAULT_BUFFER_SIZE)
     var remaining = limit
     while (true) {
+        checkCancellation()
         val count = input.read(buffer)
+        checkCancellation()
         if (count < 0) break
         if (count == 0) {
             // Some document providers return no bytes for a non-empty read. Force progress.
             val byte = input.read()
+            checkCancellation()
             if (byte < 0) break
             if (remaining == 0L) throw AttachmentLimitExceeded()
             output.write(byte)

@@ -4,6 +4,7 @@ import java.io.ByteArrayInputStream
 import java.io.ByteArrayOutputStream
 import java.io.IOException
 import java.io.InputStream
+import java.util.concurrent.CancellationException
 import org.junit.Assert.assertArrayEquals
 import org.junit.Assert.assertThrows
 import org.junit.Test
@@ -33,6 +34,40 @@ class AttachmentCopyTest {
         val short = ByteArrayOutputStream()
         assertThrows(AttachmentLimitExceeded::class.java) { copyAttachmentBounded(source(), short, 2) }
         assertArrayEquals(byteArrayOf(10, 20), short.toByteArray())
+    }
+
+    @Test fun cancellationAfterProviderReadDoesNotWriteReturnedBytes() {
+        var cancelled = false
+        val source = object : InputStream() {
+            override fun read(): Int = error("Unexpected single-byte read")
+            override fun read(b: ByteArray, off: Int, len: Int): Int {
+                b[off] = 42
+                cancelled = true
+                return 1
+            }
+        }
+        val output = ByteArrayOutputStream()
+        assertThrows(CancellationException::class.java) {
+            copyAttachmentBounded(source, output, 100) {
+                if (cancelled) throw CancellationException("cancelled")
+            }
+        }
+        assertArrayEquals(byteArrayOf(), output.toByteArray())
+    }
+
+    @Test fun cancellationAfterFallbackReadDoesNotWriteReturnedByte() {
+        var cancelled = false
+        val source = object : InputStream() {
+            override fun read(b: ByteArray, off: Int, len: Int) = 0
+            override fun read(): Int { cancelled = true; return 42 }
+        }
+        val output = ByteArrayOutputStream()
+        assertThrows(CancellationException::class.java) {
+            copyAttachmentBounded(source, output, 100) {
+                if (cancelled) throw CancellationException("cancelled")
+            }
+        }
+        assertArrayEquals(byteArrayOf(), output.toByteArray())
     }
 
     @Test fun invalidLimitAndProviderFailureAreNotSwallowed() {
