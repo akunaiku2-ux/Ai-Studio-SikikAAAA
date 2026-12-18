@@ -153,7 +153,12 @@ where
             });
         }
         let read_len = read_full_chunk(&mut file, &mut buf).await?;
-        let is_last = offset.saturating_add(read_len as u64) >= total_bytes || read_len == 0;
+        if read_len == 0 && offset < total_bytes {
+            return Err(CoreError::Internal {
+                detail: "local file shrank during upload".to_owned(),
+            });
+        }
+        let is_last = offset.saturating_add(read_len as u64) >= total_bytes;
         let command = if is_last {
             "upload, finalize"
         } else {
@@ -216,6 +221,13 @@ where
                     }
                     if accepted > offset {
                         stalled_resumes = 0;
+                    } else if !is_last {
+                        stalled_resumes += 1;
+                        if stalled_resumes > max_stalled_resumes {
+                            return Err(CoreError::Network {
+                                detail: "upload made no forward progress".to_owned(),
+                            });
+                        }
                     }
                     break (accepted, text, false);
                 }
@@ -223,7 +235,7 @@ where
                     let delay = compute_retry_delay(&client.cfg, attempt, &err);
                     attempt += 1;
                     sleep_or_cancel(delay, cancel).await?;
-                    match query_upload_offset(client, &upload_url).await {
+                    match query_upload_offset(client, &upload_url, total_bytes).await {
                         Ok(QueryUploadState::Cancelled) => {
                             return Err(CoreError::Network {
                                 detail: "upload session was cancelled by server".to_owned(),
@@ -385,6 +397,7 @@ enum QueryUploadState {
 async fn query_upload_offset(
     client: &GeminiClient,
     upload_url: &str,
+    total_bytes: u64,
 ) -> CoreResult<QueryUploadState> {
     let resp = client
         .http
@@ -412,7 +425,8 @@ async fn query_upload_offset(
         .headers()
         .get("x-goog-upload-size-received")
         .and_then(|v| v.to_str().ok())
-        .and_then(|s| s.trim().parse::<u64>().ok());
+        .and_then(|s| s.trim().parse::<u64>().ok())
+        .or_else(|| is_final.then_some(total_bytes));
     let Some(offset) = offset else {
         return Ok(QueryUploadState::Unknown);
     };
@@ -728,5 +742,98 @@ mod tests {
         .await
         .unwrap_err();
         assert!(matches!(err3, CoreError::Network { detail } if detail.contains("cancelled")));
+    }
+
+    #[tokio::test]
+    async fn upload_aborts_on_stalled_partial_ack_and_recovers_final_without_offset() {
+        let mut tmp = NamedTempFile::new().unwrap();
+        tmp.write_all(b"0123456789abcdefXYZ").unwrap(); // 19 bytes (> 16 byte chunk)
+        tmp.flush().unwrap();
+
+        let server = MockServer::start().await;
+        Mock::given(method("POST"))
+            .and(path("/upload/v1beta/files"))
+            .respond_with(
+                ResponseTemplate::new(200)
+                    .insert_header("x-goog-upload-url", "/upload-session/stall"),
+            )
+            .mount(&server)
+            .await;
+        Mock::given(method("POST"))
+            .and(path("/upload-session/stall"))
+            .and(header("x-goog-upload-command", "upload"))
+            .respond_with(
+                ResponseTemplate::new(200).insert_header("x-goog-upload-size-received", "0"),
+            )
+            .mount(&server)
+            .await;
+        let err = upload_file(
+            &mock_gemini(&server.uri()),
+            &auth(),
+            tmp.path().to_str().unwrap(),
+            "text/plain",
+            "stall.txt",
+            &CancelToken::new(),
+            |_| {},
+        )
+        .await
+        .unwrap_err();
+        assert!(matches!(
+            err,
+            CoreError::Network { detail } if detail.contains("no forward progress")
+        ));
+
+        // Query returns x-goog-upload-status: final with body and no x-goog-upload-size-received.
+        let mut tmp2 = NamedTempFile::new().unwrap();
+        tmp2.write_all(b"short").unwrap();
+        tmp2.flush().unwrap();
+        let server2 = MockServer::start().await;
+        Mock::given(method("POST"))
+            .and(path("/upload/v1beta/files"))
+            .respond_with(
+                ResponseTemplate::new(200)
+                    .insert_header("x-goog-upload-url", "/upload-session/fin"),
+            )
+            .mount(&server2)
+            .await;
+        Mock::given(method("POST"))
+            .and(path("/upload-session/fin"))
+            .and(headers("x-goog-upload-command", vec!["upload", "finalize"]))
+            .respond_with(ResponseTemplate::new(503))
+            .mount(&server2)
+            .await;
+        Mock::given(method("POST"))
+            .and(path("/upload-session/fin"))
+            .and(header("x-goog-upload-command", "query"))
+            .respond_with(
+                ResponseTemplate::new(200)
+                    .insert_header("x-goog-upload-status", "final")
+                    .set_body_json(json!({
+                        "file": {
+                            "name": "files/fin1",
+                            "uri": "https://generativelanguage.googleapis.com/v1beta/files/fin1",
+                            "mimeType": "text/plain",
+                            "state": "ACTIVE"
+                        }
+                    })),
+            )
+            .mount(&server2)
+            .await;
+        let mut evs = Vec::new();
+        upload_file(
+            &mock_gemini(&server2.uri()),
+            &auth(),
+            tmp2.path().to_str().unwrap(),
+            "text/plain",
+            "fin.txt",
+            &CancelToken::new(),
+            |e| evs.push(e),
+        )
+        .await
+        .unwrap();
+        assert!(matches!(
+            evs.last(),
+            Some(FfiUploadEvent::Done { name, .. }) if name == "files/fin1"
+        ));
     }
 }

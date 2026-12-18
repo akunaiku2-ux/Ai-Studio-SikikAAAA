@@ -100,16 +100,18 @@ impl CoreError {
         let detail = sanitize_error_text(formatted.trim());
         let code = obj.and_then(|m| m.get("code")).and_then(Value::as_i64);
         match code {
-            Some(400 | 404 | 409 | 413 | 422) => return Self::BadRequest { detail },
-            Some(401) => return Self::Unauthorized { detail },
-            Some(403) => return Self::Forbidden { detail },
-            Some(408 | 504) => return Self::Timeout,
-            Some(429) => {
+            Some(3 | 5 | 6 | 9 | 11 | 400 | 404 | 409 | 413 | 422) => {
+                return Self::BadRequest { detail };
+            }
+            Some(16 | 401) => return Self::Unauthorized { detail },
+            Some(7 | 403) => return Self::Forbidden { detail },
+            Some(4 | 408 | 504) => return Self::Timeout,
+            Some(8 | 429) => {
                 return Self::RateLimited {
                     retry_after_seconds: None,
                 };
             }
-            Some(500..=599) => return Self::Network { detail },
+            Some(14 | 500..=599) => return Self::Network { detail },
             _ => {}
         }
         match status_str.unwrap_or("") {
@@ -138,11 +140,16 @@ pub fn parse_retry_after(headers: &HeaderMap) -> Option<i32> {
 pub fn parse_retry_after_str(raw: &str) -> Option<i32> {
     let raw = raw.trim();
     if let Ok(secs) = raw.parse::<i64>() {
-        return i32::try_from(secs.max(0)).ok();
+        return Some(i32::try_from(secs.max(0)).unwrap_or(i32::MAX));
     }
     if let Ok(secs_f) = raw.parse::<f64>() {
         if secs_f.is_finite() && secs_f >= 0.0 {
-            return i32::try_from(secs_f.ceil() as i64).ok();
+            let ceiled = secs_f.ceil();
+            return Some(if ceiled >= f64::from(i32::MAX) {
+                i32::MAX
+            } else {
+                ceiled as i32
+            });
         }
     }
     parse_imf_fixdate_delay_secs(raw)
@@ -361,6 +368,11 @@ fn redact_bearer_token(input: &str) -> String {
     while let Some(rel) = lower[cursor..].find(PREFIX) {
         let start = cursor + rel;
         let prefix_end = start + PREFIX.len();
+        if !is_key_boundary(input, start) {
+            out.push_str(&input[cursor..prefix_end]);
+            cursor = prefix_end;
+            continue;
+        }
         let after_one = &input[prefix_end..];
         let extra_ws = after_one.bytes().take_while(|&b| b == b' ').count();
         out.push_str(&input[cursor..prefix_end + extra_ws]);
@@ -452,6 +464,7 @@ mod tests {
             sanitize_error_text("X-Goog-Api-Key: sec_val&API_KEY=abc&monkey=keep Bearer  tok2"),
             "X-Goog-Api-Key: [REDACTED]&API_KEY=[REDACTED]&monkey=keep Bearer  [REDACTED]"
         );
+        assert_eq!(sanitize_error_text("cupbearer safe"), "cupbearer safe");
     }
 
     #[test]
@@ -468,6 +481,8 @@ mod tests {
             HeaderValue::from_static("Fri, 31 Dec 2099 23:59:59 GMT"),
         );
         assert!(parse_retry_after(&headers).is_some_and(|s| s > 0));
+        assert_eq!(parse_retry_after_str("999999999999"), Some(i32::MAX));
+        assert_eq!(parse_retry_after_str("1e20"), Some(i32::MAX));
         assert_eq!(parse_retry_after_str("Sun, 31 Feb 2099 00:00:00 GMT"), None);
         assert_eq!(parse_retry_after_str("Thu, 01 Jan 2099 -5:00:00 GMT"), None);
         assert!(parse_retry_after_str("Fri, 29 Feb 2096 00:00:00 GMT").is_some());
@@ -493,6 +508,30 @@ mod tests {
             CoreError::RateLimited {
                 retry_after_seconds: None
             }
+        ));
+        let auth = crate::types::FfiAuthContext {
+            api_key: Some("super-secret-api-token".to_owned()),
+            drive_access_token: Some("super-secret-drive-token".to_owned()),
+        };
+        let dbg = format!("{auth:?}");
+        assert!(!dbg.contains("super-secret"));
+        assert!(dbg.contains("[REDACTED]"));
+
+        assert!(matches!(
+            CoreError::from_api_error_value(
+                &serde_json::json!({"code": 8, "message": "grpc quota"}),
+                "fallback"
+            ),
+            CoreError::RateLimited {
+                retry_after_seconds: None
+            }
+        ));
+        assert!(matches!(
+            CoreError::from_api_error_value(
+                &serde_json::json!({"code": 16, "message": "bad token"}),
+                "fallback"
+            ),
+            CoreError::Unauthorized { detail } if detail == "bad token"
         ));
         assert!(matches!(
             CoreError::from_api_error_value(

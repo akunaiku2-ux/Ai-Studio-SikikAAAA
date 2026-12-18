@@ -420,6 +420,39 @@ class RustCoreGatewayTest {
         assertTrue(quote is MdBlock.Quote)
     }
 
+    @Test
+    fun guardLiveSendMapsClosedAndDestroyedHandleToNetwork() {
+        val open = AtomicBoolean(false)
+        var ran = false
+        guardLiveSend(open) { ran = true }
+        assertTrue(ran)
+
+        try {
+            guardLiveSend(AtomicBoolean(true)) { fail("must not run when closed") }
+            fail("expected CoreException.Network")
+        } catch (e: CoreException.Network) {
+            assertTrue(e.detail.contains("closed"))
+        }
+
+        val racing = AtomicBoolean(false)
+        try {
+            guardLiveSend(racing) {
+                racing.set(true)
+                throw IllegalStateException("Handle has already been destroyed")
+            }
+            fail("expected CoreException.Network on concurrent destroy")
+        } catch (e: CoreException.Network) {
+            assertTrue(e.detail.contains("closed"))
+        }
+
+        try {
+            guardLiveSend(AtomicBoolean(false)) { throw IllegalStateException("unrelated") }
+            fail("expected IllegalStateException to propagate when open")
+        } catch (e: IllegalStateException) {
+            assertEquals("unrelated", e.message)
+        }
+    }
+
     private class FakeNativeBridge(
         private val onStream: (
             (FfiAuthContext, FfiGenerateRequest, (FfiStreamEvent) -> Unit, (CoreException) -> Unit, () -> Unit) -> TaskCanceller

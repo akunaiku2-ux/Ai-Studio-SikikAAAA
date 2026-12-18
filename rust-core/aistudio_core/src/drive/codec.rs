@@ -178,7 +178,9 @@ pub fn serialize_prompt_json(prompt: &FfiStudioPrompt) -> CoreResult<String> {
             .unwrap_or_default();
         out_chunks.push(Value::Object(serialize_chunk(chunk, extra)));
     }
-    cp_obj.insert("chunks".to_owned(), Value::Array(out_chunks));
+    if !out_chunks.is_empty() || !cp_obj.contains_key("chunks") {
+        cp_obj.insert("chunks".to_owned(), Value::Array(out_chunks));
+    }
     root.insert("chunkedPrompt".to_owned(), Value::Object(cp_obj));
 
     // Merge any leftover keys if caller supplied non-envelope JSON directly.
@@ -1055,6 +1057,13 @@ mod tests {
         );
         let p2 = parse_prompt_json(&out).unwrap();
         assert_eq!(p1, p2);
+
+        // Non-array chunkedPrompt.chunks must be preserved rather than overwritten with [].
+        let weird_chunks = parse_prompt_json(r#"{"chunkedPrompt":{"chunks":"legacy"}}"#).unwrap();
+        let weird_chunks_out = serialize_prompt_json(&weird_chunks).unwrap();
+        let weird_chunks_val: Value = serde_json::from_str(&weird_chunks_out).unwrap();
+        assert_eq!(weird_chunks_val["chunkedPrompt"]["chunks"], "legacy");
+        assert_eq!(weird_chunks, parse_prompt_json(&weird_chunks_out).unwrap());
 
         // Non-object runSettings must not double-wrap across round-trips.
         let weird = parse_prompt_json(r#"{"runSettings":"raw-val"}"#).unwrap();
