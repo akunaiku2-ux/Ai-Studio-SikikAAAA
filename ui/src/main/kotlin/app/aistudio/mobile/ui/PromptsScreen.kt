@@ -16,8 +16,6 @@ import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.unit.dp
 import app.aistudio.mobile.contract.*
-import app.aistudio.mobile.designsystem.AiModalSheet
-import app.aistudio.mobile.designsystem.LocalSheetClose
 import app.aistudio.mobile.designsystem.TabularText
 import app.aistudio.mobile.designsystem.Sym
 import app.aistudio.mobile.designsystem.studioPressFeedback
@@ -53,7 +51,7 @@ private fun AccountPrompts(deps: UiDependencies, accountId: String, appliedSessi
     navigate: (StudioDestination) -> Unit, openArtifacts: (String) -> Unit, openSettings: (String?) -> Unit) {
     val accounts by deps.accounts.accounts.collectAsState(emptyList())
     val activeAccount = accounts.firstOrNull { it.id == accountId }
-    var switching by rememberSaveable { mutableStateOf(false) }
+    var switching by remember { mutableStateOf(false) }
     val models by deps.models.models.collectAsState(emptyList())
     var selectedModel by rememberSaveable { mutableStateOf<String?>(null) }
     var sessionId by rememberSaveable { mutableStateOf<String?>(null) }
@@ -227,29 +225,12 @@ private fun AccountPrompts(deps: UiDependencies, accountId: String, appliedSessi
                 }
             }
         })
-    if (switching) AiModalSheet(onDismiss = { switching = false }) {
-        val close = LocalSheetClose.current
-        Text(stringResource(R.string.switch_account), Modifier.padding(horizontal = 16.dp),
-            style = MaterialTheme.typography.titleLarge)
-        Text(stringResource(R.string.account_isolation), Modifier.padding(16.dp))
-        LazyColumn(Modifier.fillMaxWidth().padding(horizontal = 16.dp)) {
-            items(accounts, key = { it.id }) { account ->
-                TextButton(onClick = {
-                    if (accountId == account.id) close() else scope.launch {
-                        try {
-                            deps.accounts.switchTo(account.id)
-                            close()
-                        } catch (e: CancellationException) {
-                            throw e
-                        } catch (e: Exception) {
-                            error = e.chatError()
-                            close()
-                        }
-                    }
-                }) { Text(account.displayName) }
-            }
-        }
-    }
+    if (switching) AccountSwitcherSheet(
+        accounts = accounts,
+        activeId = accountId,
+        switchAccount = { deps.accounts.switchTo(it) },
+        onDismiss = { switching = false },
+    )
 }
 
 @Composable
