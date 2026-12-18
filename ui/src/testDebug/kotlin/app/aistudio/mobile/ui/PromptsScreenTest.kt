@@ -139,6 +139,10 @@ class PromptsScreenTest {
                 id != null && deps.chats.messages(id).first().isNotEmpty()
             }
         }
+        // Settings stay disabled until the stream has finished, not merely until history appears.
+        compose.waitUntil(timeoutMillis = 10_000) {
+            !compose.onNodeWithText(label(R.string.run_settings_short)).fetchSemanticsNode().config.contains(SemanticsProperties.Disabled)
+        }
         compose.onNodeWithText(label(R.string.run_settings_short)).performClick()
         compose.onNodeWithText(label(R.string.run_interactions)).performClick()
         compose.onNodeWithText(label(R.string.run_save)).performClick()
