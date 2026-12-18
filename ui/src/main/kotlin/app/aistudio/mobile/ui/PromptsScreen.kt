@@ -11,6 +11,7 @@ import androidx.compose.runtime.*
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.unit.dp
 import app.aistudio.mobile.contract.*
@@ -350,7 +351,7 @@ private fun ColumnScope.ActiveChat(
         operation?.start()
     }
 
-    LazyColumn(Modifier.fillMaxWidth().weight(1f), state = listState,
+    LazyColumn(Modifier.fillMaxWidth().weight(1f).testTag("chat_timeline"), state = listState,
         contentPadding = PaddingValues(16.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
         items(visible, key = { it.id }) { message ->
             ChatMessageContent(message, deps.markdown, preferences.wrapCode)
