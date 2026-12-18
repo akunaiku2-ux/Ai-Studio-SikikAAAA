@@ -21,6 +21,6 @@ Kotak dicentang hanya bila kriteria butir terbukti. `Parsial` berarti kode/dokum
 - [ ] C.6.11: akun/key/Drive, tema dan preferensi lengkap, bantuan dan diagnostik. Parsial: tema/gerak/aksen/wrap, masuk dan keluar, validasi key, scope serta sync Drive dan diagnostik. Impor/ekspor prompt JSON lewat SAF telah ditulis; pembaca JSON berbatas diuji pada PR #68, namun integrasi picker perangkat belum; panduan parameter bilingual telah ditambahkan; validasi menyeluruh masih terbuka.
 - [ ] C.6.12: CTA masuk, pengaturan key serta penautan Drive tersedia; onboarding bertahap dan audit keadaan kosong/galat/luring semua mode belum tuntas.
 - [ ] C.8: tes reducer/ViewModel untuk stream, stop, draf, akun, pengaturan; jalankan lint. Parsial: reducer stream, error dan stop; tes Compose simpan Run Settings, isolasi akun, scroll (#77), stop dan retensi draf (#78) lulus di CI.
-- [ ] C.8–9: tes Compose JVM + golden empat tema, scan dependency, laporan CI dan audit performa/a11y.
+- [ ] C.8–9: tes Compose JVM + golden empat tema, scan dependency, laporan CI dan audit performa/a11y. Golden `SegmentedGroup` pada Light/Dark/Dusk/OLED tersedia dengan perbandingan piksel; screenshot layar lain, dynamic color, dan audit performa/a11y masih terbuka.
 - [ ] C.10: verifikasi build terintegrasi Platform/Rust tanpa mengubah wilayah mereka.
 - [ ] C.11–12: dua audit penuh bersih, laporan dengan bukti unit/Compose/golden/lint/main hijau. Semua lima butir DoD masih terbuka.

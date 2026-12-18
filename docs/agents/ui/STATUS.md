@@ -26,3 +26,6 @@ Lanjutan Live: PR #56 dan #57 menambah scroll setup untuk teks besar serta tes r
 
 
 PR #77 menambahkan tes Compose scroll chat: mengikuti pesan baru, jeda saat drag ke riwayat, dan kembali ke akhir. PR #78 menguji stop stream, respons parsial, draf baru, dan kegagalan sebelum konfirmasi kirim. UI checks, build APK arm64-v8a, guard dan secret scan kedua PR lulus. Bukti ini memakai fake dan input sentuh, bukan verifikasi TalkBack/perangkat atau golden.
+
+
+Golden komponen `SegmentedGroup` untuk Light, Dark, Dusk dan OLED dibuat dengan Robolectric native graphics dan Roborazzi, ditinjau visual, lalu disimpan di `designsystem/src/test/golden/`. CI membandingkan hasil baru per piksel, dan pemeriksaan sintetis membuktikan perubahan piksel terdeteksi. UI checks serta build APK PR #81 lulus pada `d2ba542`; snapshot layar lain, aksen selain default, dynamic color dan audit perangkat tetap terbuka.

@@ -42,6 +42,9 @@ val prepareRobolectricSdk by tasks.registering(Sync::class) {
 tasks.withType<Test>().configureEach {
     dependsOn(prepareRobolectricSdk)
     systemProperty("robolectric.offline", "true")
+    // Roborazzi only writes disposable actual captures under build/; StudioGoldenTest
+    // separately requires and compares the committed references pixel by pixel.
+    systemProperty("roborazzi.test.record", "true")
     systemProperty("robolectric.dependency.dir", layout.buildDirectory.dir("robolectric-sdk").get().asFile.absolutePath)
 }
 
@@ -52,5 +55,7 @@ dependencies {
     testImplementation(ui.junit)
     testImplementation(libs.robolectric)
     testImplementation(ui.compose.test.junit)
+    testImplementation(ui.roborazzi)
+    testImplementation(ui.roborazzi.compose)
     debugImplementation(ui.compose.test.manifest)
 }
