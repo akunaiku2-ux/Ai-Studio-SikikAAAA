@@ -1214,7 +1214,11 @@ mod tests {
         )
         .await
         .unwrap();
-        assert_eq!(emitted.len(), 1);
+        let results: Vec<_> = emitted
+            .iter()
+            .filter(|e| matches!(e, FfiMediaEvent::Result { bytes, .. } if bytes == b"\x89PNG"))
+            .collect();
+        assert_eq!(results.len(), 1);
 
         // 2. Imagen all-filtered predictions return sanitized BadRequest.
         let server2 = MockServer::start().await;
@@ -1308,8 +1312,14 @@ mod tests {
         let sc = &sent["generationConfig"]["speechConfig"]["multiSpeakerVoiceConfig"];
         let cfgs = sc["speakerVoiceConfigs"].as_array().unwrap();
         assert_eq!(cfgs[0]["speaker"], "Host");
-        assert_eq!(cfgs[0]["voiceConfig"]["prebuiltVoiceConfig"]["voiceName"], "Puck");
+        assert_eq!(
+            cfgs[0]["voiceConfig"]["prebuiltVoiceConfig"]["voiceName"],
+            "Puck"
+        );
         assert_eq!(cfgs[1]["speaker"], "Guest");
-        assert_eq!(cfgs[1]["voiceConfig"]["prebuiltVoiceConfig"]["voiceName"], "Kore");
+        assert_eq!(
+            cfgs[1]["voiceConfig"]["prebuiltVoiceConfig"]["voiceName"],
+            "Kore"
+        );
     }
 }

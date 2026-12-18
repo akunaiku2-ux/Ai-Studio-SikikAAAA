@@ -41,7 +41,7 @@ impl CoreError {
             Self::BadRequest {
                 detail: sanitize_error_text(&err.to_string()),
             }
-        } else if err.is_decode() {
+        } else if err.is_decode() && is_json_decode_error(&err) {
             Self::Parse {
                 detail: sanitize_error_text(&err.to_string()),
             }
@@ -350,6 +350,20 @@ fn extract_api_error_message(body: &str) -> Option<String> {
     }
     let truncated: String = trimmed.chars().take(512).collect();
     Some(truncated)
+}
+
+/// Returns `true` when `err`'s cause chain includes a `serde_json::Error`.
+/// In `reqwest` 0.13, truncated response bodies (e.g. mid-body TCP EOF/reset) are reported as
+/// `is_decode()` via its response decoder and must remain retryable `CoreError::Network`.
+fn is_json_decode_error(err: &reqwest::Error) -> bool {
+    let mut cur = std::error::Error::source(err);
+    while let Some(src) = cur {
+        if src.is::<serde_json::Error>() {
+            return true;
+        }
+        cur = src.source();
+    }
+    false
 }
 
 /// Returns `true` when `value` is non-empty and consists strictly of visible ASCII bytes
