@@ -3,6 +3,7 @@ package app.aistudio.mobile.platform
 import android.Manifest
 import android.app.Application
 import android.content.ContentProvider
+import android.content.ContentUris
 import android.content.ContentValues
 import android.content.Context
 import android.content.Intent
@@ -12,6 +13,7 @@ import android.content.res.AssetFileDescriptor
 import android.database.Cursor
 import android.database.MatrixCursor
 import android.net.Uri
+import android.os.CancellationSignal
 import android.os.ParcelFileDescriptor
 import android.provider.MediaStore
 import androidx.core.content.FileProvider
@@ -63,6 +65,7 @@ import org.junit.Test
 import org.junit.runner.RunWith
 import org.robolectric.RobolectricTestRunner
 import org.robolectric.Shadows.shadowOf
+import org.robolectric.shadows.ShadowContentResolver
 import org.robolectric.annotation.Config
 import java.io.File
 
@@ -735,7 +738,7 @@ class PlatformRepositoriesTest {
 
     private fun installFakeMediaProvider(): FakeMediaProviderForTest {
         val provider = FakeMediaProviderForTest()
-        shadowOf(context.contentResolver).registerProviderInternal("media", provider)
+        ShadowContentResolver.registerProviderInternal("media", provider)
         return provider
     }
 
@@ -941,7 +944,7 @@ private class FakeMediaProviderForTest : ContentProvider() {
 
     override fun insert(uri: Uri, values: ContentValues?): Uri {
         insertedValues.add(values ?: ContentValues())
-        return Uri.withAppendedId(uri, nextId++.toLong())
+        return ContentUris.withAppendedId(uri, nextId++.toLong())
     }
 
     override fun update(
@@ -969,7 +972,11 @@ private class FakeMediaProviderForTest : ContentProvider() {
 
     override fun getType(uri: Uri): String? = null
 
-    override fun openAssetFileDescriptor(uri: Uri, mode: String): AssetFileDescriptor {
+    override fun openAssetFileDescriptor(
+        uri: Uri,
+        mode: String,
+        cancellationSignal: CancellationSignal?,
+    ): AssetFileDescriptor {
         if (failOpen) throw java.io.FileNotFoundException("stream dipaksa null oleh tes")
         val pfd = if (failWrite) {
             ParcelFileDescriptor.open(File("/dev/full"), ParcelFileDescriptor.MODE_WRITE_ONLY)
