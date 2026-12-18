@@ -587,7 +587,13 @@ class PlatformRepositoriesTest {
         fake.liveEventsCompleteImmediately = true
         val channel = deps().live.start(LiveConfig(model = "fake-smart"))
 
-        val failed = withTimeout(5_000) { channel.events.first { it is LiveEvent.Failed } }
+        // Berlangganan dulu (deterministik), baru gerbang penyelesaian dibuka
+        // agar aliran inti berakhir setelah pengoleksi UI terpasang.
+        val failedDeferred = async {
+            channel.events.first { it is LiveEvent.Failed }
+        }
+        fake.lastLiveChannel!!.completionLatch.complete(Unit)
+        val failed = withTimeout(5_000) { failedDeferred.await() }
         assertTrue((failed as LiveEvent.Failed).error is CoreError.Internal)
         withTimeout(5_000) {
             while (fake.lastLiveChannel?.closed != true) delay(10)

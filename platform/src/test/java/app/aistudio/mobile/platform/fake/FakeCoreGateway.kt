@@ -25,6 +25,7 @@ import app.aistudio.mobile.contract.StudioPrompt
 import app.aistudio.mobile.contract.TokenCount
 import app.aistudio.mobile.contract.UploadEvent
 import app.aistudio.mobile.contract.UsageInfo
+import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.awaitCancellation
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.Flow
@@ -348,12 +349,20 @@ class FakeLiveChannel(
     var closed: Boolean = false
         private set
 
+    /** Gerbang penyelesaian aliran: tes membukanya untuk meniru akhir sesi dari server. */
+    val completionLatch = CompletableDeferred<Unit>()
+
     override val events: Flow<LiveEvent> = flow {
         emit(LiveEvent.Transcript("transkrip fake", fromUser = false))
         emit(LiveEvent.TurnComplete)
         // Aliran nyata inti tetap terbuka selama sesi; mode selesai-segera
-        // meniru server mengakhiri sesi (untuk tes penutupan lokal).
-        if (completeEventsImmediately) return@flow
+        // meniru server mengakhiri sesi (untuk tes penutupan lokal). Gerbang
+        // latch membuat momen selesai deterministik bagi tes (langganan UI
+        // sudah terpasang sebelum aliran berakhir).
+        if (completeEventsImmediately) {
+            completionLatch.await()
+            return@flow
+        }
         awaitCancellation()
     }
 
