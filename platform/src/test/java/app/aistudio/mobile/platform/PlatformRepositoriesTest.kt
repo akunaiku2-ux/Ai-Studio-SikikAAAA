@@ -477,13 +477,22 @@ class PlatformRepositoriesTest {
         assertTrue(zipUri.startsWith("content://"))
         // Daftarkan penangan VIEW tiruan agar resolusi intent berhasil
         // (perilaku pemeriksaan platform untuk Issue #93 deterministik).
+        // Intent pendaftar dibangun sama persis dengan intent platform
+        // (action+data+type) karena pencocokan Robolectric membutuhkannya.
         val resolveInfo = ResolveInfo().apply {
             activityInfo = ActivityInfo().apply {
                 packageName = context.packageName
                 name = "BrowserStubActivity"
             }
         }
-        shadowOf(context.packageManager).addResolveInfoForIntent(Intent(Intent.ACTION_VIEW), resolveInfo)
+        val previewDir = File(context.cacheDir, "web").apply { mkdirs() }
+        val previewUri = FileProvider.getUriForFile(
+            context,
+            "${context.packageName}.fileprovider",
+            File(previewDir, "pratinjau.html"),
+        )
+        val viewIntent = Intent(Intent.ACTION_VIEW).apply { setDataAndType(previewUri, "text/html") }
+        shadowOf(context.packageManager).addResolveInfoForIntent(viewIntent, resolveInfo)
         deps.artifacts.openInExternalBrowser("<html><body>halo</body></html>")
     }
 
