@@ -42,7 +42,7 @@ internal enum class MediaMode(val label: Int) {
 @Composable
 internal fun GenerateMediaScreen(deps: UiDependencies, onBack: () -> Unit) {
     val models by deps.models.models.collectAsState(emptyList())
-    val candidates = models.filter { it.isMedia }
+    val candidates = models.filter { it.isMedia && !it.supportsLive }
     val scope = rememberCoroutineScope()
     var mode by rememberSaveable { mutableStateOf(MediaMode.IMAGE) }
     var selected by rememberSaveable { mutableStateOf<String?>(null) }

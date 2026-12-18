@@ -47,7 +47,7 @@ internal fun LiveStreamScreen(deps: UiDependencies, onBack: () -> Unit) {
     val owner = LocalActivity.current as? LifecycleOwner
     val scope = rememberCoroutineScope()
     val models by deps.models.models.collectAsState(emptyList())
-    val liveModels = models.filter { !it.isMedia }
+    val liveModels = models.filter { it.supportsLive }
     val micFlow = remember(repository) { repository.micLevel() }
     val mic by micFlow.collectAsState(0f)
     var modelId by rememberSaveable { mutableStateOf<String?>(null) }
@@ -123,7 +123,7 @@ internal fun LiveStreamScreen(deps: UiDependencies, onBack: () -> Unit) {
                         Text(chosen?.displayName ?: stringResource(R.string.pick_model))
                     }
                 }
-                if (liveModels.isEmpty()) item { Text(stringResource(R.string.chat_no_models)) }
+                if (liveModels.isEmpty()) item { Text(stringResource(R.string.live_no_models)) }
                 item { TextButton(onClick = { pickVoice = true }) { Text(stringResource(R.string.live_voice, voice)) } }
                 item { LiveOption(R.string.live_camera, video) { video = it } }
                 item { LiveOption(R.string.live_affective, affective) { affective = it } }
@@ -174,7 +174,7 @@ internal fun LiveStreamScreen(deps: UiDependencies, onBack: () -> Unit) {
             TextButton(onClick = { connection?.cancel() }) { Text(stringResource(R.string.live_end)) }
         }
     }
-    if (pickModel) ModelPicker(liveModels, onDismiss = { pickModel = false }, onSelectChatModel = { modelId = it }, title = R.string.pick_model)
+    if (pickModel) ModelPicker(liveModels, onDismiss = { pickModel = false }, onSelectChatModel = { modelId = it }, title = R.string.pick_model, liveMode = true)
     if (pickVoice) AiModalSheet({ pickVoice = false }) {
         val close = LocalSheetClose.current
         listOf("Puck", "Charon", "Kore", "Fenrir", "Aoede").forEach { name ->
