@@ -12,6 +12,7 @@ import app.aistudio.mobile.contract.StudioPrompt
 import app.aistudio.mobile.contract.ThinkingConfig
 import app.aistudio.mobile.contract.ThinkingLevel
 import app.aistudio.mobile.contract.ToolsConfig
+import kotlinx.coroutines.flow.take
 import kotlinx.coroutines.flow.toList
 import kotlinx.coroutines.runBlocking
 import org.junit.Assert.assertEquals
@@ -112,7 +113,9 @@ class FakeCoreGatewayTest {
         assertEquals(1, fakeChannel.receivedAudio.size)
         assertEquals(listOf("halo"), fakeChannel.receivedTexts)
         assertEquals(1, fakeChannel.videoFrameCount)
-        val events = channel.events.toList()
+        // Aliran events fake kini terbuka seperti kanal inti sungguhan (D28):
+        // ambil dua event awalnya, jangan toList() tanpa batas (menggantung).
+        val events = channel.events.take(2).toList()
         assertTrue(events.any { it is app.aistudio.mobile.contract.LiveEvent.Transcript })
     }
 }

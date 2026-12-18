@@ -123,3 +123,15 @@ ditulis di `FINAL_REPORT.md` setelah CI memberi bukti.
   kegagalan `signIn` semua berbahasa Indonesia; workflow
   ui-checks lengkap tak perlu eskalasi. Rincian: DECISIONS D27,
   FINAL_REPORT Addendum-6.
+
+## Lanjutan (sesi berikutnya) — akhir sesi Live dari server (D28)
+
+- `LiveSession` kini menutup diri (Failed ke UI + `close()`)
+  bila aliran events inti selesai tanpa kegagalan — sebelumnya
+  mikrofon/kamera terus berjalan ke kanal yang berakhir.
+  `FakeLiveChannel` diselaraskan ke semantik aliran-terbuka
+  kanal nyata (+ mode selesai-segera opt-in); tes regresi baru.
+- Terverifikasi bersih: CODEOWNERS = tabel B.2 persis, delegasi
+  Markdown murni, loop Live terikat penutupan yang benar, dan
+  master prompt terlampir identik dengan salinan repo.
+  Rincian: DECISIONS D28, FINAL_REPORT Addendum-7.
