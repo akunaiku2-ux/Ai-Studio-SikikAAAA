@@ -1,6 +1,5 @@
 package app.aistudio.mobile.designsystem
 
-import android.graphics.Bitmap
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
@@ -9,12 +8,11 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.graphics.asAndroidBitmap
 import androidx.compose.ui.platform.testTag
-import androidx.compose.ui.test.captureToImage
 import androidx.compose.ui.test.junit4.createComposeRule
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.unit.dp
+import com.github.takahirom.roborazzi.captureRoboImage
 import java.io.File
 import org.junit.Rule
 import org.junit.Test
@@ -40,11 +38,8 @@ class GoldenBootstrapTest {
                 }
             }
         }
-        val image = compose.onNodeWithTag("golden").captureToImage().asAndroidBitmap()
         val dir = File("build/golden-bootstrap").apply { mkdirs() }
-        File(dir, "${palette.name.lowercase()}.png").outputStream().use {
-            check(image.compress(Bitmap.CompressFormat.PNG, 100, it))
-        }
+        compose.onNodeWithTag("golden").captureRoboImage(File(dir, "${palette.name.lowercase()}.png").path)
     }
 
     @Test fun light() = record(StudioPalette.LIGHT)
