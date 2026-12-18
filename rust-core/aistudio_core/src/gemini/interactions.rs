@@ -167,6 +167,7 @@ where
         let bytes = match next {
             Ok(Ok(Some(b))) => b,
             Ok(Ok(None)) => break,
+            Err(_) if finished => break,
             Err(_) => return Err(CoreError::Timeout),
             Ok(Err(err)) => {
                 if finished {

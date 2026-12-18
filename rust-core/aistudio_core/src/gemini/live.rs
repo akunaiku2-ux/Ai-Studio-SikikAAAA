@@ -415,31 +415,29 @@ async fn run_session_loop<F>(
                 incoming = ws.next() => {
                     match incoming {
                         Some(Ok(Message::Text(txt))) => {
-                            if handle_server_json(
+                            let frame = handle_server_json(
                                 txt.as_str(),
                                 &live_cfg,
                                 &mut resume_handle,
                                 &on_event,
-                            ) {
-                                last_error = Some(CoreError::Network {
-                                    detail: "live session ended after server goAway".to_owned(),
-                                });
-                                wants_reconnect = true;
+                            );
+                            if let Some((err, retry)) = server_frame_stop(frame) {
+                                last_error = Some(err);
+                                wants_reconnect = retry;
                                 break;
                             }
                         }
                         Some(Ok(Message::Binary(bin))) => {
                             if let Ok(txt) = std::str::from_utf8(&bin) {
-                                if handle_server_json(
+                                let frame = handle_server_json(
                                     txt,
                                     &live_cfg,
                                     &mut resume_handle,
                                     &on_event,
-                                ) {
-                                    last_error = Some(CoreError::Network {
-                                        detail: "live session ended after server goAway".to_owned(),
-                                    });
-                                    wants_reconnect = true;
+                                );
+                                if let Some((err, retry)) = server_frame_stop(frame) {
+                                    last_error = Some(err);
+                                    wants_reconnect = retry;
                                     break;
                                 }
                             }
@@ -589,21 +587,47 @@ async fn run_session_loop<F>(
     }
 }
 
-/// Returns `true` when the server requests a planned disconnect (`goAway`).
+#[derive(Debug)]
+enum ServerFrame {
+    Continue,
+    GoAway,
+    Error(CoreError),
+}
+
+fn server_frame_stop(frame: ServerFrame) -> Option<(CoreError, bool)> {
+    match frame {
+        ServerFrame::Continue => None,
+        ServerFrame::GoAway => Some((
+            CoreError::Network {
+                detail: "live session ended after server goAway".to_owned(),
+            },
+            true,
+        )),
+        ServerFrame::Error(err) => {
+            let retry = err.is_retryable();
+            Some((err, retry))
+        }
+    }
+}
+
 fn handle_server_json<F: Fn(FfiLiveEvent)>(
     raw: &str,
     live_cfg: &FfiLiveConfig,
     resume_handle: &mut Option<String>,
     on_event: &F,
-) -> bool {
+) -> ServerFrame {
     let Ok(val) = serde_json::from_str::<Value>(raw) else {
         on_event(FfiLiveEvent::Failed {
             error: CoreError::Parse {
                 detail: "invalid JSON from Live API server".to_owned(),
             },
         });
-        return false;
+        return ServerFrame::Continue;
     };
+    if let Some(err_val) = val.get("error").filter(|v| !v.is_null()) {
+        let err = CoreError::from_api_error_value(err_val, "live session error");
+        return ServerFrame::Error(err);
+    }
 
     if let Some(update) = val
         .get("sessionResumptionUpdate")
@@ -708,7 +732,11 @@ fn handle_server_json<F: Fn(FfiLiveEvent)>(
         }
     }
 
-    val.get("goAway").is_some_and(|v| !v.is_null())
+    if val.get("goAway").is_some_and(|v| !v.is_null()) {
+        ServerFrame::GoAway
+    } else {
+        ServerFrame::Continue
+    }
 }
 
 fn map_ws_error(err: WsError) -> CoreError {
@@ -1612,9 +1640,41 @@ mod tests {
             }
         })
         .to_string();
-        assert!(!handle_server_json(&raw, &cfg, &mut handle, &|ev| {
+        let frame = handle_server_json(&raw, &cfg, &mut handle, &|ev| {
             events.lock().unwrap().push(ev);
-        }));
+        });
+        assert!(matches!(frame, ServerFrame::Continue));
         assert!(events.into_inner().unwrap().is_empty());
+
+        let null_err = handle_server_json(r#"{"error":null}"#, &cfg, &mut handle, &|_| {});
+        assert!(matches!(null_err, ServerFrame::Continue));
+
+        let go_away = handle_server_json(r#"{"goAway":{}}"#, &cfg, &mut handle, &|_| {});
+        assert!(matches!(
+            server_frame_stop(go_away),
+            Some((CoreError::Network { .. }, true))
+        ));
+
+        let fatal = handle_server_json(
+            r#"{"error":{"code":400,"message":"bad live frame"}}"#,
+            &cfg,
+            &mut handle,
+            &|_| {},
+        );
+        assert!(matches!(
+            server_frame_stop(fatal),
+            Some((CoreError::BadRequest { detail }, false)) if detail.contains("bad live frame")
+        ));
+
+        let retryable = handle_server_json(
+            r#"{"error":{"code":503,"message":"overloaded"}}"#,
+            &cfg,
+            &mut handle,
+            &|_| {},
+        );
+        assert!(matches!(
+            server_frame_stop(retryable),
+            Some((CoreError::Network { .. }, true))
+        ));
     }
 }
