@@ -252,3 +252,15 @@ ditulis di `FINAL_REPORT.md` setelah CI memberi bukti.
   GlobalScope/`!!`/blocking di main). Sapuan impor menemukan tepat
   dua impor tak terpakai di kode utama (nol di tes) — dihapus.
   Kelas temuan ini kini tertutup terverifikasi-habis.
+
+## Lanjutan — Audit B.8.4 putaran 5–6 BERSIH; konvergensi akhir (D43)
+
+- Putaran 5 (resource/konkurensi) dan putaran 6 (berkas belum terbaca +
+  sapuan nol ulang) keduanya **tanpa temuan** — syarat dua putaran
+  bersih berturut-turut terpenuhi; rangkaian enam putaran audit
+  sesi ini ditutup.
+- Konvergensi `main` (`b6d38c7`): Android Build, Rust Core CI, dan UI
+  checks hijau; APK release 5.902.512 bytes (run `50434144216`).
+  Tidak ada issue platform terbuka (#176 menunggu UI; #29 treaty;
+  #12/#17/#141 milik UI). DoD C.11 terpenuhi; blocker tersisa
+  eksternal (B-1/B-2/B-6/B-7 di BLOCKERS.md).
