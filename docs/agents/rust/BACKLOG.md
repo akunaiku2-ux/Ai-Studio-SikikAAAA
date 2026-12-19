@@ -3,8 +3,10 @@
 ## Tindak lanjut audit terkini (terbuka)
 
 - [ ] Audit setiap subbutir master prompt dengan bukti primer dan dua putaran audit bersih setelah perbaikan.
-- [ ] Tangani biaya kuadratik Markdown pada pending panjang serta biaya snapshot; ukur dan uji pola chunk adversarial.
-- [ ] Putuskan perbedaan literal pembatalan Flow/`CoreError.Cancelled(partialText)` dan uji semantik lintas boundary tanpa melanggar structured concurrency.
+- [x] Hindari pemindaian ulang newline pada baris panjang, dengan tes potongan UTF-8 dan referensi retroaktif (#247).
+- [ ] Tangani biaya parse ulang pending panjang serta biaya penyalinan snapshot; ukur keduanya secara terpisah dan kaji API delta kompatibel lewat B.6 bila diperlukan.
+- [x] Uji pembatalan kolektor, callback terlambat dan teks yang sudah dikonsumsi dengan fake native bridge (#248).
+- [ ] Putuskan perbedaan literal pembatalan Flow/`CoreError.Cancelled(partialText)` tanpa melanggar structured concurrency; tes fake tidak membuktikan penyelamatan teks yang belum dikonsumsi.
 - [x] Nonaktifkan replay otomatis POST Interactions/media (#235) dan `generateContent`/pembukaan stream (#240), dengan tes mock.
 - [ ] Audit keamanan retry endpoint lain secara menyeluruh; verifikasi layanan nyata tetap belum dilakukan.
 - [ ] Periksa CI release main terbaru, semua butir C.5 dan ukuran/ABI terhadap commit aktual; perbarui dokumen setelah terbukti.

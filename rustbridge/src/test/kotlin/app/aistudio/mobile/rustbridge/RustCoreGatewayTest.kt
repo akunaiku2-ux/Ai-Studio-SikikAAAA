@@ -24,6 +24,7 @@ import app.aistudio.mobile.contract.UploadEvent
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.async
+import kotlinx.coroutines.cancelAndJoin
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.yield
@@ -107,6 +108,49 @@ class RustCoreGatewayTest {
         assertTrue(events[1] is StreamEvent.ThoughtDelta)
         assertEquals("hello", (events[2] as StreamEvent.TextDelta).text)
         assertTrue(cancelled.get())
+    }
+
+    @Test
+    fun collectorCancellationKeepsConsumedTextAndCancelsNativeTask() = runTest {
+        var onEvent: ((FfiStreamEvent) -> Unit)? = null
+        var cancelCalls = 0
+        val fake = FakeNativeBridge(
+            onStream = { _, _, emit, onError, _ ->
+                onEvent = emit
+                object : TaskCanceller {
+                    override fun cancel() {
+                        cancelCalls++
+                        // Native cancellation can arrive after the collector has gone away.
+                        onError(CoreException.Cancelled("hello late"))
+                    }
+                }
+            },
+        )
+        val gw = RustCoreGateway(fake)
+        val text = StringBuilder()
+        var cancellation: CancellationException? = null
+        val job = launch {
+            try {
+                gw.streamGenerate(AuthContext(apiKey = "k"), GenerateRequest("m", contents = emptyList()))
+                    .collect { event ->
+                        if (event is StreamEvent.TextDelta) text.append(event.text)
+                    }
+            } catch (err: CancellationException) {
+                cancellation = err
+                throw err
+            }
+        }
+        testScheduler.runCurrent()
+        onEvent?.invoke(FfiStreamEvent.TextDelta("hello"))
+        testScheduler.runCurrent()
+        assertEquals("hello", text.toString())
+        job.cancelAndJoin()
+        onEvent?.invoke(FfiStreamEvent.TextDelta(" late"))
+        testScheduler.runCurrent()
+        assertTrue(job.isCancelled)
+        assertTrue(cancellation is CancellationException)
+        assertEquals(1, cancelCalls)
+        assertEquals("hello", text.toString())
     }
 
     @Test
