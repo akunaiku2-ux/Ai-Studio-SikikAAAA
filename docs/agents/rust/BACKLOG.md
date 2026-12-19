@@ -1,5 +1,16 @@
 # Backlog — Agen Rust
 
+## Tindak lanjut audit terkini (terbuka)
+
+- [ ] Audit setiap subbutir master prompt dengan bukti primer dan dua putaran audit bersih setelah perbaikan.
+- [ ] Tangani biaya kuadratik Markdown pada pending panjang serta biaya snapshot; ukur dan uji pola chunk adversarial.
+- [ ] Putuskan perbedaan literal pembatalan Flow/`CoreError.Cancelled(partialText)` dan uji semantik lintas boundary tanpa melanggar structured concurrency.
+- [ ] Audit idempotensi dan risiko tagihan retry `generateContent` dan pembukaan stream non-Interactions; PR #235 hanya menangani Interactions/media.
+- [ ] Periksa CI release main terbaru, semua butir C.5 dan ukuran/ABI terhadap commit aktual; perbarui dokumen setelah terbukti.
+- [ ] Verifikasi Live nyata dan perangkat di Issue #176 bila tersedia; jangan menutup berdasarkan mock.
+
+## Riwayat (bukan bukti DoD terkini)
+
 - [x] **T-01**: Simpan `MASTER_PROMPT_1_AGEN_RUST.md` di workspace & GitHub (`docs/agents/rust/`).
 - [x] **T-02**: Periksa `origin/main` dan bangun scaffold 6 modul Gradle + `:contract` v1 + stub minimal (Treaty B.3a).
 - [x] **T-03**: Riset wajib API Gemini & Drive per Desember 2026 + verifikasi versi crate/Android (`RESEARCH.md`, `DECISIONS.md`).

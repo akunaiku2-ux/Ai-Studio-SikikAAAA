@@ -1,5 +1,7 @@
 # Laporan Akhir — Agen 1 (Rust)
 
+> **Koreksi:** laporan ini mempertahankan bukti historis PR #186, bukan kesimpulan final untuk kode terkini. Audit baru menemukan butir terbuka; lihat [evaluasi terkini](EVALUASI_MASTER_PROMPT_TERKINI.md), `STATUS.md`, dan `BACKLOG.md`. DoD dan dua audit bersih pada baseline terbaru belum terbukti.
+
 **Status**: Selesai. Seluruh butir *Definition of Done* (C.8), konvergensi akhir `main` (B.8.10), dan tindak lanjut sisi RUST atas Issue `#176` (Amandemen `0003`, ADR-037) terpenuhi dan terverifikasi di `main` (commit kode RUST terbaru `4b681b2` — PR `#186`, **54 PR *merged*** sebelum PR docs closeout ini; `Rust Core CI` [`#50365356860`](https://github.com/akunaiku2-ux/Ai-Studio-SikikAAAA/actions/runs/50365356860) & `Android Build` [`#50365356881`](https://github.com/akunaiku2-ux/Ai-Studio-SikikAAAA/actions/runs/50365356881) lulus **4/4 `SUCCESS`** dengan `104/104` tes Rust `--locked`, `14/14` `RustCoreGatewayTest`, `libaistudio_core.so` release `4.192.832 byte` / ZIP `2.044.941 byte`, `rustbridge-release.aar` `2.526.835 byte`, dan `app-release-apk` `5.900.508 byte`; pemetaan audit klausul-demi-klausul tersedia di [`AUDIT_MASTER_PROMPT_KODE.md`](./AUDIT_MASTER_PROMPT_KODE.md)).
 
 ---
