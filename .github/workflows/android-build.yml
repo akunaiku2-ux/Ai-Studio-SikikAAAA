@@ -522,13 +522,14 @@ jobs:
         run: gitleaks git . --config docs/agents/platform/.gitleaks.toml --redact
 
   emulator-smoke:
-    # B-7 (D45): verifikasi runtime Android arm64 nyata via emulator, dispatch-only.
-    # macos-15 adalah host arm64 Apple Silicon: image arm64-v8a berjalan native
-    # (HVF), bukan emulasi silang x86 — APK arm64-only bisa benar-benar jalan,
-    # termasuk memuat libaistudio_core.so saat MainActivity dibuat AppModule.
+    # B-7 (D45): smoke runtime Android nyata, dispatch-only.
+    # Runner macOS ditolak setelah verifikasi log boot: HVF `HV_UNSUPPORTED`
+    # di semua label macOS (nested virtualization tak tersedia, Des 2026).
+    # Ubuntu KVM: image x86_64 google_apis menyertakan native bridge ARM
+    # sehingga APK arm64-only terpasang dan .so arm64 termuat via terjemahan.
     if: github.event_name == 'workflow_dispatch'
     name: Emulator Smoke (arm64, dispatch-only)
-    runs-on: macos-15
+    runs-on: ubuntu-latest
     timeout-minutes: 90
     permissions:
       contents: read
@@ -607,18 +608,18 @@ jobs:
           CMDTOOLS=$(find "$ANDROID_HOME/cmdline-tools" -name sdkmanager -type f | head -n 1 | xargs dirname)
           CMDTOOLS="${CMDTOOLS:-$ANDROID_HOME/cmdline-tools/latest/bin}"
           echo "cmdline-tools bin: $CMDTOOLS"
-          yes | "$CMDTOOLS/sdkmanager" --install "emulator" "system-images;android-35;google_apis;arm64-v8a" "platforms;android-35" > emulator-evidence/sdk-install.log 2>&1 || true
+          yes | "$CMDTOOLS/sdkmanager" --install "emulator" "system-images;android-35;google_apis;x86_64" "platforms;android-35" > emulator-evidence/sdk-install.log 2>&1 || true
           echo "--- emulator -accel-check ---"
           "$ANDROID_HOME/emulator/emulator" -accel-check 2>&1 | tee emulator-evidence/accel-check.txt || true
           head -n 6 emulator-evidence/accel-check.txt | while IFS= read -r line; do echo "::notice::accel-check: $line"; done || true
           export ANDROID_AVD_HOME="$RUNNER_TEMP/avd"
           mkdir -p "$ANDROID_AVD_HOME"
-          echo "no" | "$CMDTOOLS/avdmanager" create avd -n aistudio-arm64 -k "system-images;android-35;google_apis;arm64-v8a" --force > emulator-evidence/avd-create.log 2>&1 || true
+          echo "no" | "$CMDTOOLS/avdmanager" create avd -n aistudio-arm64 -k "system-images;android-35;google_apis;x86_64" --force > emulator-evidence/avd-create.log 2>&1 || true
           if ! "$CMDTOOLS/avdmanager" list avd | grep -q "aistudio-arm64"; then
             echo "::error::AVD gagal dibuat"; tail -n 40 emulator-evidence/avd-create.log; exit 1
           fi
           echo "::notice::AVD aistudio-arm64 siap, meluncurkan emulator"
-          nohup "$ANDROID_HOME/emulator/emulator" @aistudio-arm64 -port 5554 -no-window -gpu off -no-audio -no-snapshot -verbose -netdelay none -netspeed full > emulator-evidence/emulator-boot.log 2>&1 &
+          nohup "$ANDROID_HOME/emulator/emulator" @aistudio-arm64 -port 5554 -no-window -gpu swiftshader_indirect -no-audio -no-snapshot -netdelay none -netspeed full > emulator-evidence/emulator-boot.log 2>&1 &
           EMU_PID=$!
           trap 'kill $EMU_PID 2>/dev/null || true' EXIT
           echo "emulator pid=$EMU_PID"
@@ -649,6 +650,8 @@ jobs:
             exit 1
           fi
           sleep 5
+          adb shell getprop ro.dalvik.vm.native.bridge | tee emulator-evidence/native-bridge.txt
+          echo "::notice::native.bridge=$(adb shell getprop ro.dalvik.vm.native.bridge | tr -d '\r\n') abilist=$(adb shell getprop ro.product.cpu.abilist | tr -d '\r\n')"
           adb install -r app/build/outputs/apk/debug/app-debug.apk | tee emulator-evidence/install.txt
           adb shell am start -W -n app.aistudio.mobile/app.aistudio.mobile.MainActivity | tee emulator-evidence/cold-start.txt
           sleep 8
@@ -660,7 +663,7 @@ jobs:
           adb logcat -d > emulator-evidence/logcat-full.txt 2>/dev/null || true
           grep -E "AndroidRuntime|FATAL EXCEPTION" emulator-evidence/logcat-full.txt | head -n 100 > emulator-evidence/logcat-fatal.txt || true
           {
-            echo "### Emulator smoke manual (arm64-v8a, API 35, google_apis, macos-15)"
+            echo "### Emulator smoke manual (x86_64+native-bridge, API 35, google_apis, ubuntu-kvm)"
             echo "- sys.boot_completed: $boot"
             echo "- pid aplikasi setelah am start: ${pid:-TIDAK ADA}"
             echo "- connectedDebugAndroidTest exit: $test_exit"
