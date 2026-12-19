@@ -68,3 +68,6 @@ Galat chat, templat, artefak, pengaturan, dan status transfer JSON kini memakai 
 
 ### Pemulihan kegagalan membaca draf
 Jika pembacaan draf gagal, composer dan lampiran tidak diaktifkan serta draf kosong tidak ditulis menimpa data yang belum terbaca. UI menyediakan aksi muat ulang dan mengumumkan galat; tes Compose mencakup gagal lalu berhasil. Ini tidak menjamin keberhasilan provider atau mengatasi risiko snapshot penuh pada penyimpanan Platform (#204).
+
+### Giliran suara Live manual
+Sesudah Platform #202 dan Rust #206, setup menawarkan mode giliran suara manual secara opt-in. UI hanya menampilkan kontrol mulai/selesai pada channel yang mengaku mendukung, mengunci aksi selama permintaan berjalan, dan mencoba mengakhiri giliran terbuka sebelum menutup sesi (berbatas waktu). Katalog mensimulasikan batas giliran tanpa mikrofon/transport. Tes fake dan Compose bukan bukti interupsi server Gemini, resumption, audio fisik, TalkBack, atau perilaku perangkat; verifikasi end-to-end tetap terbuka pada #176.

@@ -112,4 +112,24 @@ class LiveFakeSessionTest {
         }
     }
 
+    @Test fun manualFakeRequiresPairedActivityForAudioAndRejectsClosedChannel() = runBlocking {
+        val live = FakeUiDependencies(CatalogScenario.NORMAL).live
+        val channel = live.start(LiveConfig(model = "demo-live", manualActivityDetection = true))
+        assertTrue(channel.supportsManualActivity)
+        try { channel.sendAudio(byteArrayOf(0, 0)); fail("Expected manual activity requirement") } catch (_: CoreError.BadRequest) { }
+        channel.beginActivity()
+        channel.beginActivity()
+        channel.sendAudio(byteArrayOf(0, 0))
+        assertTrue(channel.events.first() is LiveEvent.AudioChunk)
+        channel.endActivity()
+        channel.endActivity()
+        try { channel.sendAudio(byteArrayOf(0, 0)); fail("Expected closed turn rejection") } catch (_: CoreError.BadRequest) { }
+        channel.close()
+        try { channel.beginActivity(); fail("Expected closed channel rejection") } catch (_: CoreError.Network) { }
+        val automatic = live.start(LiveConfig(model = "demo-live"))
+        assertFalse(automatic.supportsManualActivity)
+        try { automatic.beginActivity(); fail("Expected unsupported rejection") } catch (_: CoreError.BadRequest) { }
+        automatic.close()
+    }
+
 }
