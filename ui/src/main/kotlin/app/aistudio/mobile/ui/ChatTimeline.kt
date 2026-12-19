@@ -24,9 +24,9 @@ internal data class ChatTimeline(
             .finish().copy(error = event.error)
     }
 
-    fun finish(): ChatTimeline = copy(pending = pending.map { it.copy(isStreaming = false) })
+    fun finish(): ChatTimeline = copy(pending = pending.map { it.copy(isStreaming = false) }).reconcile(history)
 
     private fun upsert(message: ChatMessage): ChatTimeline = copy(
         pending = (pending + message).associateBy { it.id }.values.toList(),
-    )
+    ).reconcile(history)
 }

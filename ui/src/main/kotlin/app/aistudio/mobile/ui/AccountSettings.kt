@@ -11,6 +11,7 @@ import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.input.PasswordVisualTransformation
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.unit.dp
+import app.aistudio.mobile.contract.CoreError
 import app.aistudio.mobile.contract.Account
 import app.aistudio.mobile.contract.DriveScopeMode
 import app.aistudio.mobile.contract.UiDependencies
@@ -40,7 +41,7 @@ internal fun AccountSettings(deps: UiDependencies, account: Account?) {
         coroutine.launch {
             try { action(); message = success }
             catch (e: CancellationException) { throw e }
-            catch (_: Exception) { error = true; message = R.string.settings_action_error }
+            catch (e: Exception) { error = true; message = settingsActionErrorMessage(e) }
             finally { pending = false }
         }
     }
@@ -117,4 +118,12 @@ internal fun accountSetupStep(account: Account?): AccountSetupStep = when {
     !account.hasApiKey -> AccountSetupStep.KEY
     !account.driveLinked -> AccountSetupStep.DRIVE
     else -> AccountSetupStep.READY
+}
+
+/** Map errors to safe actions without revealing credentials or provider error details. */
+internal fun settingsActionErrorMessage(error: Throwable): Int = when (error) {
+    is CoreError.Unauthorized, is CoreError.Forbidden -> R.string.settings_auth_error
+    is CoreError.Network, is CoreError.Timeout -> R.string.chat_network_error
+    is CoreError.RateLimited -> R.string.chat_quota_error
+    else -> R.string.settings_action_error
 }

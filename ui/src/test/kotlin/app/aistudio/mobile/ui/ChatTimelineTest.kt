@@ -41,4 +41,27 @@ class ChatTimelineTest {
             .apply(ChatUiEvent.Failure(CoreError.Timeout(), null))
         assertEquals(listOf(partial.copy(isStreaming = false)), state.visible)
     }
+    @Test fun historyAlreadyContainingEventDoesNotLeaveRedundantOverlay() {
+        val final = message("Complete", streaming = false)
+        val state = ChatTimeline().reconcile(listOf(final)).apply(ChatUiEvent.Message(final))
+        assertTrue(state.pending.isEmpty())
+        assertEquals(listOf(final), state.visible)
+    }
+
+    @Test fun finishingPrunesOverlayAlreadyCommittedAsFinal() {
+        val streaming = message("Complete", streaming = true)
+        val final = streaming.copy(isStreaming = false)
+        val state = ChatTimeline().apply(ChatUiEvent.Message(streaming)).reconcile(listOf(final)).finish()
+        assertTrue(state.pending.isEmpty())
+        assertEquals(listOf(final), state.visible)
+    }
+
+    @Test fun eventNewerThanHistoryKeepsItsOverlay() {
+        val old = message("Part")
+        val next = message("Partial")
+        val state = ChatTimeline().reconcile(listOf(old)).apply(ChatUiEvent.Message(next))
+        assertEquals(listOf(next), state.pending)
+        assertEquals(listOf(next), state.visible)
+    }
+
 }

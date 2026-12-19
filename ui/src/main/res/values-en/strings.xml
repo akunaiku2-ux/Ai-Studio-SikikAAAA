@@ -255,4 +255,6 @@
     <string name="run_capability_unknown">Model support is not confirmed. Saved values are preserved.</string>
     <string name="templates_changed">The template changed or is unavailable. Close and reopen it to review the latest version; copy your edits first if needed.</string>
     <string name="media_result_heading">Media result %1$d</string>
+    <string name="templates_snapshot_unavailable">The original version could not be restored. Close and reopen the template before editing it.</string>
+    <string name="settings_auth_error">Access denied. Check your account, API key, or Drive permissions, then try again.</string>
 </resources>
