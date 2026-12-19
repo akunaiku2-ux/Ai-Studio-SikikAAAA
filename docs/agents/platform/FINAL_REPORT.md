@@ -747,19 +747,34 @@ dihapus pemiliknya tidak terhidupkan kembali, pembatalan pra-jalan, dan draf yan
 selamat melewati finalisasi stream dengan judul otomatis tetap
 terbentuk.
 
-## Addendum-24 — B-7: smoke emulator arm64 via dispatch (D45)
+## Addendum-24 — B-7: smoke emulator via dispatch (D45)
 
-Job `emulator-smoke` di `android-build.yml` (hanya `workflow_dispatch`)
-memanfaatkan runner `macos-15` arm64 Apple Silicon, tempat image
-`arm64-v8a` emulator berjalan native lewat Hypervisor.framework —
-tidak lagi emulasi qemu silang yang rapuh di x86_64 (penolakan D20).
-Alurnya: bangun Rust debug + APK debug (`.so` arm64 sungguhan),
-pasang di emulator API 35 `google_apis`, ukur cold start
-`am start -W`, pastikan proses hidup, lalu
-`connectedDebugAndroidTest` menjalankan `MainActivitySmokeTest` —
-satu-satunya tes yang melewati jalur produksi penuh (Hilt graph di
-`AiStudioApplication` → `RustCoreFactory.create` memuat
-`libaistudio_core.so` di runtime Android nyata → Room → compose root).
-Logcat penuh dan laporan instrumentasi terunggah sebagai artefak
-`emulator-smoke-evidence`. B-7 kini menyisakan hanya perangkat fisik
+Ruang kemungkinan dipetakan secara empiris oleh enam dispatch
+percobaan sebelum jalur yang benar ditemukan. Runner macOS
+(`macos-14` pensiun; `macos-latest`/macOS 26 dan `macos-15`) menolak
+boot arm64 dengan `HVF error: HV_UNSUPPORTED` dari log boot emulator
+sendiri — nested virtualization tidak tersedia di host GitHub per
+Desember 2026. Boot-wait action emulator-runner timeout tanpa
+visibilitas; emulator 37.x juga menolak flag lama
+`-no-boot-animation`; shell default GitHub (`bash -e`) sempat
+mematikan skrip manual pada kegagalan pertama. Jalur terbukti: job
+`emulator-smoke` (hanya `workflow_dispatch`) di `ubuntu-latest` —
+`chmod 666 /dev/kvm` (accel-check: "KVM version 12 is installed and
+usable"), emulator dikelola manual dalam skrip dengan tunggu
+berbatas dan telemetri anotasi per tahap — menjalankan image
+`x86_64` API 35 `google_apis` yang menyertakan native bridge
+(`libndk_translation.so`, `abilist=x86_64,arm64-v8a`), sehingga APK
+arm64-only terpasang dan `libaistudio_core.so` termuat lewat
+terjemahan ARM. Run bukti `50537814941` **success**: boot_completed
+dalam 6 iterasi (~60 dtk), cold start `am start -W` TotalTime
+5429 ms (angka emulator KVM+terjemahan, bukan angka perangkat),
+proses hidup, dan `MainActivitySmokeTest` hijau via
+`connectedDebugAndroidTest` — pertama kalinya jalur produksi penuh
+(Hilt di `AiStudioApplication` → `RustCoreFactory.create` → Room →
+compose root) tereksekusi di runtime Android nyata. Job build PR
+kini juga mengompilasi `assembleDebugAndroidTest` agar regresi
+kompilasi tes instrumentasi tertangkap di CI biasa, dengan error
+`e:` tampil di komentar diagnostik PR. Artefak
+`emulator-smoke-evidence` memuat log boot, logcat, dan laporan
+instrumentasi. B-7 kini menyisakan hanya perangkat fisik
 (infrastruktur pemilik); bukti login/sync akun nyata tetap B-1/B-6.

@@ -275,9 +275,11 @@ ditulis di `FINAL_REPORT.md` setelah CI memberi bukti.
 
 ## Lanjutan — B-7 smoke emulator arm64 (D45)
 
-- Job `emulator-smoke` (workflow_dispatch, macos-15/HVF native arm64)
+- Job `emulator-smoke` (workflow_dispatch, Ubuntu KVM + image x86_64
+  native bridge; macOS HVF terbukti `HV_UNSUPPORTED` di semua label)
   memasang APK debug arm64-only di emulator API 35, mengukur cold
-  start, dan menjalankan smoke launch `MainActivity` nyata
-  (`MainActivitySmokeTest`) — verifikasi runtime + native-load yang
-  sebelumnya mustahil di CI x86_64. Perangkat fisik tetap ranah
+  start (run bukti `50537814941`: TotalTime 5429 ms emulator), dan
+  menjalankan smoke launch `MainActivity` nyata
+  (`MainActivitySmokeTest` hijau) — verifikasi runtime + native-load
+  yang sebelumnya mustahil di CI. Perangkat fisik tetap ranah
   pemilik (B-7c).

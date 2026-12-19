@@ -673,7 +673,7 @@ jobs:
           ./gradlew :app:connectedDebugAndroidTest -PskipRustBuild 2>&1 | tee emulator-evidence/connected-test.log
           test_exit=${PIPESTATUS[0]}
           adb logcat -d > emulator-evidence/logcat-full.txt 2>/dev/null || true
-          grep -E "AndroidRuntime|FATAL EXCEPTION" emulator-evidence/logcat-full.txt | head -n 100 > emulator-evidence/logcat-fatal.txt || true
+          grep -E "FATAL EXCEPTION" emulator-evidence/logcat-full.txt | head -n 100 > emulator-evidence/logcat-fatal.txt || true
           grep -E "TotalTime|WaitTime" emulator-evidence/cold-start.txt | while IFS= read -r line; do echo "::notice::coldstart: $line"; done || true
           head -n 12 emulator-evidence/logcat-fatal.txt | while IFS= read -r line; do echo "::error::logcat: $line"; done || true
           grep -E "^e: " emulator-evidence/connected-test.log | tail -n 20 | while IFS= read -r line; do echo "::error::compile: $line"; done || true

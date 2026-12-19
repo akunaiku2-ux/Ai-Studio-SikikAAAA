@@ -975,15 +975,28 @@ jaminan diberikan konstruksi UPDATE tunggal ter-scope.
 ## D45 — Smoke emulator arm64 via workflow_dispatch (B-7 ditutup sebagian)
 
 Keputusan D20 menolak image arm64 di runner x86_64 (emulasi qemu murni,
-boot >10 menit, rapuh sebagai gerbang CI). Host `macos-15` GitHub adalah
-arm64 Apple Silicon: image `arm64-v8a` (API 35, google_apis) berjalan
-native dengan HVF, sehingga APK arm64-only dapat benar-benar diinstal
-dan dijalankan — termasuk jalur produksi penuh MainActivity → Hilt →
-`RustCoreFactory.create` (memuat `libaistudio_core.so`) → Room. Job
-`emulator-smoke` di `android-build.yml` hanya berjalan dari
-`workflow_dispatch` (biaya runner macOS dibatasi), memasang APK debug,
-mengukur cold start `am start -W`, memverifikasi proses hidup, lalu
-menjalankan `MainActivitySmokeTest` via `connectedDebugAndroidTest`;
-logcat dan laporan terunggah sebagai artefak. Job dispatch adalah
-verifikasi manual terjadwal, bukan penahan merge PR. B-7 menyisakan
-hanya perangkat fisik nyata (infrastruktur pemilik proyek).
+boot >10 menit, rapuh sebagai gerbang CI). Jalur macOS ternyata jalan
+buntu: enam dispatch percobaan membuktikan semua label macOS menolak
+boot arm64 dengan `HVF error: HV_UNSUPPORTED` (nested virtualization
+tidak tersedia di host GitHub per Desember 2026; terbaca dari log boot
+emulator sendiri, bukan tebakan). Jalur yang terbukti berhasil adalah
+`ubuntu-latest` + KVM (`sudo chmod 666 /dev/kvm`; accel-check:
+"KVM version 12 is installed and usable") menjalankan image `x86_64`
+API 35 `google_apis` yang menyertakan native bridge ARM
+(`libndk_translation.so`, `abilist=x86_64,arm64-v8a`): APK arm64-only
+terpasang dan `libaistudio_core.so` termuat lewat terjemahan, sehingga
+jalur produksi penuh MainActivity → Hilt → `RustCoreFactory.create` →
+Room benar-benar tereksekusi di runtime Android nyata. Emulator
+dikelola manual dalam skrip workflow (boot-wait action
+emulator-runner terbukti timeout tanpa visibilitas penyebab; emulator
+37.x juga menolak flag lama `-no-boot-animation`), dengan tunggu
+berbatas dan telemetri per tahap sebagai anotasi CI. Job
+`emulator-smoke` hanya berjalan dari `workflow_dispatch`: pasang APK
+debug, ukur cold start `am start -W`, verifikasi proses hidup, lalu
+`connectedDebugAndroidTest` menjalankan `MainActivitySmokeTest`;
+logcat dan laporan terunggah sebagai artefak. Run bukti pertama:
+`50537814941` success (boot ~60 dtk; cold start TotalTime 5429 ms —
+angka emulator, bukan perangkat). Job build PR juga kini mengompilasi
+`assembleDebugAndroidTest`. Job dispatch adalah verifikasi manual
+terjadwal, bukan penahan merge PR. B-7 menyisakan hanya perangkat
+fisik nyata (infrastruktur pemilik proyek).
