@@ -236,3 +236,12 @@ ditulis di `FINAL_REPORT.md` setelah CI memberi bukti.
   diperbaiki: langkah diagnostik CI yang kembali `always()` (melawan
   keputusan D24) dibatasi `failure()` lagi, dan dua entri katalog mati
   (`androidx-compose-ui`, `androidx-junit` + versinya) dihapus.
+
+## Lanjutan — Audit B.8.4 putaran 3 (D41)
+
+- Sudut baru disapu bersih: metode default kontrak, pemakaian fungsi
+  lintas modul, cakupan field codec, bahasa pesan error, ketiadaan
+  log/pola rahasia, aturan backup, rantai migrasi 1→4. Temuan tunggal
+  berupa dua helper mati (`AuthProvider.activeAuth`,
+  `AccountRepositoryImpl.webClientId`) dihapus; permukaan onboarding
+  `PlatformFactory.setOnboardingWebClientId` dipertahankan untuk UI.

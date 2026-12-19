@@ -676,3 +676,19 @@ setelah pemindaian seluruh skrip build membuktikan tak ada pemakainya.
 Putaran 1 dan 2 masing-masing menghasilkan temuan yang kini sudah
 dikerjakan; sesuai protokol B.8.4, dua putaran bersih berturut-turut
 tetap wajib sebelum penutupan — dihitung ulang dari putaran berikutnya.
+
+## Addendum-20 — Audit B.8.4 putaran 3: dua helper mati (D41)
+
+Putaran audit ketiga menyapu sudut yang belum disentuh dua putaran
+sebelumnya dan hampir seluruhnya bersih: satu-satunya metode default
+kontrak adalah `beginActivity`/`endActivity` treaty 0003 yang sudah
+dioverride platform; codec Room menjangkau seluruh field kelas kontrak
+dengan tes round-trip; seluruh pesan error berbahasa Indonesia; tidak
+ada logging dan tidak ada pola rahasia di kode produksi; aturan backup
+tertutup total; rantai migrasi Room 1→2→3→4 lengkap. Temuan tunggal:
+dua helper tanpa pemanggil di seluruh repositori — `AuthProvider.
+activeAuth()` dan `AccountRepositoryImpl.webClientId()` — dihapus.
+`PlatformFactory.setOnboardingWebClientId` dipertahankan sebagai
+permukaan API onboarding untuk UI (C.2.3). Karena putaran ini masih
+menghasilkan temuan (sekecil apa pun), hitungan dua putaran bersih
+berturut-turut dimulai lagi dari putaran berikutnya.

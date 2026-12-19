@@ -15,7 +15,4 @@ class AuthProvider(
         apiKey = secureStore.get(accountId, SecureStore.FIELD_API_KEY),
         driveAccessToken = secureStore.get(accountId, SecureStore.FIELD_DRIVE_TOKEN),
     )
-
-    suspend fun activeAuth(): AuthContext? =
-        activeAccountId()?.let { authFor(it) }
 }

@@ -346,7 +346,11 @@ uji 7 hari), AGP 9.5 treaty (Issue #29), instrumentasi emulator (B-7).
       langkah diagnostik CI `always()` → `failure()` (maksud D24),
       entri katalog mati `androidx-compose-ui` + `androidx-junit`
       dihapus (D40).
-- [ ] Putaran audit 3 dan 4 atas `main` hasil D40 — wajib **dua
+- [x] Putaran audit 3 atas `main` hasil D40 (sudut baru: default
+      kontrak, pemakaian fungsi, codec, pesan error, backup, migrasi)
+      — bersih kecuali dua helper mati yang dihapus
+      (`AuthProvider.activeAuth`, `AccountRepositoryImpl.webClientId`)
+      (D41). `setOnboardingWebClientId` dipertahankan sebagai API UI.
+- [ ] Putaran audit 4 dan 5 atas `main` hasil D41 — wajib **dua
       putaran berturut-turut tanpa temuan** (B.8.4) sebelum
-      konvergensi akhir; putaran 1–2 menghasilkan temuan yang sudah
-      dikerjakan, sehingga hitungan bersih dimulai dari putaran 3.
+      konvergensi akhir; hitungan bersih dimulai dari putaran 4.

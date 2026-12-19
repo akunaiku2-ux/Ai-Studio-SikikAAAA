@@ -855,3 +855,28 @@ Temuan (minor, higiene) dan perbaikan:
   `androidxJunit` — dihapus (B.8.7). Modul UI memperoleh Compose lewat
   BOM di katalognya sendiri; tes platform/app memakai Robolectric +
   androidx.test:core.
+
+## D41 — Penghapusan dua helper mati (Audit B.8.4 putaran 3, B.8.7)
+
+Konteks: putaran audit ketiga menyapu sudut yang belum disentuh dua
+putaran sebelumnya — metode default kontrak (hanya `beginActivity`/
+`endActivity` treaty 0003, keduanya sudah dioverride platform),
+fungsi platform tanpa pemanggil di seluruh modul (termasuk UI dan
+tes), cakupan field codec terhadap kelas kontrak, bahasa pesan error,
+aturan backup, dan rantai migrasi Room. Sisanya bersih: codec
+menjangkau seluruh field `Part`/`RunSettings`/`ToolsConfig`/
+`UsageInfo`/`Citation` dengan tes round-trip, semua pesan error
+berbahasa Indonesia, tidak ada `Log` dan tidak ada pola rahasia di
+kode, backup tertutup total, rantai migrasi 1→2→3→4 lengkap.
+
+Dihapus (nol pemakai terverifikasi di main, tes, dan modul UI):
+- `AuthProvider.activeAuth()` — kemudahan yang tak pernah dipanggil;
+  pemakai selalu memakai `activeAccountId()` + `authFor(id)` sendiri.
+- `AccountRepositoryImpl.webClientId()` — metode publik di luar
+  antarmuka kontrak tanpa pemanggil; resolusi client ID tetap lewat
+  `WebClientIdResolver` langsung di titik pakai dan factory.
+
+Dipertahankan dengan sengaja: `PlatformFactory.setOnboardingWebClientId`
+— titik tulis API publik untuk jalur fallback onboarding C.2.3 yang
+konsumennya adalah layar onboarding UI (backlog UI #12); bukan kode
+mati melainkan permukaan integrasi antarmuka yang disediakan treaty.
