@@ -290,6 +290,26 @@ jobs:
             echo "::warning title=LiveManualInterruption::not confirmed (may be inconclusive; raw output withheld)"
           fi
 
+      - name: Optional manual Live resumption smoke (push to main)
+        if: github.event_name == 'push'
+        env:
+          GEMINI_API_KEY: ${{ secrets.GEMINI_API_KEY }}
+          GEMINI_LIVE_MODEL: ${{ vars.GEMINI_LIVE_MODEL }}
+          GEMINI_LIVE_RESUME_TEST: ${{ vars.GEMINI_LIVE_RESUME_TEST }}
+        run: |
+          set -uo pipefail
+          if [[ -z "${GEMINI_API_KEY:-}" || -z "${GEMINI_LIVE_MODEL:-}" || "${GEMINI_LIVE_RESUME_TEST:-}" != true ]]; then
+            echo "::notice title=LiveManualResumption::skipped (key, model, or explicit opt-in not configured)"
+            exit 0
+          fi
+          if cargo test --locked --manifest-path rust-core/Cargo.toml \
+            live_manual_resumption_smoke_optional -- --ignored >/tmp/live_resumption_smoke.log 2>&1 && \
+            grep -Eq '^test .*live_manual_resumption_smoke_optional \.\.\. ok$' /tmp/live_resumption_smoke.log; then
+            echo "::notice title=LiveManualResumption::passed (forced reconnect and fixed context phrase observed)"
+          else
+            echo "::warning title=LiveManualResumption::not confirmed (may be inconclusive; raw output withheld)"
+          fi
+
   android-bridge:
     name: Android arm64-v8a Build & Rustbridge Tests
     runs-on: ubuntu-latest
