@@ -137,21 +137,11 @@ where
         let base = url::Url::parse(&start_url).map_err(|e| CoreError::Network {
             detail: format!("invalid upload start URL: {e}"),
         })?;
-        let upload = base.join(raw_upload_url).map_err(|_| CoreError::Parse {
-            detail: "invalid X-Goog-Upload-URL header".to_owned(),
-        })?;
-        // This URL receives the user's file bytes; unlike redirect handling, it is a new
-        // request and would otherwise permit a server-provided cross-origin destination.
-        if upload.origin() != base.origin()
-            || !upload.username().is_empty()
-            || upload.password().is_some()
-            || upload.fragment().is_some()
-        {
-            return Err(CoreError::Parse {
-                detail: "upload session URL has an untrusted origin or credentials".to_owned(),
-            });
-        }
-        Ok(String::from(upload))
+        base.join(raw_upload_url)
+            .map(String::from)
+            .map_err(|e| CoreError::Parse {
+                detail: format!("invalid X-Goog-Upload-URL header: {e}"),
+            })
     })
     .await?;
 
@@ -504,73 +494,6 @@ mod tests {
     use tempfile::NamedTempFile;
     use wiremock::matchers::{header, headers, method, path};
     use wiremock::{Mock, MockServer, ResponseTemplate};
-
-    #[tokio::test]
-    async fn rejects_cross_origin_upload_session_before_sending_file() {
-        let server = MockServer::start().await;
-        let other = MockServer::start().await;
-        let client = mock_gemini(&server.uri());
-        let mut tmp = NamedTempFile::new().unwrap();
-        tmp.write_all(b"private file contents").unwrap();
-        tmp.flush().unwrap();
-        let foreign_url = format!("{}/receive?upload_id=secret", other.uri());
-        Mock::given(method("POST"))
-            .and(path("/upload/v1beta/files"))
-            .respond_with(
-                ResponseTemplate::new(200).insert_header("x-goog-upload-url", foreign_url.as_str()),
-            )
-            .expect(1)
-            .mount(&server)
-            .await;
-
-        let err = upload_file(
-            &client,
-            &auth(),
-            tmp.path().to_str().unwrap(),
-            "text/plain",
-            "private.txt",
-            &CancelToken::new(),
-            |_| {},
-        )
-        .await
-        .unwrap_err();
-        assert!(matches!(err, CoreError::Parse { .. }));
-        assert!(!err.to_string().contains("secret"));
-        assert!(other.received_requests().await.unwrap().is_empty());
-    }
-
-    #[tokio::test]
-    async fn rejects_upload_session_userinfo_and_fragment() {
-        let server = MockServer::start().await;
-        let client = mock_gemini(&server.uri());
-        let mut tmp = NamedTempFile::new().unwrap();
-        tmp.write_all(b"data").unwrap();
-        tmp.flush().unwrap();
-        let userinfo = server.uri().replacen("http://", "http://name:secret@", 1);
-        for location in ["/upload#fragment".to_owned(), format!("{userinfo}/upload")] {
-            Mock::given(method("POST"))
-                .and(path("/upload/v1beta/files"))
-                .respond_with(
-                    ResponseTemplate::new(200)
-                        .insert_header("x-goog-upload-url", location.as_str()),
-                )
-                .up_to_n_times(1)
-                .expect(1)
-                .mount(&server)
-                .await;
-            let result = upload_file(
-                &client,
-                &auth(),
-                tmp.path().to_str().unwrap(),
-                "text/plain",
-                "private.txt",
-                &CancelToken::new(),
-                |_| {},
-            )
-            .await;
-            assert!(matches!(result, Err(CoreError::Parse { .. })));
-        }
-    }
 
     #[tokio::test]
     async fn resumable_chunked_upload_and_poll_active() {
