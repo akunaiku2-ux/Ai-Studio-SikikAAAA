@@ -16,7 +16,7 @@ use tokio::io::{AsyncReadExt, AsyncSeekExt};
 use crate::error::{CoreError, CoreResult};
 use crate::gemini::wire::validate_resource_name;
 use crate::gemini::{sleep_or_cancel, GeminiClient, API_KEY_HEADER};
-use crate::runtime::{compute_retry_delay, with_retry};
+use crate::runtime::compute_retry_delay;
 use crate::types::{CancelToken, FfiAuthContext, FfiUploadEvent};
 
 pub async fn upload_file<F>(
@@ -102,7 +102,9 @@ where
     // 1. Initiate resumable upload session.
     let start_url = format!("{}/upload/v1beta/files", client.cfg.gemini_base_url);
     let init_body = json!({ "file": { "displayName": display_name } });
-    let upload_url = with_retry(&client.cfg, || async {
+    // Starting a resumable session creates server-side state. A timeout or 5xx does not
+    // prove that no session was created, so never replay this initial POST automatically.
+    let upload_url = {
         let resp = client
             .http
             .post(&start_url)
@@ -142,8 +144,7 @@ where
             .map_err(|e| CoreError::Parse {
                 detail: format!("invalid X-Goog-Upload-URL header: {e}"),
             })
-    })
-    .await?;
+    }?;
 
     on_event(FfiUploadEvent::Progress {
         sent_bytes: 0,
@@ -494,6 +495,35 @@ mod tests {
     use tempfile::NamedTempFile;
     use wiremock::matchers::{header, headers, method, path};
     use wiremock::{Mock, MockServer, ResponseTemplate};
+
+    #[tokio::test]
+    async fn upload_session_start_is_not_replayed_after_server_error() {
+        let server = MockServer::start().await;
+        let client = mock_gemini(&server.uri());
+        let mut tmp = NamedTempFile::new().unwrap();
+        tmp.write_all(b"hello").unwrap();
+        tmp.flush().unwrap();
+        Mock::given(method("POST"))
+            .and(path("/upload/v1beta/files"))
+            .and(header("x-goog-upload-command", "start"))
+            .respond_with(ResponseTemplate::new(503))
+            .expect(1)
+            .mount(&server)
+            .await;
+
+        let result = upload_file(
+            &client,
+            &auth(),
+            tmp.path().to_str().unwrap(),
+            "text/plain",
+            "demo.txt",
+            &CancelToken::new(),
+            |_| {},
+        )
+        .await;
+        assert!(matches!(result, Err(CoreError::Network { .. })));
+        assert_eq!(server.received_requests().await.unwrap().len(), 1);
+    }
 
     #[tokio::test]
     async fn resumable_chunked_upload_and_poll_active() {
