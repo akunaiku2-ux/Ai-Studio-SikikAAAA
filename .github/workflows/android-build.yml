@@ -664,6 +664,22 @@ jobs:
           test_exit=${PIPESTATUS[0]}
           adb logcat -d > emulator-evidence/logcat-full.txt 2>/dev/null || true
           grep -E "AndroidRuntime|FATAL EXCEPTION" emulator-evidence/logcat-full.txt | head -n 100 > emulator-evidence/logcat-fatal.txt || true
+          grep -E "TotalTime|WaitTime" emulator-evidence/cold-start.txt | while IFS= read -r line; do echo "::notice::coldstart: $line"; done || true
+          head -n 12 emulator-evidence/logcat-fatal.txt | while IFS= read -r line; do echo "::error::logcat: $line"; done || true
+          grep -E "FAILURE|FAILED|What went wrong|error:|AssertionError|INSTALL_|tests completed" emulator-evidence/connected-test.log | tail -n 15 | while IFS= read -r line; do echo "::error::connected: $line"; done || true
+          python3 - <<'PYEOF'
+          import glob, xml.etree.ElementTree as ET
+          for f in glob.glob("app/build/outputs/androidTest-results/**/*.xml", recursive=True):
+              try:
+                  root = ET.parse(f).getroot()
+              except Exception:
+                  continue
+              for tc in root.iter("testcase"):
+                  for ch in list(tc):
+                      if ch.tag in ("failure", "error"):
+                          msg = (ch.get("message") or "")[:280].replace("\n", " ")
+                          print("::error::androidTest %s.%s: %s" % (tc.get("classname"), tc.get("name"), msg))
+          PYEOF
           {
             echo "### Emulator smoke manual (x86_64+native-bridge, API 35, google_apis, ubuntu-kvm)"
             echo "- sys.boot_completed: $boot"
