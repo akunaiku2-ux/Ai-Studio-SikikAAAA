@@ -11,6 +11,8 @@ import androidx.compose.runtime.*
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.unit.dp
 import app.aistudio.mobile.contract.ChatRepository
 import app.aistudio.mobile.contract.PromptTemplate
@@ -78,13 +80,16 @@ private fun AccountTemplatesScreen(deps: UiDependencies, onBack: () -> Unit, ope
                     Column(Modifier.fillMaxWidth().padding(12.dp)) {
                         Text(template.title, style = MaterialTheme.typography.titleMedium)
                         if (template.category.isNotBlank()) Text(template.category)
+                        val applyDescription = stringResource(R.string.templates_apply_named, template.title)
+                        val editDescription = stringResource(R.string.templates_edit_named, template.title)
+                        val deleteDescription = stringResource(R.string.templates_delete_named, template.title)
                         Row(Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(4.dp)) {
-                            TextButton(enabled = model != null && !busy, onClick = {
+                            TextButton(modifier = Modifier.semantics { contentDescription = applyDescription }, enabled = model != null && !busy, onClick = {
                                 val selected = model ?: return@TextButton
                                 perform { openChat(applyPromptTemplate(deps.chats, selected.id, template)) }
                             }) { Text(stringResource(R.string.templates_apply)) }
-                            TextButton(enabled = !busy, onClick = { editor = template.id }) { Text(stringResource(R.string.templates_edit)) }
-                            TextButton(enabled = !busy, onClick = { deleteId = template.id }) { Text(stringResource(R.string.attachment_remove)) }
+                            TextButton(modifier = Modifier.semantics { contentDescription = editDescription }, enabled = !busy, onClick = { editor = template.id }) { Text(stringResource(R.string.templates_edit)) }
+                            TextButton(modifier = Modifier.semantics { contentDescription = deleteDescription }, enabled = !busy, onClick = { deleteId = template.id }) { Text(stringResource(R.string.attachment_remove)) }
                         }
                     }
                 }
@@ -101,6 +106,7 @@ private fun AccountTemplatesScreen(deps: UiDependencies, onBack: () -> Unit, ope
     deleteId?.let { id ->
         AlertDialog(onDismissRequest = { if (!busy) deleteId = null },
             title = { Text(stringResource(R.string.templates_confirm_delete)) },
+            text = { templates.firstOrNull { it.id == id }?.let { Text(stringResource(R.string.templates_delete_target, it.title)) } },
             confirmButton = { TextButton(enabled = !busy, onClick = { perform { deps.templates.delete(id); deleteId = null } }) {
                 Text(stringResource(R.string.attachment_remove))
             } },

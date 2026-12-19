@@ -2,7 +2,12 @@ package app.aistudio.mobile.ui
 
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.SemanticsProperties
+import androidx.compose.ui.test.SemanticsMatcher
+import androidx.compose.ui.test.assert
 import androidx.compose.ui.test.assertIsDisplayed
+import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.hasClickAction
 import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.junit4.createComposeRule
@@ -24,6 +29,25 @@ import org.robolectric.annotation.Config
 class TemplateAccessibilityTest {
     @get:Rule val compose = createComposeRule()
     private fun text(id: Int) = RuntimeEnvironment.getApplication().getString(id)
+
+    @Test fun eachTemplatesActionsIdentifyTheirTargetAndConfirmationNamesIt() {
+        val deps = FakeUiDependencies(CatalogScenario.NORMAL, includeBuiltins = false)
+        runBlocking {
+            deps.templates.save(PromptTemplate("a", "Alpha", "", null, "First", RunSettings()))
+            deps.templates.save(PromptTemplate("b", "Beta", "", null, "Second", RunSettings()))
+        }
+        val resources = RuntimeEnvironment.getApplication().resources
+        compose.setContent { PromptTemplatesScreen(deps, onBack = {}, openChat = {}) }
+        for (title in listOf("Alpha", "Beta")) {
+            for (id in listOf(R.string.templates_apply_named, R.string.templates_edit_named, R.string.templates_delete_named)) {
+                compose.onNodeWithContentDescription(resources.getString(id, title)).performScrollTo()
+                    .assert(SemanticsMatcher.expectValue(SemanticsProperties.Role, Role.Button))
+            }
+        }
+        compose.onNodeWithContentDescription(resources.getString(R.string.templates_delete_named, "Beta"))
+            .performScrollTo().performClick()
+        compose.onNode(hasText(resources.getString(R.string.templates_delete_target, "Beta"))).assertIsDisplayed()
+    }
 
     @Test fun templateActionsRemainReachableAtDoubleFontScale() {
         val deps = FakeUiDependencies(CatalogScenario.NORMAL, includeBuiltins = false)
