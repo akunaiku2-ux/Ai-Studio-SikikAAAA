@@ -116,7 +116,7 @@ private fun AccountPrompts(deps: UiDependencies, accountId: String, appliedSessi
                         onClick = { scope.launch { drawer.close(); navigate(StudioDestination.TEMPLATES) } })
                 }
                 item(key = "mode-artifacts") {
-                    val id = sessionId
+                    val id = activeSession?.id
                     if (id == null) TextButton(onClick = {}, enabled = false,
                         modifier = Modifier.fillMaxWidth().heightIn(min = 56.dp)) {
                         Text(stringResource(R.string.artifacts_title), Modifier.fillMaxWidth().padding(start = 16.dp))
@@ -125,7 +125,7 @@ private fun AccountPrompts(deps: UiDependencies, accountId: String, appliedSessi
                 }
                 item(key = "mode-settings") {
                     NavigationDrawerItem(label = { Text(stringResource(R.string.settings_account)) }, selected = false,
-                        onClick = { scope.launch { drawer.close(); openSettings(sessionId) } })
+                        onClick = { scope.launch { drawer.close(); openSettings(activeSession?.id) } })
                 }
                 item(key = "history-search") {
                     OutlinedTextField(search, { search = it }, Modifier.fillMaxWidth().padding(16.dp), singleLine = true,
@@ -187,7 +187,9 @@ private fun AccountPrompts(deps: UiDependencies, accountId: String, appliedSessi
             Column(Modifier.fillMaxSize().padding(padding).imePadding()) {
                 error?.let { Text(stringResource(it), color = MaterialTheme.colorScheme.error) }
                 val id = sessionId
-                if (id == null) {
+                // Saved selection can outlive a deleted session or a signed-out account.
+                // Do not restore its composer until the active account actually owns it.
+                if (id == null || activeSession == null) {
                     Text(stringResource(if (model == null) R.string.chat_no_models else R.string.chat_start),
                         Modifier.padding(24.dp))
                 } else key(id) {
@@ -302,6 +304,7 @@ private fun ColumnScope.ActiveChat(
 
     LaunchedEffect(chats, sessionId) {
         chats.messages(sessionId).catch { fault = it.chatError() }.collect { messages ->
+            coroutineContext.ensureActive()
             messages.forEach { message -> acknowledge(message); observe(message) }
             timeline = timeline.reconcile(messages)
             val visibleIds = timeline.visible.mapTo(mutableSetOf()) { it.id }
@@ -311,7 +314,9 @@ private fun ColumnScope.ActiveChat(
     }
     LaunchedEffect(chats, sessionId) {
         if (draft == null) try {
-            draft = chats.loadDraft(sessionId)
+            val loaded = chats.loadDraft(sessionId)
+            coroutineContext.ensureActive()
+            draft = loaded
         } catch (e: CancellationException) {
             throw e
         } catch (e: Exception) {
@@ -321,6 +326,7 @@ private fun ColumnScope.ActiveChat(
         // Serialize writes; cancelling an in-flight write can otherwise leave an older draft persisted.
         snapshotFlow { draft }.collect { value ->
             if (value != null) try {
+                coroutineContext.ensureActive()
                 chats.saveDraft(sessionId, value)
             } catch (e: CancellationException) {
                 throw e
@@ -335,7 +341,9 @@ private fun ColumnScope.ActiveChat(
         if (text.isNotBlank()) {
             delay(400)
             try {
-                tokens = chats.countTokens(sessionId, text).totalTokens
+                val count = chats.countTokens(sessionId, text).totalTokens
+                coroutineContext.ensureActive()
+                tokens = count
             } catch (e: CancellationException) {
                 throw e
             } catch (_: Exception) {
