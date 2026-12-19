@@ -94,19 +94,41 @@ class LiveRepositoryImpl(
         val generation = sessionMutex.withLock {
             sessionGeneration++
             closeSessionLocked()
+            // Observe ON_STOP even during permission/account lookup and connect.
+            currentCoroutineContext().ensureActive()
+            runCatching { ProcessLifecycleOwner.get().lifecycle.addObserver(appBackgroundObserver) }
             sessionGeneration
         }
-        if (!hasPermission(Manifest.permission.RECORD_AUDIO)) {
-            return FailedLiveChannel(
-                CoreError.Internal("Izin mikrofon belum diberikan. Berikan izin mikrofon untuk memakai Live."),
-            )
+        var acquired = false
+        val coreChannel = try {
+            if (!hasPermission(Manifest.permission.RECORD_AUDIO)) {
+                return FailedLiveChannel(
+                    CoreError.Internal("Izin mikrofon belum diberikan. Berikan izin mikrofon untuk memakai Live."),
+                )
+            }
+            val accountId = authProvider.activeAccountId()
+                ?: return FailedLiveChannel(CoreError.Internal("Belum ada akun aktif. Masuk dulu untuk memakai Live."))
+            val auth = authProvider.authFor(accountId)
+            sessionMutex.withLock {
+                currentCoroutineContext().ensureActive()
+                if (sessionGeneration != generation) {
+                    throw CoreError.Network("Permintaan sesi Live sudah digantikan atau ditutup.")
+                }
+            }
+            // Never hold the mutex while connecting: close can invalidate this
+            // attempt immediately, even while the network is suspended.
+            core.liveConnect(auth, config).also { acquired = true }
+        } finally {
+            if (!acquired) {
+                withContext(NonCancellable) {
+                    sessionMutex.withLock {
+                        if (sessionGeneration == generation && session == null) {
+                            runCatching { ProcessLifecycleOwner.get().lifecycle.removeObserver(appBackgroundObserver) }
+                        }
+                    }
+                }
+            }
         }
-        val accountId = authProvider.activeAccountId()
-            ?: return FailedLiveChannel(CoreError.Internal("Belum ada akun aktif. Masuk dulu untuk memakai Live."))
-        val auth = authProvider.authFor(accountId)
-        // Network connect must not hold the mutex: account switch / background
-        // close can invalidate this attempt without waiting for the network.
-        val coreChannel = core.liveConnect(auth, config)
         val liveSession = LiveSession(coreChannel, config)
         var adopted = false
         try {
@@ -117,7 +139,6 @@ class LiveRepositoryImpl(
                 }
                 session = liveSession
                 liveSession.begin()
-                runCatching { ProcessLifecycleOwner.get().lifecycle.addObserver(appBackgroundObserver) }
                 adopted = true
                 liveSession
             }
@@ -127,6 +148,9 @@ class LiveRepositoryImpl(
             withContext(NonCancellable) {
                 sessionMutex.withLock {
                     if (!adopted && session === liveSession) session = null
+                    if (!adopted && sessionGeneration == generation && session == null) {
+                        runCatching { ProcessLifecycleOwner.get().lifecycle.removeObserver(appBackgroundObserver) }
+                    }
                     if (!adopted) runCatching { liveSession.close() }
                 }
             }
