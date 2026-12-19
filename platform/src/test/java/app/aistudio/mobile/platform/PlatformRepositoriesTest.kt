@@ -20,6 +20,8 @@ import androidx.test.core.app.ApplicationProvider
 import app.aistudio.mobile.contract.AuthContext
 import app.aistudio.mobile.contract.ChatUiEvent
 import app.aistudio.mobile.contract.CoreError
+import app.aistudio.mobile.contract.CoreGateway
+import app.aistudio.mobile.contract.LiveChannel
 import app.aistudio.mobile.contract.DriveScopeMode
 import app.aistudio.mobile.contract.LiveConfig
 import app.aistudio.mobile.contract.LiveEvent
@@ -34,6 +36,8 @@ import app.aistudio.mobile.contract.UiDependencies
 import app.aistudio.mobile.platform.data.db.AccountEntity
 import app.aistudio.mobile.platform.data.db.AiStudioDatabase
 import app.aistudio.mobile.platform.fake.FakeCoreGateway
+import app.aistudio.mobile.platform.fake.FakeLiveChannel
+import app.aistudio.mobile.platform.live.LiveRepositoryImpl
 import android.os.Looper
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.LifecycleRegistry
@@ -49,7 +53,9 @@ import app.aistudio.mobile.platform.media.normalizeMimeType
 import app.aistudio.mobile.platform.media.writeBytesDeletingOnFailure
 import app.aistudio.mobile.platform.secure.SecureStore
 import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.Job
+import kotlinx.coroutines.NonCancellable
 import kotlinx.coroutines.async
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.CoroutineStart
@@ -887,6 +893,89 @@ class PlatformRepositoriesTest {
         val channel = deps.live.start(LiveConfig(model = "fake-smart"))
         channel.close()
         assertEquals(true, fake.lastLiveChannel?.closed)
+    }
+
+    @Test
+    fun liveStart_lateConnectCannotReplaceNewerSession() = runBlocking {
+        seedActiveAccount()
+        val app = context.applicationContext as Application
+        shadowOf(app).grantPermissions(Manifest.permission.RECORD_AUDIO)
+        val firstStarted = CompletableDeferred<Unit>()
+        val releaseFirst = CompletableDeferred<Unit>()
+        val first = FakeLiveChannel()
+        val second = FakeLiveChannel()
+        val core = object : CoreGateway by fake {
+            override suspend fun liveConnect(auth: AuthContext, config: LiveConfig): LiveChannel {
+                if (config.model == "first") {
+                    firstStarted.complete(Unit)
+                    releaseFirst.await()
+                    return first
+                }
+                return second
+            }
+        }
+        val repo = LiveRepositoryImpl(context, core, AuthProvider(db, secure))
+        val pending = async { runCatching { repo.start(LiveConfig(model = "first")) } }
+        withTimeout(5_000) { firstStarted.await() }
+        val newer = withTimeout(5_000) { repo.start(LiveConfig(model = "second")) }
+        releaseFirst.complete(Unit)
+        val stale = withTimeout(5_000) { pending.await() }
+        assertTrue(stale.exceptionOrNull() is CoreError.Network)
+        assertTrue(first.closed)
+        assertEquals(false, second.closed)
+        newer.close()
+        assertTrue(second.closed)
+    }
+
+    @Test
+    fun liveClose_invalidatesPendingConnectWithoutWaitingForNetwork() = runBlocking {
+        seedActiveAccount()
+        val app = context.applicationContext as Application
+        shadowOf(app).grantPermissions(Manifest.permission.RECORD_AUDIO)
+        val started = CompletableDeferred<Unit>()
+        val release = CompletableDeferred<Unit>()
+        val channel = FakeLiveChannel()
+        val core = object : CoreGateway by fake {
+            override suspend fun liveConnect(auth: AuthContext, config: LiveConfig): LiveChannel {
+                started.complete(Unit)
+                release.await()
+                return channel
+            }
+        }
+        val repo = LiveRepositoryImpl(context, core, AuthProvider(db, secure))
+        val pending = async { runCatching { repo.start(LiveConfig(model = "first")) } }
+        withTimeout(5_000) { started.await() }
+        // Closing must finish even while the core connection remains suspended.
+        withTimeout(2_000) { repo.closeSession() }
+        release.complete(Unit)
+        val stale = withTimeout(5_000) { pending.await() }
+        assertTrue(stale.exceptionOrNull() is CoreError.Network)
+        assertTrue(channel.closed)
+    }
+
+    @Test
+    fun liveStart_cancelledNonCooperativeConnectClosesLateChannel() = runBlocking {
+        seedActiveAccount()
+        val app = context.applicationContext as Application
+        shadowOf(app).grantPermissions(Manifest.permission.RECORD_AUDIO)
+        val started = CompletableDeferred<Unit>()
+        val release = CompletableDeferred<Unit>()
+        val channel = FakeLiveChannel()
+        val core = object : CoreGateway by fake {
+            override suspend fun liveConnect(auth: AuthContext, config: LiveConfig): LiveChannel {
+                started.complete(Unit)
+                withContext(NonCancellable) { release.await() }
+                return channel
+            }
+        }
+        val repo = LiveRepositoryImpl(context, core, AuthProvider(db, secure))
+        val pending = async { repo.start(LiveConfig(model = "first")) }
+        withTimeout(5_000) { started.await() }
+        pending.cancel()
+        release.complete(Unit)
+        withTimeout(5_000) { pending.join() }
+        assertTrue(pending.isCancelled)
+        assertTrue(channel.closed)
     }
 
     // Issue #90: pembuatan sesi atomik terhadap pembatalan — batal di tengah
