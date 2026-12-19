@@ -153,6 +153,8 @@
     <string name="media_save_failure">Media gagal disimpan.</string>
     <string name="artifacts_title">Kode dan artefak</string>
     <string name="artifacts_share">Bagikan ZIP</string>
+    <string name="artifacts_load_failure">Daftar artefak gagal dimuat.</string>
+    <string name="artifacts_retry_load">Muat ulang artefak</string>
     <string name="artifacts_failure">Artefak tidak dapat dimuat, dibagikan, atau dibuka. Coba lagi.</string>
     <string name="artifacts_empty">Belum ada artefak di sesi ini.</string>
     <string name="artifacts_browser">Buka di browser eksternal</string>
