@@ -77,3 +77,6 @@ Mode drawer menggunakan grup tonal bersegmen dengan ikon vektor kecil yang dekor
 
 ### Aksi ikon tonal
 `TonalCircleIcon` dipakai untuk menu, pengaturan sesi dan chat baru pada top bar. Tes memeriksa role, label, target 48 dp, status disabled, dan pasangan warna `onSecondaryContainer`/`secondaryContainer` palet statis. Ini belum membuktikan kontras dynamic color atau pengoperasian TalkBack perangkat.
+
+### Artefak katalog dan isolasi akun
+Fake katalog membatasi daftar serta ekspor artefak sintetis ke sesi milik akun aktif, memperbarui observasi saat akun/sesi berubah, dan memeriksa ulang sebelum mengembalikan URI ekspor. ZIP yang sudah dibuat atau telah dibagikan tidak dapat ditarik kembali oleh guard ini; fake bukan bukti otorisasi repository produksi atau pengujian FileProvider di perangkat.

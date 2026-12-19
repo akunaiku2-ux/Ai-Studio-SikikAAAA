@@ -729,3 +729,20 @@ platform (D36) dan menunggu UI, #29 treaty AGP 9.5 terjadwal,
 dengan bukti CI, artefak, dan enam putaran audit terdokumentasi;
 blocker yang tersisa bersifat eksternal (kredensial pemilik proyek
 dan ABI emulator) sebagaimana tercatat di BLOCKERS.md.
+
+## Addendum-23 — Issue #204: UPDATE kolom untuk penulisan sesi parsial (D44)
+
+`saveDraft` tidak lagi membaca snapshot entitas lalu meng-upsert
+seluruh baris: kini satu `UPDATE chat_sessions SET draft` yang
+ter-scope akun aktif dan id sesi, sehingga draf tidak dapat menimpa
+perubahan sesi bersamaan (judul/model/interactionId/status sync) dan
+sesi yang sudah dihapus pemiliknya tidak dapat terhidupkan kembali —
+keduanya risiko nyata pada pola REPLACE lama. Kelas perbaikan yang
+sama diterapkan pada `clearInteractionId` dan pada upsert hasil
+generasi di `finalizeSession` (kini `updateAfterGeneration` yang hanya
+menulis kolom hasil generasi), sehingga draf yang disimpan UI selama
+stream berjalan tidak lagi tertimpa snapshot `latest`. Empat tes
+regresi baru mencakup pelestarian judul saat draf disimpan, sesi yang
+dihapus pemiliknya tidak terhidupkan kembali, pembatalan pra-jalan, dan draf yang
+selamat melewati finalisasi stream dengan judul otomatis tetap
+terbentuk.

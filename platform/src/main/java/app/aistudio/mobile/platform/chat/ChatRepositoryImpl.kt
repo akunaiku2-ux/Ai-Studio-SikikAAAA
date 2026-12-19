@@ -313,10 +313,12 @@ class ChatRepositoryImpl(
     }
 
     override suspend fun saveDraft(sessionId: String, draft: String) {
-        val existing = db.sessionDao().getById(sessionId) ?: return
-        // Isolasi per akun (C.5.3/D39): draf sesi akun lain tidak disentuh.
-        if (existing.accountId != authProvider.activeAccountId()) return
-        db.sessionDao().upsert(existing.copy(draft = draft))
+        // Issue #204/D44: UPDATE kolom draft ter-scope akun aktif — tanpa
+        // baca snapshot entitas, sehingga perubahan sesi bersamaan (judul,
+        // model, interactionId, status sync) tidak tertimpa dan sesi yang
+        // sudah terhapus tidak terhidupkan kembali oleh REPLACE upsert.
+        val accountId = authProvider.activeAccountId() ?: return
+        db.sessionDao().updateDraft(accountId, sessionId, draft)
     }
 
     override suspend fun loadDraft(sessionId: String): String {
@@ -451,13 +453,15 @@ class ChatRepositoryImpl(
                 }
             }.distinctBy { it.path }
             db.withTransaction {
-                db.sessionDao().upsert(
-                    latest.copy(
-                        title = title,
-                        updatedAtMillis = System.currentTimeMillis(),
-                        interactionId = interactionId,
-                        syncPending = if (latest.driveFileId != null) true else latest.syncPending,
-                    ),
+                // D44: hanya kolom hasil generasi yang ditulis — kolom lain
+                // yang berubah bersamaan (mis. draf dari saveDraft) tidak
+                // tertimpa snapshot `latest` yang dibaca sebelum transaksi.
+                db.sessionDao().updateAfterGeneration(
+                    sessionId = sessionId,
+                    title = title,
+                    updatedAtMillis = System.currentTimeMillis(),
+                    interactionId = interactionId,
+                    syncPending = if (latest.driveFileId != null) true else latest.syncPending,
                 )
                 db.syncDao().enqueue(
                     SyncOpEntity(

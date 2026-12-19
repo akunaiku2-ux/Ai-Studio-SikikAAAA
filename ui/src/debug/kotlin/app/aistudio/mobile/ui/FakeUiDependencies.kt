@@ -95,12 +95,20 @@ internal class FakeUiDependencies(
         ArtifactFile("docs/README.md", "markdown", "# Artefak demo\nContoh offline untuk File Explorer."),
     )
     override val artifacts = object : ArtifactRepository {
-        override fun artifactsOf(sessionId: String) = flowOf(demoArtifacts)
+        override fun artifactsOf(sessionId: String) = chats.sessions().map { sessions ->
+            if (sessions.any { it.id == sessionId }) demoArtifacts else emptyList()
+        }.distinctUntilChanged()
         override suspend fun export(sessionId: String): String {
+            val owner = activeId.value ?: throw CoreError.Unauthorized("No demo account")
             if (scenario == CatalogScenario.FAILURE) throw CoreError.Network("Demo offline")
+            if (chats.sessions().first().none { it.id == sessionId }) throw CoreError.BadRequest("Unknown demo session")
             val app = context ?: unsupported()
             if (demoArtifacts.isEmpty()) throw CoreError.BadRequest("Tidak ada artefak demo")
-            return exportCatalogArtifacts(app, demoArtifacts)
+            val uri = exportCatalogArtifacts(app, demoArtifacts)
+            if (activeId.value != owner || chats.sessions().first().none { it.id == sessionId }) {
+                throw CancellationException("Demo account or session changed during export")
+            }
+            return uri
         }
         override fun openInExternalBrowser(html: String): Unit = unsupported()
     }
