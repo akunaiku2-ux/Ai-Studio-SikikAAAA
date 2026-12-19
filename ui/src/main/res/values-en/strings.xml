@@ -90,6 +90,8 @@
     <string name="templates_title">Prompt templates</string>
     <string name="templates_search">Search templates</string>
     <string name="templates_new">New template</string>
+    <string name="templates_load_failure">Could not load templates.</string>
+    <string name="templates_retry_load">Reload templates</string>
     <string name="templates_failure">Template operation failed. Try again.</string>
     <string name="templates_empty">No matching templates.</string>
     <string name="templates_apply">Apply</string>

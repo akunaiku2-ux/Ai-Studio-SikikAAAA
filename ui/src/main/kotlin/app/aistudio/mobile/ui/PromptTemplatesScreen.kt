@@ -22,6 +22,7 @@ import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.ensureActive
 import kotlin.coroutines.coroutineContext
 import kotlinx.coroutines.flow.catch
+import kotlinx.coroutines.flow.onEach
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.NonCancellable
 import kotlinx.coroutines.withContext
@@ -50,11 +51,20 @@ private fun AccountTemplatesScreen(deps: UiDependencies, onBack: () -> Unit, ope
     var deleteId by rememberSaveable { mutableStateOf<String?>(null) }
     var failed by remember { mutableStateOf(false) }
     var busy by remember { mutableStateOf(false) }
-    val templateFlow = remember(deps.templates) { deps.templates.templates.catch { failed = true } }
+    var loadFailed by remember { mutableStateOf(false) }
+    var loading by remember { mutableStateOf(true) }
+    var loadAttempt by remember { mutableIntStateOf(0) }
+    val templateFlow = remember(deps.templates, loadAttempt) {
+        deps.templates.templates.onEach { loading = false }.catch {
+            loading = false
+            loadFailed = true
+        }
+    }
     val templates by templateFlow.collectAsState(emptyList())
     val models by deps.models.models.collectAsState(emptyList())
     val model = models.firstOrNull { !it.isMedia }
     val matches = templates.filter { it.title.contains(search, true) || it.category.contains(search, true) }
+    val canAct = !busy && !loading && !loadFailed
 
     fun perform(action: suspend () -> Unit) {
         if (busy) return
@@ -70,11 +80,18 @@ private fun AccountTemplatesScreen(deps: UiDependencies, onBack: () -> Unit, ope
         TextButton(onClick = onBack) { Text(stringResource(R.string.back_to_chat)) }
         Text(stringResource(R.string.templates_title), style = MaterialTheme.typography.headlineMedium)
         OutlinedTextField(search, { search = it }, Modifier.fillMaxWidth(), label = { Text(stringResource(R.string.templates_search)) }, singleLine = true)
-        Button(enabled = !busy, onClick = { editor = "" }) { Text(stringResource(R.string.templates_new)) }
+        Button(enabled = canAct, onClick = { editor = "" }) { Text(stringResource(R.string.templates_new)) }
+        if (loading) app.aistudio.mobile.designsystem.StudioProgress(Modifier.fillMaxWidth())
+        if (loadFailed) {
+            Text(stringResource(R.string.templates_load_failure), Modifier.politeStatus(), color = MaterialTheme.colorScheme.error)
+            TextButton(onClick = { loadFailed = false; loading = true; loadAttempt++ }) {
+                Text(stringResource(R.string.templates_retry_load))
+            }
+        }
         if (failed && editor == null) Text(stringResource(R.string.templates_failure), Modifier.politeStatus(), color = MaterialTheme.colorScheme.error)
         if (model == null) Text(stringResource(R.string.chat_no_models))
         LazyColumn(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-            if (matches.isEmpty()) item { Text(stringResource(R.string.templates_empty)) }
+            if (matches.isEmpty() && !loading && !loadFailed) item { Text(stringResource(R.string.templates_empty)) }
             items(matches, key = { it.id }) { template ->
                 Surface(color = MaterialTheme.colorScheme.surfaceContainer, shape = MaterialTheme.shapes.medium) {
                     Column(Modifier.fillMaxWidth().padding(12.dp)) {
@@ -84,12 +101,12 @@ private fun AccountTemplatesScreen(deps: UiDependencies, onBack: () -> Unit, ope
                         val editDescription = stringResource(R.string.templates_edit_named, template.title)
                         val deleteDescription = stringResource(R.string.templates_delete_named, template.title)
                         Row(Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(4.dp)) {
-                            TextButton(modifier = Modifier.semantics { contentDescription = applyDescription }, enabled = model != null && !busy, onClick = {
+                            TextButton(modifier = Modifier.semantics { contentDescription = applyDescription }, enabled = model != null && canAct, onClick = {
                                 val selected = model ?: return@TextButton
                                 perform { openChat(applyPromptTemplate(deps.chats, selected.id, template)) }
                             }) { Text(stringResource(R.string.templates_apply)) }
-                            TextButton(modifier = Modifier.semantics { contentDescription = editDescription }, enabled = !busy, onClick = { editor = template.id }) { Text(stringResource(R.string.templates_edit)) }
-                            TextButton(modifier = Modifier.semantics { contentDescription = deleteDescription }, enabled = !busy, onClick = { deleteId = template.id }) { Text(stringResource(R.string.attachment_remove)) }
+                            TextButton(modifier = Modifier.semantics { contentDescription = editDescription }, enabled = canAct, onClick = { editor = template.id }) { Text(stringResource(R.string.templates_edit)) }
+                            TextButton(modifier = Modifier.semantics { contentDescription = deleteDescription }, enabled = canAct, onClick = { deleteId = template.id }) { Text(stringResource(R.string.attachment_remove)) }
                         }
                     }
                 }
