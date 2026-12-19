@@ -19,9 +19,27 @@ class FakeChatRepositoryTest {
         active.value = "second"
         assertTrue(fake.sessions().first().isEmpty())
         assertEquals("", fake.loadDraft(session.id))
+        fake.saveDraft(session.id, "wrong account write")
+        assertEquals("", fake.loadDraft(session.id))
         active.value = "first"
         assertEquals(listOf(session), fake.sessions().first())
         assertEquals("private demo draft", fake.loadDraft(session.id))
+    }
+
+    @Test fun draftWritesAfterDeletionOrWithoutAccountAreIgnored() = runBlocking {
+        val active = MutableStateFlow<String?>("first")
+        val fake = FakeChatRepository(active, CatalogScenario.NORMAL)
+        val session = fake.createSession("demo")
+        fake.saveDraft(session.id, "before deletion")
+        fake.deleteSession(session.id)
+        fake.saveDraft(session.id, "late write")
+        assertEquals("", fake.loadDraft(session.id))
+        active.value = null
+        fake.saveDraft(session.id, "no account")
+        assertEquals("", fake.loadDraft(session.id))
+        active.value = "first"
+        assertTrue(fake.sessions().first().isEmpty())
+        assertEquals("", fake.loadDraft(session.id))
     }
 
     @Test fun failureCommitsPartialMessageWithoutStreamingFlag() = runBlocking {
