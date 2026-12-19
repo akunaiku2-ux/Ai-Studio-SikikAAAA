@@ -84,7 +84,7 @@ private fun AccountTemplatesScreen(deps: UiDependencies, onBack: () -> Unit, ope
     val canAct = !busy && !loading && !loadFailed
 
     fun perform(action: suspend () -> Unit) {
-        if (busy) return
+        if (!canAct) return
         busy = true
         failed = false
         scope.launch {
@@ -132,16 +132,32 @@ private fun AccountTemplatesScreen(deps: UiDependencies, onBack: () -> Unit, ope
     }
     val editId = editor
     val existing = templates.firstOrNull { it.id == editId }
-    if (editId != null && (editId.isEmpty() || existing != null)) key(editId) {
-        TemplateEditor(existing, busy, failed, onClose = { editor = null }) { updated ->
-            perform { deps.templates.save(updated); editor = null }
+    // Preserve the editor if a previously visible template disappears while it is being edited.
+    val editorSnapshot = remember(editId) { mutableStateOf(existing) }
+    LaunchedEffect(editId, existing) {
+        if (editId != null && existing != null && editorSnapshot.value == null) editorSnapshot.value = existing
+    }
+    val missing = editId != null && editId.isNotEmpty() && existing == null && !loading && !loadFailed
+    if (editId != null && (editId.isEmpty() || editorSnapshot.value != null)) key(editId) {
+        TemplateEditor(editorSnapshot.value, busy, failed, loading, loadFailed, missing,
+            onRetry = { loadTemplates() }, onClose = { editor = null }) { updated ->
+            if (!missing) perform { deps.templates.save(updated); editor = null }
         }
     }
     deleteId?.let { id ->
         AlertDialog(onDismissRequest = { if (!busy) deleteId = null },
             title = { Text(stringResource(R.string.templates_confirm_delete)) },
-            text = { templates.firstOrNull { it.id == id }?.let { Text(stringResource(R.string.templates_delete_target, it.title)) } },
-            confirmButton = { TextButton(enabled = !busy, onClick = { perform { deps.templates.delete(id); deleteId = null } }) {
+            text = {
+                Column {
+                    templates.firstOrNull { it.id == id }?.let { Text(stringResource(R.string.templates_delete_target, it.title)) }
+                    if (loadFailed) {
+                        Text(stringResource(R.string.templates_load_failure), Modifier.politeStatus(), color = MaterialTheme.colorScheme.error)
+                        TextButton(onClick = { loadTemplates() }) { Text(stringResource(R.string.templates_retry_load)) }
+                    }
+                    if (loading) app.aistudio.mobile.designsystem.StudioProgress(Modifier.fillMaxWidth())
+                }
+            },
+            confirmButton = { TextButton(enabled = canAct && templates.any { it.id == id }, onClick = { perform { deps.templates.delete(id); deleteId = null } }) {
                 Text(stringResource(R.string.attachment_remove))
             } },
             dismissButton = { TextButton(enabled = !busy, onClick = { deleteId = null }) { Text(stringResource(R.string.close_view)) } },
@@ -150,7 +166,10 @@ private fun AccountTemplatesScreen(deps: UiDependencies, onBack: () -> Unit, ope
 }
 
 @Composable
-private fun TemplateEditor(template: PromptTemplate?, busy: Boolean, failed: Boolean, onClose: () -> Unit, onSave: (PromptTemplate) -> Unit) {
+private fun TemplateEditor(
+    template: PromptTemplate?, busy: Boolean, failed: Boolean, loading: Boolean, loadFailed: Boolean, missing: Boolean,
+    onRetry: () -> Unit, onClose: () -> Unit, onSave: (PromptTemplate) -> Unit,
+) {
     var title by rememberSaveable { mutableStateOf(template?.title.orEmpty()) }
     var category by rememberSaveable { mutableStateOf(template?.category.orEmpty()) }
     var system by rememberSaveable { mutableStateOf(template?.systemInstruction.orEmpty()) }
@@ -163,11 +182,16 @@ private fun TemplateEditor(template: PromptTemplate?, busy: Boolean, failed: Boo
                 OutlinedTextField(category, { category = it }, enabled = !busy, label = { Text(stringResource(R.string.templates_category)) }, singleLine = true)
                 OutlinedTextField(system, { system = it }, enabled = !busy, label = { Text(stringResource(R.string.run_system_instruction)) }, maxLines = 4)
                 OutlinedTextField(prompt, { prompt = it }, enabled = !busy, label = { Text(stringResource(R.string.composer_hint)) }, maxLines = 5)
-                if (busy) app.aistudio.mobile.designsystem.StudioProgress(Modifier.fillMaxWidth())
+                if (missing) Text(stringResource(R.string.templates_missing), Modifier.politeStatus(), color = MaterialTheme.colorScheme.error)
+                if (busy || loading) app.aistudio.mobile.designsystem.StudioProgress(Modifier.fillMaxWidth())
+                if (loadFailed) {
+                    Text(stringResource(R.string.templates_load_failure), Modifier.politeStatus(), color = MaterialTheme.colorScheme.error)
+                    TextButton(onClick = onRetry) { Text(stringResource(R.string.templates_retry_load)) }
+                }
                 if (failed) Text(stringResource(R.string.templates_failure), Modifier.politeStatus(), color = MaterialTheme.colorScheme.error)
             }
         },
-        confirmButton = { TextButton(enabled = !busy && title.isNotBlank() && prompt.isNotBlank(), onClick = {
+        confirmButton = { TextButton(enabled = !busy && !loading && !loadFailed && !missing && title.isNotBlank() && prompt.isNotBlank(), onClick = {
             onSave(PromptTemplate(template?.id ?: UUID.randomUUID().toString(), title.trim(), category.trim(),
                 system.takeUnless(String::isBlank), prompt, template?.settings ?: RunSettings()))
         }) { Text(stringResource(R.string.run_save)) } },

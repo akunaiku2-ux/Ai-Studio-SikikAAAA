@@ -3,15 +3,26 @@ package app.aistudio.mobile.ui
 import androidx.compose.ui.semantics.LiveRegionMode
 import androidx.compose.ui.semantics.SemanticsProperties
 import androidx.compose.ui.test.assertIsDisplayed
+import androidx.compose.ui.test.assertIsEnabled
+import androidx.compose.ui.test.assertTextContains
+import androidx.compose.ui.test.hasClickAction
+import androidx.compose.ui.test.hasAnyAncestor
+import androidx.compose.ui.test.hasText
+import androidx.compose.ui.test.isDialog
+import androidx.compose.ui.test.performTextClearance
+import androidx.compose.ui.test.performTextInput
 import androidx.compose.ui.test.assertIsNotEnabled
 import androidx.compose.ui.test.junit4.createComposeRule
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
+import androidx.compose.ui.test.performScrollTo
 import app.aistudio.mobile.contract.CoreError
 import app.aistudio.mobile.contract.PromptTemplate
 import app.aistudio.mobile.contract.RunSettings
 import app.aistudio.mobile.contract.TemplateRepository
 import app.aistudio.mobile.contract.UiDependencies
+import kotlinx.coroutines.CompletableDeferred
+import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.flow
 import org.junit.Assert.assertEquals
 import org.junit.Rule
@@ -50,4 +61,84 @@ class TemplateLoadRecoveryTest {
         compose.onNodeWithText("Recovered").assertIsDisplayed()
         compose.onNodeWithText(text(R.string.templates_load_failure)).assertDoesNotExist()
     }
+    @Test fun openEditorKeepsTextAndCanRetryWhenListObservationFails() {
+        val base = FakeUiDependencies(CatalogScenario.NORMAL, includeBuiltins = false)
+        val failNow = CompletableDeferred<Unit>()
+        val attempts = AtomicInteger()
+        val template = PromptTemplate("id", "Original", "", null, "Prompt", RunSettings())
+        val deps = object : UiDependencies by base {
+            override val templates = object : TemplateRepository by base.templates {
+                override val templates = flow {
+                    val attempt = attempts.incrementAndGet()
+                    emit(listOf(template))
+                    if (attempt == 1) {
+                        failNow.await()
+                        throw CoreError.Network("synthetic")
+                    }
+                }
+            }
+        }
+        compose.setContent { PromptTemplatesScreen(deps, onBack = {}, openChat = {}) }
+        compose.onNodeWithText(text(R.string.templates_edit)).performClick()
+        val title = compose.onNodeWithText(text(R.string.templates_name))
+        title.performTextClearance()
+        title.performTextInput("Unsubmitted edit")
+        compose.runOnIdle { failNow.complete(Unit) }
+        val dialogError = hasText(text(R.string.templates_load_failure)) and hasAnyAncestor(isDialog())
+        compose.onNode(dialogError).performScrollTo().assertIsDisplayed()
+        compose.onNodeWithText(text(R.string.run_save)).assertIsNotEnabled()
+        title.assertTextContains("Unsubmitted edit")
+        compose.onNode(hasText(text(R.string.templates_retry_load)) and hasAnyAncestor(isDialog())).performScrollTo().performClick()
+        compose.waitUntil(10_000) { attempts.get() == 2 }
+        compose.onNodeWithText(text(R.string.run_save)).assertIsEnabled()
+        title.assertTextContains("Unsubmitted edit")
+    }
+
+    @Test fun openDeleteDialogRequiresFreshListAndAllowsRetry() {
+        val base = FakeUiDependencies(CatalogScenario.NORMAL, includeBuiltins = false)
+        val failNow = CompletableDeferred<Unit>()
+        val attempts = AtomicInteger()
+        val template = PromptTemplate("id", "Target", "", null, "Prompt", RunSettings())
+        val deps = object : UiDependencies by base {
+            override val templates = object : TemplateRepository by base.templates {
+                override val templates = flow {
+                    val attempt = attempts.incrementAndGet()
+                    emit(listOf(template))
+                    if (attempt == 1) {
+                        failNow.await()
+                        throw CoreError.Network("synthetic")
+                    }
+                }
+            }
+        }
+        compose.setContent { PromptTemplatesScreen(deps, onBack = {}, openChat = {}) }
+        compose.onNodeWithText(text(R.string.attachment_remove)).performClick()
+        compose.runOnIdle { failNow.complete(Unit) }
+        val confirm = hasText(text(R.string.attachment_remove)) and hasClickAction() and hasAnyAncestor(isDialog())
+        compose.onNode(confirm).assertIsNotEnabled()
+        compose.onNode(hasText(text(R.string.templates_retry_load)) and hasAnyAncestor(isDialog())).performClick()
+        compose.waitUntil(10_000) { attempts.get() == 2 }
+        compose.onNode(confirm).assertIsEnabled()
+    }
+
+    @Test fun externallyRemovedTemplateKeepsEditorTextButDisablesSaving() {
+        val base = FakeUiDependencies(CatalogScenario.NORMAL, includeBuiltins = false)
+        val template = PromptTemplate("id", "Original", "", null, "Prompt", RunSettings())
+        val source = MutableStateFlow(listOf(template))
+        val deps = object : UiDependencies by base {
+            override val templates = object : TemplateRepository by base.templates {
+                override val templates = source
+            }
+        }
+        compose.setContent { PromptTemplatesScreen(deps, onBack = {}, openChat = {}) }
+        compose.onNodeWithText(text(R.string.templates_edit)).performClick()
+        val title = compose.onNodeWithText(text(R.string.templates_name))
+        title.performTextClearance()
+        title.performTextInput("Keep my changes")
+        compose.runOnIdle { source.value = emptyList() }
+        compose.onNodeWithText(text(R.string.templates_missing)).performScrollTo().assertIsDisplayed()
+        compose.onNodeWithText(text(R.string.run_save)).assertIsNotEnabled()
+        title.assertTextContains("Keep my changes")
+    }
+
 }

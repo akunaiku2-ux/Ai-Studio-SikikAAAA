@@ -48,10 +48,10 @@ PR #117 membuat pembacaan impor JSON responsif terhadap pembatalan di antara pan
 Fake debug menyimulasikan daftar bawaan, override dan tombstone per akun serta penghapusan state lokal saat sign-out; daftar kosong tanpa bawaan hanya dipakai sebagai fixture uji eksplisit. Data bawaan demo dipelihara terpisah dari Platform dan dapat menyimpang; fake dalam memori bukan bukti migrasi Room, persistensi, transaksi, atau perilaku operasi yang masih berjalan saat sign-out. Risiko atomisitas repository Platform dilacak di #182. Pengujian Compose/Robolectric tidak menggantikan pengujian perangkat.
 
 
-### Tindak lanjut stream fake dan Live
+### Tindak lanjut stream fake dan Live — catatan historis sebelum #208
 Fake chat kini menolak event lanjutan dan penyimpanan respons dari stream yang melewati sign-out akun, termasuk setelah akun demo yang sama masuk kembali; pergantian akun saja tidak menghapus data. Ini pengujian fake, bukan jaminan sinkronisasi operasi provider nyata atau pembatalan seluruh operasi sign-out. Amandemen Treaty 0003 sudah ada, tetapi implementasi LiveSession Platform belum meneruskan kapabilitas manual; UI tidak mengiklankan interupsi manual sampai alur itu tersedia (#176).
 
-### Kelanjutan Live setelah Platform #190
+### Kelanjutan Live setelah Platform #190 — catatan historis sebelum #202/#208
 Wrapper Live Platform kini meneruskan sinyal aktivitas manual. Namun pembacaan kode menemukan mikrofon masih mengirim PCM terus-menerus dan `beginActivity` belum mengelola flush/supresi audio; tindak lanjut dicatat pada #176, sehingga opt-in manual belum diekspos UI. UI juga menolak event Live yang tiba setelah pembatalan meskipun sumber tidak kooperatif; tes menggambarkan race lokal, bukan pembuktian transport, server atau perangkat fisik. PR Platform #192 menangani risiko transaksi templat #182; status dan tesnya perlu dipakai pada audit berikutnya.
 
 ### Stream chat setelah Stop
@@ -85,3 +85,6 @@ Fake katalog membatasi daftar serta ekspor artefak sintetis ke sesi milik akun a
 Kolom API key menggunakan keyboard bertipe password tanpa koreksi otomatis selain masking visual, dan kunci yang belum dikirim tidak disimpan dalam saved state. Tes Compose memeriksa semantik password, pemulihan state dan pergantian akun; perilaku tiap IME/perangkat tetap perlu diverifikasi dan keyboard pihak ketiga tidak dapat dijamin aman.
 
 Platform [#215](https://github.com/akunaiku2-ux/Ai-Studio-SikikAAAA/pull/215) menutup [#204](https://github.com/akunaiku2-ux/Ai-Studio-SikikAAAA/issues/204) dengan UPDATE kolom ter-scope dan tes repository; catatan audit yang lebih lama tentang #204 adalah historis. Ini bukan bukti pengujian perangkat atau penyelesaian seluruh race lain.
+
+### Pemulihan observasi dan editor — parsial
+Pada baseline `37f00bf8b2f323c14847f46d7dac483f5dea4357`, UI menyediakan retry setelah observasi daftar templat, riwayat/sesi chat, dan artefak gagal (#221, #224–#226). #230 membatalkan ekspor artefak yang sedang berjalan bila observasi gagal; #231 mempertahankan input dialog templat saat retry dan #232 mempertahankannya jika templat hilang. Tes fake/Compose dan lint lulus dalam CI PR; repository macet, konflik edit bersamaan, process death penuh, URI yang telah dibagikan dan pengujian perangkat masih belum dijamin.
