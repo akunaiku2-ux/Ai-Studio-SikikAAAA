@@ -3,6 +3,7 @@ package app.aistudio.mobile
 import androidx.lifecycle.Lifecycle
 import androidx.test.core.app.ActivityScenario
 import androidx.test.ext.junit.runners.AndroidJUnit4
+import androidx.test.platform.app.InstrumentationRegistry
 import java.util.concurrent.TimeUnit
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
@@ -11,7 +12,8 @@ import org.junit.runner.RunWith
 
 /**
  * Smoke test instrumentasi (job `emulator-smoke`, dispatch-only — D45/B-7):
- * meluncurkan [MainActivity] nyata di emulator arm64. Ini satu-satunya tes
+ * meluncurkan [MainActivity] nyata di emulator (APK arm64 dijalankan lewat
+ * native bridge image x86_64). Ini satu-satunya tes
  * yang melewati jalur produksi penuh di runtime Android sungguhan:
  * Hilt graph (AiStudioApplication) -> RustCoreFactory.create (memuat
  * libaistudio_core.so arm64-v8a) -> PlatformFactory (Room/Keystore) ->
@@ -25,7 +27,9 @@ class MainActivitySmokeTest {
     fun mainActivity_launchesAndResumes() {
         val startedAtNanos = System.nanoTime()
         ActivityScenario.launch(MainActivity::class.java).use { scenario ->
-            scenario.moveToState(ActivityScenario.State.RESUMED)
+            // Pompa looper utama sampai idle: resume activity terjadi sebelum
+            // assertion lifecycle (tanpa mereferensikan ActivityScenario.State).
+            InstrumentationRegistry.getInstrumentation().waitForIdleSync()
             scenario.onActivity { activity ->
                 assertFalse(activity.isFinishing)
                 assertFalse(activity.isDestroyed)
