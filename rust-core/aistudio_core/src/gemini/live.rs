@@ -2361,46 +2361,77 @@ mod tests {
     // then observe Interrupted followed by TurnComplete. An early TurnComplete
     // is inconclusive, never a pass. No remote content is printed.
     async fn manual_interrupt_smoke(
-        cfg: Arc<RuntimeConfig>, key: String, model: String,
+        cfg: Arc<RuntimeConfig>,
+        key: String,
+        model: String,
     ) -> Result<(), &'static str> {
-        let auth = FfiAuthContext { api_key: Some(key), drive_access_token: None };
+        let auth = FfiAuthContext {
+            api_key: Some(key),
+            drive_access_token: None,
+        };
         let live = FfiLiveConfig {
-            model, voice_name: "Puck".to_owned(), response_audio: true,
-            system_instruction: None, affective_dialog: false, proactive_audio: false,
-            with_video: false, manual_activity_detection: true,
+            model,
+            voice_name: "Puck".to_owned(),
+            response_audio: true,
+            system_instruction: None,
+            affective_dialog: false,
+            proactive_audio: false,
+            with_video: false,
+            manual_activity_detection: true,
         };
         let (tx, mut rx) = tokio::sync::mpsc::unbounded_channel();
-        let handle = connect(cfg, &auth, live, move |event| { let _ = tx.send(event); })
-            .await.map_err(|_| "Live setup failed")?;
+        let handle = connect(cfg, &auth, live, move |event| {
+            let _ = tx.send(event);
+        })
+        .await
+        .map_err(|_| "Live setup failed")?;
         let result = tokio::time::timeout(Duration::from_secs(60), async {
             handle.begin_activity().await.map_err(|_| "start failed")?;
-            handle.send_text("Explain the water cycle in detail, with many examples.".to_owned())
-                .await.map_err(|_| "text enqueue failed")?;
+            handle
+                .send_text("Explain the water cycle in detail, with many examples.".to_owned())
+                .await
+                .map_err(|_| "text enqueue failed")?;
             handle.end_activity().await.map_err(|_| "end failed")?;
             loop {
                 match rx.recv().await {
                     Some(FfiLiveEvent::AudioChunk { .. }) => break,
-                    Some(FfiLiveEvent::TurnComplete) => return Err("response finished before interruption"),
-                    Some(FfiLiveEvent::Failed { .. }) | None => return Err("stream failed before audio"),
+                    Some(FfiLiveEvent::TurnComplete) => {
+                        return Err("response finished before interruption")
+                    }
+                    Some(FfiLiveEvent::Failed { .. }) | None => {
+                        return Err("stream failed before audio")
+                    }
                     _ => {}
                 }
             }
-            handle.begin_activity().await.map_err(|_| "interrupt start failed")?;
-            handle.send_text("Please stop and say hello.".to_owned())
-                .await.map_err(|_| "interrupt text enqueue failed")?;
-            handle.end_activity().await.map_err(|_| "interrupt end failed")?;
+            handle
+                .begin_activity()
+                .await
+                .map_err(|_| "interrupt start failed")?;
+            handle
+                .send_text("Please stop and say hello.".to_owned())
+                .await
+                .map_err(|_| "interrupt text enqueue failed")?;
+            handle
+                .end_activity()
+                .await
+                .map_err(|_| "interrupt end failed")?;
             let mut interrupted = false;
             while let Some(event) = rx.recv().await {
                 match event {
                     FfiLiveEvent::Interrupted => interrupted = true,
                     FfiLiveEvent::TurnComplete if interrupted => return Ok(()),
-                    FfiLiveEvent::TurnComplete => return Err("response ended before interruption was observed"),
+                    FfiLiveEvent::TurnComplete => {
+                        return Err("response ended before interruption was observed")
+                    }
                     FfiLiveEvent::Failed { .. } => return Err("server reported failure"),
                     _ => {}
                 }
             }
             Err("stream ended before interruption completed")
-        }).await.unwrap_or(Err("interruption smoke timed out"));
+        })
+        .await
+        .unwrap_or(Err("interruption smoke timed out"));
         let _ = handle.close().await;
         result
     }
@@ -2413,7 +2444,9 @@ mod tests {
             let (socket, _) = listener.accept().await.unwrap();
             let mut ws = accept_async(socket).await.unwrap();
             let _ = ws.next().await.unwrap().unwrap();
-            ws.send(Message::Text(r#"{"setupComplete":{}}"#.into())).await.unwrap();
+            ws.send(Message::Text(r#"{"setupComplete":{}}"#.into()))
+                .await
+                .unwrap();
             for expected in ["activityStart", "text", "activityEnd"] {
                 let frame = ws.next().await.unwrap().unwrap();
                 let value: Value = serde_json::from_str(frame.to_text().unwrap()).unwrap();
@@ -2425,10 +2458,21 @@ mod tests {
                 let value: Value = serde_json::from_str(frame.to_text().unwrap()).unwrap();
                 assert!(value["realtimeInput"].get(expected).is_some());
             }
-            ws.send(Message::Text(r#"{"serverContent":{"interrupted":true,"turnComplete":true}}"#.into())).await.unwrap();
+            ws.send(Message::Text(
+                r#"{"serverContent":{"interrupted":true,"turnComplete":true}}"#.into(),
+            ))
+            .await
+            .unwrap();
         });
-        let cfg = Arc::new(RuntimeConfig { gemini_ws_base_url: format!("ws://{addr}"), ..Default::default() });
-        assert!(manual_interrupt_smoke(cfg, "fake-key".to_owned(), "gemini-4-live".to_owned()).await.is_ok());
+        let cfg = Arc::new(RuntimeConfig {
+            gemini_ws_base_url: format!("ws://{addr}"),
+            ..Default::default()
+        });
+        assert!(
+            manual_interrupt_smoke(cfg, "fake-key".to_owned(), "gemini-4-live".to_owned())
+                .await
+                .is_ok()
+        );
         server.await.unwrap();
     }
 
@@ -2440,12 +2484,27 @@ mod tests {
             let (socket, _) = listener.accept().await.unwrap();
             let mut ws = accept_async(socket).await.unwrap();
             let _ = ws.next().await.unwrap().unwrap();
-            ws.send(Message::Text(r#"{"setupComplete":{}}"#.into())).await.unwrap();
-            for _ in 0..3 { let _ = ws.next().await.unwrap().unwrap(); }
-            ws.send(Message::Text(r#"{"serverContent":{"turnComplete":true}}"#.into())).await.unwrap();
+            ws.send(Message::Text(r#"{"setupComplete":{}}"#.into()))
+                .await
+                .unwrap();
+            for _ in 0..3 {
+                let _ = ws.next().await.unwrap().unwrap();
+            }
+            ws.send(Message::Text(
+                r#"{"serverContent":{"turnComplete":true}}"#.into(),
+            ))
+            .await
+            .unwrap();
         });
-        let cfg = Arc::new(RuntimeConfig { gemini_ws_base_url: format!("ws://{addr}"), ..Default::default() });
-        assert!(manual_interrupt_smoke(cfg, "fake-key".to_owned(), "gemini-4-live".to_owned()).await.is_err());
+        let cfg = Arc::new(RuntimeConfig {
+            gemini_ws_base_url: format!("ws://{addr}"),
+            ..Default::default()
+        });
+        assert!(
+            manual_interrupt_smoke(cfg, "fake-key".to_owned(), "gemini-4-live".to_owned())
+                .await
+                .is_err()
+        );
         server.await.unwrap();
     }
 
@@ -2457,14 +2516,31 @@ mod tests {
             let (socket, _) = listener.accept().await.unwrap();
             let mut ws = accept_async(socket).await.unwrap();
             let _ = ws.next().await.unwrap().unwrap();
-            ws.send(Message::Text(r#"{"setupComplete":{}}"#.into())).await.unwrap();
-            for _ in 0..3 { let _ = ws.next().await.unwrap().unwrap(); }
+            ws.send(Message::Text(r#"{"setupComplete":{}}"#.into()))
+                .await
+                .unwrap();
+            for _ in 0..3 {
+                let _ = ws.next().await.unwrap().unwrap();
+            }
             ws.send(Message::Text(r#"{"serverContent":{"modelTurn":{"parts":[{"inlineData":{"mimeType":"audio/pcm","data":"AQID"}}]}}}"#.into())).await.unwrap();
-            for _ in 0..3 { let _ = ws.next().await.unwrap().unwrap(); }
-            ws.send(Message::Text(r#"{"serverContent":{"turnComplete":true}}"#.into())).await.unwrap();
+            for _ in 0..3 {
+                let _ = ws.next().await.unwrap().unwrap();
+            }
+            ws.send(Message::Text(
+                r#"{"serverContent":{"turnComplete":true}}"#.into(),
+            ))
+            .await
+            .unwrap();
         });
-        let cfg = Arc::new(RuntimeConfig { gemini_ws_base_url: format!("ws://{addr}"), ..Default::default() });
-        assert!(manual_interrupt_smoke(cfg, "fake-key".to_owned(), "gemini-4-live".to_owned()).await.is_err());
+        let cfg = Arc::new(RuntimeConfig {
+            gemini_ws_base_url: format!("ws://{addr}"),
+            ..Default::default()
+        });
+        assert!(
+            manual_interrupt_smoke(cfg, "fake-key".to_owned(), "gemini-4-live".to_owned())
+                .await
+                .is_err()
+        );
         server.await.unwrap();
     }
 
@@ -2473,8 +2549,15 @@ mod tests {
     async fn live_manual_interrupt_smoke_optional() {
         let key = std::env::var("GEMINI_API_KEY").unwrap_or_default();
         let model = std::env::var("GEMINI_LIVE_MODEL").unwrap_or_default();
-        assert!(!key.trim().is_empty() && !model.trim().is_empty(), "Live interruption smoke requires credentials and a model");
-        assert!(manual_interrupt_smoke(Arc::new(RuntimeConfig::default()), key, model).await.is_ok(), "Live interruption was not confirmed");
+        assert!(
+            !key.trim().is_empty() && !model.trim().is_empty(),
+            "Live interruption smoke requires credentials and a model"
+        );
+        assert!(
+            manual_interrupt_smoke(Arc::new(RuntimeConfig::default()), key, model)
+                .await
+                .is_ok(),
+            "Live interruption was not confirmed"
+        );
     }
-
 }
