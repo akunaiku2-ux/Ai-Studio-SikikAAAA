@@ -36,6 +36,7 @@ import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.cancel
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.currentCoroutineContext
+import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableSharedFlow
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -45,6 +46,8 @@ import kotlinx.coroutines.withContext
 import kotlinx.coroutines.withTimeoutOrNull
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.suspendCancellableCoroutine
+import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.withLock
 import java.nio.ByteBuffer
 import java.nio.ByteOrder
 import java.util.concurrent.atomic.AtomicLong
@@ -74,6 +77,9 @@ class LiveRepositoryImpl(
         }
     }
     private val levelFlow = MutableStateFlow(0f)
+    private val sessionMutex = Mutex()
+    // Invalidates pending connects when another start or close wins the race.
+    private var sessionGeneration = 0L
 
     @Volatile
     private var session: LiveSession? = null
@@ -83,34 +89,99 @@ class LiveRepositoryImpl(
 
     override fun micLevel(): Flow<Float> = levelFlow
 
+    // ProcessLifecycleOwner enforces main-thread access. Register and inspect
+    // the state together, so an already-backgrounded process cannot start Live.
+    private suspend fun observeForeground() = withContext(NonCancellable + Dispatchers.Main.immediate) {
+        val lifecycle = ProcessLifecycleOwner.get().lifecycle
+        if (!lifecycle.currentState.isAtLeast(Lifecycle.State.STARTED)) {
+            throw CoreError.Network("Live hanya dapat dimulai saat aplikasi berada di depan.")
+        }
+        try {
+            lifecycle.addObserver(appBackgroundObserver)
+        } catch (_: Exception) {
+            runCatching { lifecycle.removeObserver(appBackgroundObserver) }
+            throw CoreError.Internal("Status latar aplikasi tidak dapat dipantau.")
+        }
+    }
+
+    private suspend fun removeBackgroundObserver() = withContext(NonCancellable + Dispatchers.Main.immediate) {
+        runCatching { ProcessLifecycleOwner.get().lifecycle.removeObserver(appBackgroundObserver) }
+        Unit
+    }
+
     @RequiresPermission(Manifest.permission.RECORD_AUDIO)
     override suspend fun start(config: LiveConfig): LiveChannel {
-        closeSession()
-        if (!hasPermission(Manifest.permission.RECORD_AUDIO)) {
-            return FailedLiveChannel(
-                CoreError.Internal("Izin mikrofon belum diberikan. Berikan izin mikrofon untuk memakai Live."),
-            )
+        val generation = sessionMutex.withLock {
+            sessionGeneration++
+            closeSessionLocked()
+            // Observe ON_STOP even during permission/account lookup and connect.
+            currentCoroutineContext().ensureActive()
+            try {
+                observeForeground()
+                currentCoroutineContext().ensureActive()
+            } catch (e: Throwable) {
+                removeBackgroundObserver()
+                throw e
+            }
+            sessionGeneration
         }
-        val accountId = authProvider.activeAccountId()
-            ?: return FailedLiveChannel(CoreError.Internal("Belum ada akun aktif. Masuk dulu untuk memakai Live."))
-        val auth = authProvider.authFor(accountId)
-        val coreChannel = core.liveConnect(auth, config)
+        var acquired = false
+        val coreChannel = try {
+            if (!hasPermission(Manifest.permission.RECORD_AUDIO)) {
+                return FailedLiveChannel(
+                    CoreError.Internal("Izin mikrofon belum diberikan. Berikan izin mikrofon untuk memakai Live."),
+                )
+            }
+            val accountId = authProvider.activeAccountId()
+                ?: return FailedLiveChannel(CoreError.Internal("Belum ada akun aktif. Masuk dulu untuk memakai Live."))
+            val auth = authProvider.authFor(accountId)
+            sessionMutex.withLock {
+                currentCoroutineContext().ensureActive()
+                if (sessionGeneration != generation) {
+                    throw CoreError.Network("Permintaan sesi Live sudah digantikan atau ditutup.")
+                }
+            }
+            // Never hold the mutex while connecting: close can invalidate this
+            // attempt immediately, even while the network is suspended.
+            core.liveConnect(auth, config).also { acquired = true }
+        } finally {
+            if (!acquired) {
+                withContext(NonCancellable) {
+                    sessionMutex.withLock {
+                        if (sessionGeneration == generation && session == null) {
+                            removeBackgroundObserver()
+                        }
+                    }
+                }
+            }
+        }
         val liveSession = LiveSession(coreChannel, config)
-        session = liveSession
+        var adopted = false
         try {
-            liveSession.begin()
-            runCatching { ProcessLifecycleOwner.get().lifecycle.addObserver(appBackgroundObserver) }
+            return sessionMutex.withLock {
+                currentCoroutineContext().ensureActive()
+                if (sessionGeneration != generation) {
+                    throw CoreError.Network("Permintaan sesi Live sudah digantikan atau ditutup.")
+                }
+                session = liveSession
+                liveSession.begin()
+                adopted = true
+                liveSession
+            }
         } catch (e: Throwable) {
-            // Kanal inti sudah diperoleh tetapi start gagal/batal sebelum
-            // kembali ke UI — UI tak punya pegangan untuk menutupnya
-            // (Issue #107). Bersihkan di sini dalam NonCancellable
-            // (penutupan transport berbatas waktu di close()), lalu teruskan
-            // kegagalan apa adanya — CancellationException termasuk.
-            if (session === liveSession) session = null
-            withContext(NonCancellable) { runCatching { liveSession.close() } }
+            // A late, failed, or cancelled connect has no owner in the UI.
+            // Remove only our own session, then always release its resources.
+            withContext(NonCancellable) {
+                sessionMutex.withLock {
+                    if (!adopted && session === liveSession) session = null
+                    if (!adopted && sessionGeneration == generation && session == null) {
+                        removeBackgroundObserver()
+                    }
+                    if (!adopted) runCatching { liveSession.close() }
+                }
+            }
             throw e
         }
-        return liveSession
     }
 
     override fun bindCameraPreview(
@@ -199,10 +270,18 @@ class LiveRepositoryImpl(
         return provider
     }
 
-    internal suspend fun closeSession() {
-        runCatching { ProcessLifecycleOwner.get().lifecycle.removeObserver(appBackgroundObserver) }
-        session?.close()
+    internal suspend fun closeSession() = sessionMutex.withLock {
+        sessionGeneration++
+        closeSessionLocked()
+    }
+
+    // Must run under sessionMutex so a newer session cannot start while the
+    // previous one is releasing its microphone, playback, or camera.
+    private suspend fun closeSessionLocked() {
+        removeBackgroundObserver()
+        val previous = session
         session = null
+        withContext(NonCancellable) { previous?.close() }
         levelFlow.value = 0f
         runCatching { cameraProvider?.unbindAll() }
     }
