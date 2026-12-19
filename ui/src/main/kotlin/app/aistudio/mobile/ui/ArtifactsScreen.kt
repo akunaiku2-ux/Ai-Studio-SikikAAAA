@@ -45,7 +45,7 @@ internal fun ArtifactsScreen(deps: UiDependencies, sessionId: String, onBack: ()
     Column(Modifier.fillMaxSize().safeDrawingPadding().padding(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
         TextButton(onClick = onBack) { Text(stringResource(R.string.back_to_chat)) }
         Text(stringResource(R.string.artifacts_title), style = MaterialTheme.typography.headlineMedium)
-        if (failed) Text(stringResource(R.string.artifacts_failure), color = MaterialTheme.colorScheme.error)
+        if (failed) Text(stringResource(R.string.artifacts_failure), Modifier.politeStatus(), color = MaterialTheme.colorScheme.error)
         if (files.isEmpty() && !failed) Text(stringResource(R.string.artifacts_empty))
         Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
             TextButton(enabled = files.isNotEmpty() && !exporting, onClick = {

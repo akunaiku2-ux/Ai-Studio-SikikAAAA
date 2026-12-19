@@ -110,7 +110,7 @@ public fun AiStudioAppRoot(deps: UiDependencies) {
                         update { it.copy(wrapCode = enabled) }
                     }
                     AccentPicker(prefs) { accent -> update { it.copy(accentId = accent) } }
-                    if (failed) Text(stringResource(R.string.preference_error), color = MaterialTheme.colorScheme.error)
+                    if (failed) Text(stringResource(R.string.preference_error), Modifier.politeStatus(), color = MaterialTheme.colorScheme.error)
                     HorizontalDivider()
                     ParameterGuide()
                 }

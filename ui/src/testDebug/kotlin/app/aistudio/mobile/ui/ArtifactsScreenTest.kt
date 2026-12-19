@@ -1,5 +1,7 @@
 package app.aistudio.mobile.ui
 
+import androidx.compose.ui.semantics.LiveRegionMode
+import androidx.compose.ui.semantics.SemanticsProperties
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.assertIsNotEnabled
 import androidx.compose.ui.test.hasAnyAncestor
@@ -58,7 +60,8 @@ class ArtifactsScreenTest {
         }
         compose.setContent { ArtifactsScreen(deps, "session", onBack = {}) }
         compose.onNodeWithText(text(R.string.artifacts_share)).performClick()
-        compose.onNodeWithText(text(R.string.artifacts_failure)).assertIsDisplayed()
+        val notice = compose.onNodeWithText(text(R.string.artifacts_failure)).assertIsDisplayed()
+        assertEquals(LiveRegionMode.Polite, notice.fetchSemanticsNode().config[SemanticsProperties.LiveRegion])
     }
 
     @Test fun pendingExportCannotBeStartedTwice() {

@@ -1,5 +1,7 @@
 package app.aistudio.mobile.ui
 
+import androidx.compose.ui.semantics.LiveRegionMode
+import androidx.compose.ui.semantics.SemanticsProperties
 import androidx.compose.ui.test.assertIsEnabled
 import androidx.compose.ui.test.assertIsNotEnabled
 import androidx.compose.ui.test.assertTextContains
@@ -12,6 +14,7 @@ import app.aistudio.mobile.contract.PromptTemplate
 import app.aistudio.mobile.contract.TemplateRepository
 import app.aistudio.mobile.contract.UiDependencies
 import kotlinx.coroutines.CompletableDeferred
+import org.junit.Assert.assertEquals
 import org.junit.Rule
 import org.junit.Test
 import org.junit.runner.RunWith
@@ -45,6 +48,8 @@ class TemplateEditorBusyTest {
         compose.onNodeWithText(text(R.string.templates_category)).assertIsNotEnabled()
         compose.onNodeWithText(text(R.string.run_system_instruction)).assertIsNotEnabled()
         compose.runOnIdle { result.completeExceptionally(CoreError.Network("offline")) }
+        val notice = compose.onNodeWithText(text(R.string.templates_failure)).fetchSemanticsNode()
+        assertEquals(LiveRegionMode.Polite, notice.config[SemanticsProperties.LiveRegion])
         title.assertIsEnabled().assertTextContains("My template")
         prompt.assertIsEnabled().assertTextContains("My prompt")
     }

@@ -85,7 +85,7 @@ internal fun AccountSettings(deps: UiDependencies, account: Account?) {
             }) { Text(stringResource(R.string.settings_sync)) }
         }
         if (syncStatus == "syncing") StudioProgress(Modifier.fillMaxWidth())
-        if (syncStatus.startsWith("error:")) Text(stringResource(R.string.settings_sync_error), color = MaterialTheme.colorScheme.error)
+        if (syncStatus.startsWith("error:")) Text(stringResource(R.string.settings_sync_error), Modifier.politeStatus(), color = MaterialTheme.colorScheme.error)
         TextButton(enabled = !pending, onClick = { confirmSignOut = true }) { Text(stringResource(R.string.settings_sign_out)) }
         if (confirmSignOut) AlertDialog(onDismissRequest = { confirmSignOut = false },
             title = { Text(stringResource(R.string.settings_sign_out_confirm)) },
@@ -103,7 +103,7 @@ internal fun AccountSettings(deps: UiDependencies, account: Account?) {
         else checks.forEach { (name, status) -> Text("$name: $status") }
     }
     if (pending) StudioProgress(Modifier.fillMaxWidth())
-    message?.let { Text(stringResource(it), color = if (error) MaterialTheme.colorScheme.error else MaterialTheme.colorScheme.onSurface) }
+    message?.let { Text(stringResource(it), Modifier.politeStatus(), color = if (error) MaterialTheme.colorScheme.error else MaterialTheme.colorScheme.onSurface) }
     HorizontalDivider()
 }
 

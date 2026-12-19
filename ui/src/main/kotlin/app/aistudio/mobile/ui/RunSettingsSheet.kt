@@ -119,8 +119,8 @@ internal fun RunSettingsSheet(
                 ThinkingMode.LEVEL -> model?.supportsThinkingLevels == true
                 ThinkingMode.BUDGET -> model?.supportsThinkingBudget == true
             }
-            if (!form.valid(toolsSupported, thinkingSupported)) Text(stringResource(R.string.run_invalid), color = MaterialTheme.colorScheme.error)
-            if (failed) Text(stringResource(R.string.preference_error), color = MaterialTheme.colorScheme.error)
+            if (!form.valid(toolsSupported, thinkingSupported)) Text(stringResource(R.string.run_invalid), Modifier.politeStatus(), color = MaterialTheme.colorScheme.error)
+            if (failed) Text(stringResource(R.string.preference_error), Modifier.politeStatus(), color = MaterialTheme.colorScheme.error)
             Button(enabled = form.valid(toolsSupported, thinkingSupported) && !saving, onClick = {
                 form.applyTo(session, toolsEditable = toolsSupported,
                     mediaEditable = model?.supportsMediaResolution == true, safetyEditable = model?.supportsSafetySettings == true,
