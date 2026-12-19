@@ -35,6 +35,9 @@ pub type CoreResult<T> = Result<T, CoreError>;
 
 impl CoreError {
     pub fn from_reqwest(err: reqwest::Error) -> Self {
+        // Request URLs can contain bearer-like upload/session tokens under arbitrary query
+        // names. Strip the whole URL before formatting rather than maintaining a key allowlist.
+        let err = err.without_url();
         if err.is_timeout() {
             Self::Timeout
         } else if err.is_builder() {
@@ -766,6 +769,25 @@ mod tests {
         let mapped = CoreError::from_reqwest(err);
         assert!(matches!(mapped, CoreError::BadRequest { .. }), "{mapped:?}");
         assert!(!mapped.is_retryable());
+    }
+
+    #[tokio::test]
+    async fn reqwest_errors_never_expose_session_urls() {
+        let listener = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
+        let addr = listener.local_addr().unwrap();
+        drop(listener);
+        let err = reqwest::Client::new()
+            .get(format!("http://{addr}/upload?upload_id=session-secret"))
+            .send()
+            .await
+            .unwrap_err();
+        assert!(err.url().is_some());
+        let mapped = CoreError::from_reqwest(err);
+        assert!(matches!(mapped, CoreError::Network { .. }));
+        let rendered = format!("{mapped:?} {mapped}");
+        assert!(!rendered.contains("session-secret"));
+        assert!(!rendered.contains("upload_id"));
+        assert!(!rendered.contains(&addr.to_string()));
     }
 
     #[test]
