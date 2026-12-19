@@ -32,3 +32,6 @@ Sumber di bawah dipatok ke commit agar temuan dapat diperiksa ulang; ini belum m
 
 ### Aturan implementasi dan batas bukti
 Grup pengaturan memakai wadah tonal dan item berurutan, sementara sheet dipakai untuk pilihan singkat. Drawer menyimpan perpindahan mode/riwayat; composer dan aksi kirim dekat bawah, tindakan pesan dekat pesan. Jangan mengandalkan warna saja untuk status. Kontrol berlabel harus menjadi satu simpul aksesibilitas dan dapat diaktifkan dari seluruh target ≥48dp; ini diterapkan pada opsi Live, tetapi TalkBack, skala font besar, urutan fokus, serta kontras seluruh komponen masih perlu audit pada perangkat. Kurva/durasi tepat mengikuti `MotionScheme` yang dipilih, bukan angka yang diklaim terukur dari screenshot.
+
+### Aksi ikon dan mode drawer
+Aksi ikon utama menggunakan `TonalCircleIcon`: permukaan tonal Material, ikon vektor lokal, label aksesibilitas eksplisit dan target 48 dp. Mode drawer memakai `DrawerModeItem` lazy yang memadukan grup 24/4 dp dan celah 2 dp dengan ikon dekoratif; label, status terpilih dan status nonaktif tetap tersedia dalam semantik. Aturan ini mengadaptasi bentuk grup Orion dan hierarki aksi Compose Samples, bukan menyalin palet referensi. Kontras warna dinamis, urutan fokus dan hasil TalkBack pada perangkat masih memerlukan verifikasi.

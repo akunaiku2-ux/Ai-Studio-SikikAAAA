@@ -6,6 +6,8 @@ import androidx.compose.foundation.selection.selectableGroup
 import androidx.compose.material3.Text
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.test.assertHeightIsAtLeast
+import androidx.compose.ui.test.assertWidthIsAtLeast
+import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.unit.dp
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.ui.Modifier
@@ -72,6 +74,21 @@ class StudioSemanticsTest {
             .assert(SemanticsMatcher.expectValue(SemanticsProperties.Role, Role.RadioButton))
         compose.onNodeWithText("Choice 1").assertIsNotSelected().performClick().assertIsSelected()
         compose.onNodeWithText("Choice 0").assertIsNotSelected()
+    }
+
+    @Test fun tonalIconHasAnAccessibleLabelAndMinimumTargetEvenWhenDisabled() {
+        var clicks = 0
+        val enabled = mutableStateOf(true)
+        compose.setContent {
+            AiStudioTheme(dynamicColor = false, reduceAnimations = true) {
+                TonalCircleIcon(Sym.Add, "Create", enabled = enabled.value, onClick = { clicks++ })
+            }
+        }
+        val action = compose.onNodeWithContentDescription("Create")
+        action.assert(SemanticsMatcher.expectValue(SemanticsProperties.Role, Role.Button))
+            .assertWidthIsAtLeast(48.dp).assertHeightIsAtLeast(48.dp).performClick()
+        compose.runOnIdle { org.junit.Assert.assertEquals(1, clicks); enabled.value = false }
+        action.assertIsNotEnabled()
     }
 
     @Test fun reducedMotionKeepsDeterminateAndIndeterminateProgressAccessible() {

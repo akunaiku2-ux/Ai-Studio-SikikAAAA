@@ -74,3 +74,6 @@ Sesudah Platform #202 dan Rust #206, setup menawarkan mode giliran suara manual 
 
 ### Grup mode drawer
 Mode drawer menggunakan grup tonal bersegmen dengan ikon vektor kecil yang dekoratif; tiap tujuan tetap item lazy, minimal 48 dp, dan artefak tanpa sesi aktif dinonaktifkan. Tes Compose memeriksa label, status terpilih/nonaktif, jangkauan pada layar kecil/teks 2×, dan semantik tombol. Tampilan fisik, kontras dinamis, serta TalkBack belum dibuktikan dengan tes ini.
+
+### Aksi ikon tonal
+`TonalCircleIcon` dipakai untuk menu, pengaturan sesi dan chat baru pada top bar. Tes memeriksa role, label, target 48 dp, status disabled, dan pasangan warna `onSecondaryContainer`/`secondaryContainer` palet statis. Ini belum membuktikan kontras dynamic color atau pengoperasian TalkBack perangkat.
