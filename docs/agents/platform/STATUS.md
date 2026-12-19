@@ -264,3 +264,11 @@ ditulis di `FINAL_REPORT.md` setelah CI memberi bukti.
   Tidak ada issue platform terbuka (#176 menunggu UI; #29 treaty;
   #12/#17/#141 milik UI). DoD C.11 terpenuhi; blocker tersisa
   eksternal (B-1/B-2/B-6/B-7 di BLOCKERS.md).
+
+## Lanjutan — Issue #204 (D44)
+
+- `saveDraft` kini UPDATE kolom draft ter-scope akun (tanpa baca
+  snapshot): tidak menimpa perubahan sesi bersamaan dan tidak
+  menghidupkan sesi terhapus. Pola yang sama untuk
+  `clearInteractionId` dan kolom hasil generasi di `finalizeSession`
+  (draf selama stream aman). 4 tes regresi baru.

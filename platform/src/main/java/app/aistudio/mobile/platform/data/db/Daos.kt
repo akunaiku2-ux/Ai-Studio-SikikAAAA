@@ -54,6 +54,27 @@ interface ChatSessionDao {
     @Insert(onConflict = OnConflictStrategy.REPLACE)
     suspend fun upsert(session: ChatSessionEntity)
 
+    // Update kolom parsial (Issue #204/D44): menulis satu-dua kolom tanpa
+    // membaca snapshot entitas — tidak menimpa perubahan bersamaan pada
+    // kolom lain dan tidak menghidupkan baris yang sudah terhapus.
+    @Query("UPDATE chat_sessions SET draft = :draft WHERE id = :sessionId AND accountId = :accountId")
+    suspend fun updateDraft(accountId: String, sessionId: String, draft: String): Int
+
+    @Query("UPDATE chat_sessions SET interactionId = NULL WHERE id = :sessionId")
+    suspend fun clearInteractionId(sessionId: String): Int
+
+    @Query(
+        "UPDATE chat_sessions SET title = :title, updatedAtMillis = :updatedAtMillis, " +
+            "interactionId = :interactionId, syncPending = :syncPending WHERE id = :sessionId",
+    )
+    suspend fun updateAfterGeneration(
+        sessionId: String,
+        title: String,
+        updatedAtMillis: Long,
+        interactionId: String?,
+        syncPending: Boolean,
+    ): Int
+
     @Query("DELETE FROM chat_sessions WHERE id = :id")
     suspend fun deleteById(id: String)
 
