@@ -153,6 +153,8 @@
     <string name="media_save_failure">Could not save media.</string>
     <string name="artifacts_title">Code and artifacts</string>
     <string name="artifacts_share">Share ZIP</string>
+    <string name="artifacts_load_failure">Could not load artifacts.</string>
+    <string name="artifacts_retry_load">Reload artifacts</string>
     <string name="artifacts_failure">Could not load, share, or open the artifact. Try again.</string>
     <string name="artifacts_empty">This session has no artifacts yet.</string>
     <string name="artifacts_browser">Open in external browser</string>
