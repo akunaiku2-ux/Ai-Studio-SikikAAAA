@@ -39,6 +39,8 @@ on:
       - "proguard/**"
       - "scripts/build-rust.sh"
       - ".github/workflows/android-build.yml"
+  workflow_dispatch:
+    # Manual saja: mengaktifkan job emulator-smoke (B-7/D45, macos-15 arm64).
 
 permissions:
   contents: write
@@ -153,8 +155,13 @@ jobs:
           GOOGLE_WEB_CLIENT_ID: ${{ secrets.GOOGLE_WEB_CLIENT_ID }}
         run: set -o pipefail; ./gradlew lintDebug -PskipRustBuild -PGOOGLE_WEB_CLIENT_ID="$GOOGLE_WEB_CLIENT_ID" --stacktrace 2>&1 | tee /tmp/gradle-lint.log
 
-      - name: Assemble debug (pull request)
-        if: github.event_name == 'pull_request'
+      - name: Assemble androidTest (kompilasi saja)
+        env:
+          GOOGLE_WEB_CLIENT_ID: ${{ secrets.GOOGLE_WEB_CLIENT_ID }}
+        run: set -o pipefail; ./gradlew :app:assembleDebugAndroidTest -PskipRustBuild -PGOOGLE_WEB_CLIENT_ID="$GOOGLE_WEB_CLIENT_ID" --stacktrace 2>&1 | tee /tmp/gradle-androidtest.log
+
+      - name: Assemble debug (pull request / dispatch)
+        if: github.event_name == 'pull_request' || github.event_name == 'workflow_dispatch'
         env:
           GOOGLE_WEB_CLIENT_ID: ${{ secrets.GOOGLE_WEB_CLIENT_ID }}
         run: set -o pipefail; ./gradlew clean assembleDebug -PGOOGLE_WEB_CLIENT_ID="$GOOGLE_WEB_CLIENT_ID" --stacktrace 2>&1 | tee /tmp/gradle-assemble.log
@@ -252,7 +259,7 @@ jobs:
         if: failure()
         run: |
           set +e
-          for log in /tmp/gradle-test.log /tmp/gradle-lint.log /tmp/gradle-assemble.log; do
+          for log in /tmp/gradle-test.log /tmp/gradle-lint.log /tmp/gradle-assemble.log /tmp/gradle-androidtest.log; do
             [ -f "$log" ] || continue
             echo "===== $log (error lines) ====="
             grep -E "^e: |FAILED|What went wrong|Unresolved reference|error:" "$log" | head -n 100
@@ -287,7 +294,7 @@ jobs:
 
 
       - name: Post CI diagnostic comment to PR
-        if: failure()
+        if: failure() && github.event_name == 'pull_request'
         env:
           GH_TOKEN: ${{ github.token }}
           PR_NUMBER: ${{ github.event.pull_request.number }}
@@ -402,6 +409,11 @@ jobs:
               tail("/tmp/gradle-lint.log", 40),
               "```",
               "",
+              "#### Baris error kompilasi (androidTest log)",
+              "```",
+              grep_lines("/tmp/gradle-androidtest.log", "e: ", 40),
+              "```",
+              "",
               "#### Baris task :app: (assemble log)",
               "```",
               grep_lines("/tmp/gradle-assemble.log", "> Task :app:", 60),
@@ -480,7 +492,7 @@ jobs:
           if-no-files-found: ignore
 
       - name: Upload debug APK (PR)
-        if: github.event_name == 'pull_request'
+        if: github.event_name == 'pull_request' || github.event_name == 'workflow_dispatch'
         uses: actions/upload-artifact@v4
         with:
           name: app-debug-apk
@@ -518,3 +530,185 @@ jobs:
 
       - name: Scan secrets seluruh riwayat (C.11.5)
         run: gitleaks git . --config docs/agents/platform/.gitleaks.toml --redact
+
+  emulator-smoke:
+    # B-7 (D45): smoke runtime Android nyata, dispatch-only.
+    # Runner macOS ditolak setelah verifikasi log boot: HVF `HV_UNSUPPORTED`
+    # di semua label macOS (nested virtualization tak tersedia, Des 2026).
+    # Ubuntu KVM: image x86_64 google_apis menyertakan native bridge ARM
+    # sehingga APK arm64-only terpasang dan .so arm64 termuat via terjemahan.
+    if: github.event_name == 'workflow_dispatch'
+    name: Emulator Smoke (arm64, dispatch-only)
+    runs-on: ubuntu-latest
+    timeout-minutes: 90
+    permissions:
+      contents: read
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v5
+
+      - name: Detect Rust build script
+        id: rustscript
+        run: |
+          if [ -f scripts/build-rust.sh ]; then
+            echo "present=true" >> "$GITHUB_OUTPUT"
+          else
+            echo "present=false" >> "$GITHUB_OUTPUT"
+          fi
+
+      - name: Setup Java 17
+        uses: actions/setup-java@v5
+        with:
+          distribution: temurin
+          java-version: "17"
+
+      - name: Setup Gradle (cache Gradle resmi)
+        uses: gradle/actions/setup-gradle@v4
+
+      - name: Setup Android SDK & NDK
+        uses: android-actions/setup-android@v3
+        with:
+          packages: "platform-tools platforms;android-36 build-tools;36.0.0 ndk;28.2.13676358"
+
+      - name: Export Android NDK home
+        run: echo "ANDROID_NDK_HOME=$ANDROID_HOME/ndk/28.2.13676358" >> "$GITHUB_ENV"
+
+      - name: Setup Rust (hanya bila skrip build Rust ada)
+        if: steps.rustscript.outputs.present == 'true'
+        uses: dtolnay/rust-toolchain@stable
+        with:
+          toolchain: stable
+          targets: aarch64-linux-android
+
+      - name: Cache Rust (Swatinem)
+        if: steps.rustscript.outputs.present == 'true'
+        uses: Swatinem/rust-cache@v2
+        with:
+          workspaces: rust-core -> target
+
+      - name: Cache cargo-ndk binary
+        if: steps.rustscript.outputs.present == 'true'
+        id: cargo-ndk-cache
+        uses: actions/cache@v4
+        with:
+          path: ~/.cargo/bin/cargo-ndk
+          key: ${{ runner.os }}-cargo-ndk-v1
+
+      - name: Install cargo-ndk (jika cache miss)
+        if: steps.rustscript.outputs.present == 'true' && steps.cargo-ndk-cache.outputs.cache-hit != 'true'
+        run: cargo install cargo-ndk
+
+      - name: Build Rust core debug (arm64-v8a)
+        if: steps.rustscript.outputs.present == 'true'
+        run: ./scripts/build-rust.sh debug
+
+      - name: Assemble debug APK (skip rebuild Rust, .so sudah dibangun)
+        run: set -o pipefail; ./gradlew :app:assembleDebug -PskipRustBuild --stacktrace 2>&1 | tee /tmp/gradle-assemble.log
+
+      - name: Emulator arm64 manual - boot, install, cold start, connected test
+        # Manual (bukan action emulator-runner): boot-wait action 3x timeout
+        # tanpa visibilitas penyebab di macos-15. Di sini log boot
+        # emulator masuk artefak dan kegagalan terdiagnosis dari log itu.
+        run: |
+          set -uo pipefail
+          set +e
+          # -e bawaan shell GitHub dimatikan: semua kegagalan ditangani eksplisit.
+          export PATH="$ANDROID_HOME/platform-tools:$PATH"
+          mkdir -p emulator-evidence
+          sudo chmod 666 /dev/kvm 2>/dev/null || true
+          ls -l /dev/kvm > emulator-evidence/kvm-device.txt 2>&1 || true
+          CMDTOOLS=$(find "$ANDROID_HOME/cmdline-tools" -name sdkmanager -type f | head -n 1 | xargs dirname)
+          CMDTOOLS="${CMDTOOLS:-$ANDROID_HOME/cmdline-tools/latest/bin}"
+          echo "cmdline-tools bin: $CMDTOOLS"
+          yes | "$CMDTOOLS/sdkmanager" --install "emulator" "system-images;android-35;google_apis;x86_64" "platforms;android-35" > emulator-evidence/sdk-install.log 2>&1 || true
+          echo "--- emulator -accel-check ---"
+          "$ANDROID_HOME/emulator/emulator" -accel-check 2>&1 | tee emulator-evidence/accel-check.txt || true
+          head -n 6 emulator-evidence/accel-check.txt | while IFS= read -r line; do echo "::notice::accel-check: $line"; done || true
+          export ANDROID_AVD_HOME="$RUNNER_TEMP/avd"
+          mkdir -p "$ANDROID_AVD_HOME"
+          echo "no" | "$CMDTOOLS/avdmanager" create avd -n aistudio-arm64 -k "system-images;android-35;google_apis;x86_64" --force > emulator-evidence/avd-create.log 2>&1 || true
+          if ! "$CMDTOOLS/avdmanager" list avd | grep -q "aistudio-arm64"; then
+            echo "::error::AVD gagal dibuat"; tail -n 40 emulator-evidence/avd-create.log; exit 1
+          fi
+          echo "::notice::AVD aistudio-arm64 siap, meluncurkan emulator"
+          nohup "$ANDROID_HOME/emulator/emulator" @aistudio-arm64 -port 5554 -no-window -gpu swiftshader_indirect -no-audio -no-snapshot -netdelay none -netspeed full > emulator-evidence/emulator-boot.log 2>&1 &
+          EMU_PID=$!
+          trap 'kill $EMU_PID 2>/dev/null || true' EXIT
+          echo "emulator pid=$EMU_PID"
+          echo "::notice::emulator pid=$EMU_PID"
+          adb start-server || true
+          for i in $(seq 1 36); do
+            kill -0 $EMU_PID 2>/dev/null || { echo "::error::Proses emulator mati sebelum perangkat muncul di adb"; break; }
+            if adb devices | grep -q "emulator-5554"; then break; fi
+            sleep 5
+          done
+          echo "::notice::adb devices: $(adb devices | tail -n +2 | tr '\n' ';')"
+          boot=0
+          iter=0
+          for iter in $(seq 1 90); do
+            boot=$(adb shell getprop sys.boot_completed 2>/dev/null | tr -d '\r\n')
+            [ "$boot" = "1" ] && break
+            if [ $((iter % 12)) = 0 ]; then echo "::notice::boot iterasi $iter (boot_completed=$boot)"; fi
+            kill -0 $EMU_PID 2>/dev/null || { echo "::error::Proses emulator mati"; break; }
+            sleep 10
+          done
+          echo "sys.boot_completed=$boot setelah $iter iterasi"
+          echo "::notice::boot_completed=$boot setelah $iter iterasi"
+          echo "--- ekor log boot emulator ---"
+          tail -n 40 emulator-evidence/emulator-boot.log
+          if [ "$boot" != "1" ]; then
+            echo "::error::Emulator tidak boot dalam batas waktu"
+            grep -E "ERROR|FATAL|QEMU|failed|Failed|error:" emulator-evidence/emulator-boot.log | tail -n 12 | while IFS= read -r line; do echo "::error::emu-boot: $line"; done || true
+            exit 1
+          fi
+          sleep 5
+          adb shell getprop ro.dalvik.vm.native.bridge | tee emulator-evidence/native-bridge.txt
+          echo "::notice::native.bridge=$(adb shell getprop ro.dalvik.vm.native.bridge | tr -d '\r\n') abilist=$(adb shell getprop ro.product.cpu.abilist | tr -d '\r\n')"
+          adb install -r app/build/outputs/apk/debug/app-debug.apk | tee emulator-evidence/install.txt
+          adb shell am start -W -n app.aistudio.mobile/app.aistudio.mobile.MainActivity | tee emulator-evidence/cold-start.txt
+          sleep 8
+          pid=$(adb shell pidof app.aistudio.mobile 2>/dev/null | tr -d '\r\n')
+          echo "pid=$pid"
+          set +e
+          ./gradlew :app:connectedDebugAndroidTest -PskipRustBuild 2>&1 | tee emulator-evidence/connected-test.log
+          test_exit=${PIPESTATUS[0]}
+          adb logcat -d > emulator-evidence/logcat-full.txt 2>/dev/null || true
+          grep -E "FATAL EXCEPTION" emulator-evidence/logcat-full.txt | head -n 100 > emulator-evidence/logcat-fatal.txt || true
+          grep -E "TotalTime|WaitTime" emulator-evidence/cold-start.txt | while IFS= read -r line; do echo "::notice::coldstart: $line"; done || true
+          head -n 12 emulator-evidence/logcat-fatal.txt | while IFS= read -r line; do echo "::error::logcat: $line"; done || true
+          grep -E "^e: " emulator-evidence/connected-test.log | tail -n 20 | while IFS= read -r line; do echo "::error::compile: $line"; done || true
+          grep -A3 "What went wrong:" emulator-evidence/connected-test.log | grep -v "^--$" | head -n 8 | while IFS= read -r line; do echo "::error::gradle: $line"; done || true
+          python3 - <<'PYEOF'
+          import glob, xml.etree.ElementTree as ET
+          for f in glob.glob("app/build/outputs/androidTest-results/**/*.xml", recursive=True):
+              try:
+                  root = ET.parse(f).getroot()
+              except Exception:
+                  continue
+              for tc in root.iter("testcase"):
+                  for ch in list(tc):
+                      if ch.tag in ("failure", "error"):
+                          msg = (ch.get("message") or "")[:280].replace("\n", " ")
+                          print("::error::androidTest %s.%s: %s" % (tc.get("classname"), tc.get("name"), msg))
+          PYEOF
+          {
+            echo "### Emulator smoke manual (x86_64+native-bridge, API 35, google_apis, ubuntu-kvm)"
+            echo "- sys.boot_completed: $boot"
+            echo "- pid aplikasi setelah am start: ${pid:-TIDAK ADA}"
+            echo "- connectedDebugAndroidTest exit: $test_exit"
+            grep -E "TotalTime|WaitTime" emulator-evidence/cold-start.txt || true
+          } >> "$GITHUB_STEP_SUMMARY"
+          if [ -z "$pid" ]; then echo "::error::Proses aplikasi tidak hidup setelah am start"; exit 1; fi
+          exit $test_exit
+
+      - name: Upload emulator evidence
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: emulator-smoke-evidence
+          path: |
+            emulator-evidence/**
+            app/build/reports/androidTests/**
+            app/build/outputs/androidTest-results/**
+          retention-days: 7
+          if-no-files-found: ignore
