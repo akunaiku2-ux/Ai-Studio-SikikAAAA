@@ -59,3 +59,6 @@ UI menolak event stream chat yang kembali setelah coroutine operasi dibatalkan, 
 
 ### Pemulihan chat setelah akun dihapus
 Pilihan sesi tersimpan tidak lagi membuka composer atau ekspor/artefak hingga sesi tersebut ada dalam daftar sesi akun aktif; state layar akun yang diamati dihapus dari holder ketika akun dikeluarkan dari daftar. Pergantian akun biasa tetap mempertahankan state masing-masing. Tes Compose memakai akun fake; ini tidak membuktikan perilaku process-death penuh, penghapusan seluruh salinan data perangkat, atau otorisasi repository produksi.
+
+### Hasil draf dan estimasi terlambat
+Layar chat memeriksa pembatalan sebelum menerapkan history, hasil pemuatan draf, menulis draf berikutnya, dan menampilkan estimasi token; pengujian Compose mensimulasikan repository tidak kooperatif saat teks berubah dan akun berganti. Ini mencegah aplikasi hasil terlambat di UI pada skenario yang diuji, bukan membatalkan penulisan repository yang sudah dimulai atau membuktikan keamanan provider/perangkat nyata.

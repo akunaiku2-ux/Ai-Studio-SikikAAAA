@@ -304,6 +304,7 @@ private fun ColumnScope.ActiveChat(
 
     LaunchedEffect(chats, sessionId) {
         chats.messages(sessionId).catch { fault = it.chatError() }.collect { messages ->
+            coroutineContext.ensureActive()
             messages.forEach { message -> acknowledge(message); observe(message) }
             timeline = timeline.reconcile(messages)
             val visibleIds = timeline.visible.mapTo(mutableSetOf()) { it.id }
@@ -313,7 +314,9 @@ private fun ColumnScope.ActiveChat(
     }
     LaunchedEffect(chats, sessionId) {
         if (draft == null) try {
-            draft = chats.loadDraft(sessionId)
+            val loaded = chats.loadDraft(sessionId)
+            coroutineContext.ensureActive()
+            draft = loaded
         } catch (e: CancellationException) {
             throw e
         } catch (e: Exception) {
@@ -323,6 +326,7 @@ private fun ColumnScope.ActiveChat(
         // Serialize writes; cancelling an in-flight write can otherwise leave an older draft persisted.
         snapshotFlow { draft }.collect { value ->
             if (value != null) try {
+                coroutineContext.ensureActive()
                 chats.saveDraft(sessionId, value)
             } catch (e: CancellationException) {
                 throw e
@@ -337,7 +341,9 @@ private fun ColumnScope.ActiveChat(
         if (text.isNotBlank()) {
             delay(400)
             try {
-                tokens = chats.countTokens(sessionId, text).totalTokens
+                val count = chats.countTokens(sessionId, text).totalTokens
+                coroutineContext.ensureActive()
+                tokens = count
             } catch (e: CancellationException) {
                 throw e
             } catch (_: Exception) {
