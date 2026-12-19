@@ -1,7 +1,15 @@
 package app.aistudio.mobile.ui
 
 import android.Manifest
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.size
+import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.unit.Density
+import androidx.compose.ui.unit.dp
 import androidx.compose.ui.test.assertCountEquals
+import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.assertIsNotEnabled
 import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.junit4.createComposeRule
@@ -129,5 +137,21 @@ class LiveManualActivityTest {
         assertEquals(2, begins)
         compose.runOnIdle { gate.complete(Unit) }
         compose.waitUntil(10_000) { compose.onAllNodesWithText(text(R.string.live_manual_end)).fetchSemanticsNodes().isNotEmpty() }
+        compose.onAllNodesWithText(text(R.string.chat_network_error)).assertCountEquals(0)
+    }
+
+    @Test fun manualControlsRemainVisibleOnSmallScreenWithLargeText() {
+        shadowOf(RuntimeEnvironment.getApplication()).grantPermissions(Manifest.permission.RECORD_AUDIO)
+        val deps = FakeUiDependencies(CatalogScenario.NORMAL)
+        compose.setContent {
+            val density = LocalDensity.current
+            CompositionLocalProvider(LocalDensity provides Density(density.density, 2f)) {
+                Box(Modifier.size(320.dp, 480.dp)) { LiveStreamScreen(deps, onBack = {}) }
+            }
+        }
+        setupManual()
+        compose.onNodeWithText(text(R.string.live_manual_begin)).assertIsDisplayed().performClick()
+        compose.onNodeWithText(text(R.string.live_manual_end)).assertIsDisplayed()
+        compose.onNodeWithText(text(R.string.live_end)).assertIsDisplayed()
     }
 }

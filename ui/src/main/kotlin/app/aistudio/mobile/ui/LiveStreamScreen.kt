@@ -171,6 +171,7 @@ internal fun LiveStreamScreen(deps: UiDependencies, onBack: () -> Unit) {
                 } else {
                     Text(stringResource(R.string.live_manual_note))
                     Button(enabled = activityJob == null, onClick = {
+                        error = null
                         val ending = activityOpen
                         activityJob = scope.launch(start = kotlinx.coroutines.CoroutineStart.LAZY) {
                             val job = coroutineContext[Job]
