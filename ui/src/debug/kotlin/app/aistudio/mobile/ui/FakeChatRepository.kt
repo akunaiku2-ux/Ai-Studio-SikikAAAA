@@ -189,10 +189,18 @@ internal class FakeChatRepository(
     }
     override suspend fun countTokens(sessionId: String, draft: String): TokenCount =
         TokenCount(draft.splitToSequence(Regex("\\s+")).count { it.isNotBlank() })
-    override suspend fun saveDraft(sessionId: String, draft: String) = update(owner()) {
-        it.copy(drafts = it.drafts + (sessionId to draft))
+    override suspend fun saveDraft(sessionId: String, draft: String) {
+        val owner = accountId.value ?: return
+        update(owner) { store ->
+            if (store.sessions.none { it.id == sessionId }) store
+            else store.copy(drafts = store.drafts + (sessionId to draft))
+        }
     }
-    override suspend fun loadDraft(sessionId: String) = state(owner()).drafts[sessionId].orEmpty()
+    override suspend fun loadDraft(sessionId: String): String {
+        val owner = accountId.value ?: return ""
+        val store = state(owner)
+        return if (store.sessions.any { it.id == sessionId }) store.drafts[sessionId].orEmpty() else ""
+    }
     override fun upload(localPath: String, mimeType: String, name: String) = flow {
         emit(UploadEvent.Progress(0, 100))
         delay(160)
