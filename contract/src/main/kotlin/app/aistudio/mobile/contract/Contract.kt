@@ -239,8 +239,46 @@ interface LibraryRepository {                                 // sinkron Drive "
     suspend fun importJson(json: String): ChatSession
     suspend fun exportJson(sessionId: String): String
 }
-data class PromptTemplate(val id: String, val title: String, val category: String, val systemInstruction: String?, val userPrompt: String, val settings: RunSettings)
-interface TemplateRepository { val templates: Flow<List<PromptTemplate>>; suspend fun save(t: PromptTemplate); suspend fun delete(id: String) }
+data class PromptTemplate(
+    val id: String, val title: String, val category: String, val systemInstruction: String?,
+    val userPrompt: String, val settings: RunSettings,
+    /** Token revisi optimistik (amandemen 0004): 0 = belum tersimpan / bawaan tanpa override; implementasi produksi menaikkannya monoton per mutasi. */
+    val revision: Long = 0,
+)
+
+/** Hasil simpan kondisional atomik (amandemen 0004, Issue #245). */
+sealed interface TemplateSaveResult {
+    data class Saved(val template: PromptTemplate) : TemplateSaveResult
+    data object Conflict : TemplateSaveResult
+}
+
+/** Hasil hapus kondisional atomik (amandemen 0004, Issue #245). */
+sealed interface TemplateDeleteResult {
+    data object Deleted : TemplateDeleteResult
+    data object Conflict : TemplateDeleteResult
+}
+
+interface TemplateRepository {
+    val templates: Flow<List<PromptTemplate>>
+    suspend fun save(t: PromptTemplate)
+    suspend fun delete(id: String)
+    /**
+     * Simpan hanya bila revisi efektif di penyimpanan masih sama dengan
+     * [PromptTemplate.revision] pada [expected] (compare-and-swap atomik).
+     * Badan default non-atomik demi kompatibilitas implementer lama;
+     * implementasi produksi WAJIB meng-override secara atomik. Tanpa akun
+     * aktif, implementasi produksi melempar IllegalStateException seperti [save].
+     */
+    suspend fun saveIfUnchanged(expected: PromptTemplate): TemplateSaveResult {
+        save(expected)
+        return TemplateSaveResult.Saved(expected)
+    }
+    /** Hapus hanya bila revisi efektif masih sama dengan [expected]. Lihat [saveIfUnchanged]. */
+    suspend fun deleteIfUnchanged(expected: PromptTemplate): TemplateDeleteResult {
+        delete(expected.id)
+        return TemplateDeleteResult.Deleted
+    }
+}
 interface LiveRepository { suspend fun start(config: LiveConfig): LiveChannel; fun micLevel(): Flow<Float>; fun bindCameraPreview(lifecycleOwner: androidx.lifecycle.LifecycleOwner, surfaceProvider: androidx.camera.core.Preview.SurfaceProvider) }
 interface MediaRepository { fun generate(req: MediaRequest): Flow<MediaEvent>; suspend fun saveToGallery(mimeType: String, bytes: ByteArray, name: String): String }
 data class ArtifactFile(val path: String, val language: String?, val content: String)
