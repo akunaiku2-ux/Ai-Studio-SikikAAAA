@@ -17,6 +17,10 @@ import androidx.compose.ui.test.junit4.createComposeRule
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performScrollTo
+import app.aistudio.mobile.contract.MediaResolution
+import app.aistudio.mobile.contract.SafetySetting
+import app.aistudio.mobile.contract.ThinkingConfig
+import app.aistudio.mobile.contract.ThinkingLevel
 import app.aistudio.mobile.contract.CoreError
 import app.aistudio.mobile.contract.PromptTemplate
 import app.aistudio.mobile.contract.RunSettings
@@ -231,6 +235,30 @@ class TemplateLoadRecoveryTest {
         compose.onNodeWithText(text(R.string.templates_missing)).performScrollTo().assertIsDisplayed()
         compose.onNodeWithText(text(R.string.run_save)).assertIsNotEnabled()
         compose.onNodeWithText(text(R.string.templates_name)).assertTextContains("Keep this text")
+    }
+
+    @Test fun recreationPreservesAllOriginalSettingsWhenSavingEditedTemplate() {
+        val base = FakeUiDependencies(CatalogScenario.NORMAL, includeBuiltins = false)
+        val settings = RunSettings(temperature = 0.5, topP = 0.7, topK = 4, maxOutputTokens = 300,
+            stopSequences = listOf("end", "stop"), thinking = ThinkingConfig(ThinkingLevel.HIGH, 256, false),
+            mediaResolution = MediaResolution.HIGH, responseMimeType = "application/json",
+            responseSchemaJson = "{}", safety = listOf(SafetySetting("category", "threshold")))
+        val original = PromptTemplate("id", "Original", "Category", "System", "Prompt", settings)
+        val source = MutableStateFlow(listOf(original))
+        val saved = java.util.concurrent.CopyOnWriteArrayList<PromptTemplate>()
+        val deps = object : UiDependencies by base {
+            override val templates = object : TemplateRepository by base.templates {
+                override val templates = source
+                override suspend fun save(template: PromptTemplate) { saved.add(template) }
+            }
+        }
+        val restoration = StateRestorationTester(compose)
+        restoration.setContent { PromptTemplatesScreen(deps, onBack = {}, openChat = {}) }
+        compose.onNodeWithText(text(R.string.templates_edit)).performClick()
+        restoration.emulateSavedInstanceStateRestore()
+        compose.onNodeWithText(text(R.string.run_save)).assertIsEnabled().performClick()
+        compose.waitUntil(10_000) { saved.size == 1 }
+        assertEquals(original, saved.single())
     }
 
 }
