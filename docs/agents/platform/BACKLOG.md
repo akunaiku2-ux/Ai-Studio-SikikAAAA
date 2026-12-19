@@ -328,3 +328,19 @@ uji 7 hari), AGP 9.5 treaty (Issue #29), instrumentasi emulator (B-7).
       `activateAccount` sekelas ikut ditransaksikan. 8 tes baru:
       batal pra-jalan & di tengah, observasi tanpa emisi bawaan
       asli, interleaving lintas akun, signOut batal utuh (D38).
+
+## Lanjutan — Audit B.8.4 putaran 1: atomisitas chat/pustaka + isolasi sesi (C.5.3/C.5.4/C.5.6)
+
+- [x] `deleteSession`, pemotongan `regenerate`/`editAndRerun`,
+      `updateSession`, impor/penimpaan/salinan-konflik pustaka, dan
+      metadata push kini satu transaksi Room per operasi/sesi
+      (+ `ensureActive()`); `getById` di `doSync` keluar dari
+      `runCatching`. Isolasi kepemilikan sesi dilengkapi:
+      `messages()` ter-scope akun aktif, send/regenerate/edit menolak
+      sesi akun lain sebagai tidak ditemukan, draf/countTokens/update
+      mengabaikan sesi akun lain. `MessageDao.deleteFrom` dihapus.
+      13 tes baru (D39).
+- [ ] Putaran audit 2 (Treaty/dokumen/CI) atas `main` hasil D39 —
+      wajib **dua putaran berturut-turut tanpa temuan** (B.8.4)
+      sebelum konvergensi akhir; putaran 1 menghasilkan temuan di
+      atas sehingga hitungan bersih dimulai setelah perbaikan ini.

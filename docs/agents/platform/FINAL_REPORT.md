@@ -637,3 +637,27 @@ dan SecureStore tetap di luar seperti disyaratkan D25) dan untuk
 dan di tengah `save`/`delete`, observasi emisi yang tidak pernah
 mengekspos bawaan asli setelah edit/hapus, interleaving operasi antar
 akun, dan `signOut` yang batal meninggalkan data akun utuh.
+
+## Addendum-18 — Audit B.8.4 putaran 1: atomisitas chat/pustaka + isolasi sesi (D39)
+
+Putaran audit penuh pertama atas `main` terkini menemukan kelas
+atomisitas yang sama dengan #90/#182 masih terbuka di repository chat
+dan pustaka, dan menutupnya dengan pola yang sama (satu transaksi Room
++ `ensureActive()`): `deleteSession` (sebelumnya lima penulisan
+terpisah — batal di tengah bisa meninggalkan sesi zombie atau op delete
+yatim yang menghapus berkas remote untuk sesi yang masih ada),
+pemotongan riwayat pada `regenerate`/`editAndRerun` beserta artefak dan
+reset interactionId, pasangan upsert+enqueue pada `updateSession`
+(sekaligus mengoreksi catatan D37), serta impor/penimpaan/salinan
+konflik pada pustaka (sesi + seluruh pesannya per transaksi; jaringan
+tetap di luar transaksi). Putaran yang sama juga melengkapi isolasi
+C.5.3 yang setara dengan D30/D34 untuk permukaan sesi: `messages()`
+ter-scope akun aktif, generasi menolak sesi akun lain sebagai tidak
+ditemukan sebelum penulisan apa pun, dan draf/hitung-token/pembaruan
+memperlakukan sesi akun lain sebagai tidak ada. Satu metode DAO mati
+(`deleteFrom`) dihapus dan satu jendela penelanan pembatalan pada
+`doSync` diperbaiki. Tiga belas tes regresi baru mencakup pembatalan
+pra-jalan dan di tengah untuk semua operasi di atas serta keseluruhan
+isolasi kepemilikan sesi. Sapuan lain putaran ini bersih: tanpa
+TODO/stub/WebView, semua catch generik dan runCatching terverifikasi
+aman terhadap CancellationException, indeks Room dan diagnostik lengkap.
