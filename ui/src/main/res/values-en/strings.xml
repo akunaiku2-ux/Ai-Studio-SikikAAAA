@@ -20,6 +20,8 @@
     <string name="new_chat">New chat</string>
     <string name="live_no_models">No confirmed Live models. Refresh the model list or check your account configuration.</string>
     <string name="chat_no_models">No chat models. Check your account configuration.</string>
+    <string name="chat_sessions_failure">Could not load chats. Try reloading the list.</string>
+    <string name="chat_retry_sessions">Reload chats</string>
     <string name="chat_history_failure">Could not load chat history. Reload it before sending or changing messages.</string>
     <string name="chat_retry_history">Reload history</string>
     <string name="chat_retry_draft">Retry loading draft</string>

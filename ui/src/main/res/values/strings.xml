@@ -20,6 +20,8 @@
     <string name="new_chat">Chat baru</string>
     <string name="live_no_models">Belum ada model Live yang terkonfirmasi. Perbarui daftar model atau periksa konfigurasi akun.</string>
     <string name="chat_no_models">Belum ada model chat. Periksa konfigurasi akun.</string>
+    <string name="chat_sessions_failure">Daftar chat gagal dimuat. Coba muat ulang.</string>
+    <string name="chat_retry_sessions">Muat ulang daftar chat</string>
     <string name="chat_history_failure">Riwayat chat gagal dimuat. Coba muat ulang sebelum mengirim atau mengubah pesan.</string>
     <string name="chat_retry_history">Muat ulang riwayat</string>
     <string name="chat_retry_draft">Coba muat ulang draf</string>
