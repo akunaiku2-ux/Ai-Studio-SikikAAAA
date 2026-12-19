@@ -824,3 +824,34 @@ Tes: 13 tes baru di `PlatformRepositoriesTest` —
 `updateSession_otherAccountSession_ignored`. Penyelaan deterministik
 di tengah transaksi Room in-memory tetap dicakup konstruksi transaksi
 + ensureActive (seperti D37/D38).
+
+## D40 — Higiene workflow & katalog dari audit putaran 2 (B.8.4, C.8.3)
+
+Konteks: putaran audit kedua (Treaty/dokumen/CI) atas `main` hasil D39.
+Bersih terverifikasi: `Contract.kt` terakhir disentuh treaty 0003
+(`3693ce1`, PR #184) — tidak ada commit platform yang mengubah kontrak;
+DECISIONS D1–D39 berurutan tanpa lompatan; versi di `RESEARCH.md` cocok
+katalog dan wrapper aktual (AGP 8.13.2, Gradle 8.14.8, Kotlin/KSP
+2.2.20[-2.0.4], Room 2.8.5, CameraX 1.7.0, Hilt 2.56.2, BOM 2026.06.01);
+`android-build.yml` memenuhi C.8.1 (pemicu push-main/PR-main dengan
+paths lengkap, concurrency cancel-in-progress, setup-gradle@v4 +
+rust-cache@v2 tanpa cache ganda, debug di PR / release+R8 di push,
+verifikasi arm64 + smoke-check dex + ukuran APK, skema Room otomatis,
+secret-scan gitleaks); `ownership-guard.yml` dan `CODEOWNERS` cocok
+tabel B.2; `README.md`/`README_SETUP_GCP.md` lengkap per C.9;
+BuildConfig `GOOGLE_WEB_CLIENT_ID` berantai gradle-prop → local.properties
+→ env → kosong (C.2.3); rilis minify+shrink aktif (C.4).
+
+Temuan (minor, higiene) dan perbaikan:
+- Langkah "Diagnose assemble output" di `android-build.yml` ber-`if:
+  always()` sehingga menjalankan dua invokasi Gradle ekstra pada setiap
+  run — bertentangan dengan maksud D24 (dibatasi `failure()`, hemat
+  kuota C.8.3) yang tercatat di BACKLOG tetapi tak pernah benar-benar
+  diterapkan. Diubah ke `if: failure()`; langkah komentar diagnostik PR
+  yang membaca log-nya sama-sama hanya berjalan saat gagal.
+- Dua entri katalog `gradle/libs.versions.toml` tanpa pemakai di modul
+  mana pun (terverifikasi dengan menyapu semua `build.gradle.kts`):
+  `androidx-compose-ui` dan `androidx-junit` beserta kunci versinya
+  `androidxJunit` — dihapus (B.8.7). Modul UI memperoleh Compose lewat
+  BOM di katalognya sendiri; tes platform/app memakai Robolectric +
+  androidx.test:core.

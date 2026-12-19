@@ -340,7 +340,13 @@ uji 7 hari), AGP 9.5 treaty (Issue #29), instrumentasi emulator (B-7).
       sesi akun lain sebagai tidak ditemukan, draf/countTokens/update
       mengabaikan sesi akun lain. `MessageDao.deleteFrom` dihapus.
       13 tes baru (D39).
-- [ ] Putaran audit 2 (Treaty/dokumen/CI) atas `main` hasil D39 —
-      wajib **dua putaran berturut-turut tanpa temuan** (B.8.4)
-      sebelum konvergensi akhir; putaran 1 menghasilkan temuan di
-      atas sehingga hitungan bersih dimulai setelah perbaikan ini.
+- [x] Putaran audit 2 (Treaty/dokumen/CI) atas `main` hasil D39:
+      kontrak bersih sejak treaty 0003, DECISIONS berurutan, versi
+      cocok, workflow/README lengkap. Temuan minor diperbaiki:
+      langkah diagnostik CI `always()` → `failure()` (maksud D24),
+      entri katalog mati `androidx-compose-ui` + `androidx-junit`
+      dihapus (D40).
+- [ ] Putaran audit 3 dan 4 atas `main` hasil D40 — wajib **dua
+      putaran berturut-turut tanpa temuan** (B.8.4) sebelum
+      konvergensi akhir; putaran 1–2 menghasilkan temuan yang sudah
+      dikerjakan, sehingga hitungan bersih dimulai dari putaran 3.
