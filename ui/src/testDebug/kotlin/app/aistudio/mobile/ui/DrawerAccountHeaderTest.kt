@@ -17,6 +17,7 @@ import androidx.compose.ui.test.assertIsSelected
 import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.junit4.createComposeRule
 import androidx.compose.ui.test.onNodeWithContentDescription
+import androidx.compose.ui.test.onAllNodesWithTag
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
@@ -96,6 +97,7 @@ class DrawerAccountHeaderTest {
         val deps = FakeUiDependencies(CatalogScenario.NORMAL)
         compose.setContent { AiStudioAppRoot(deps) }
         compose.onNodeWithContentDescription(text(R.string.history)).performClick()
+        compose.waitUntil(10_000) { compose.onAllNodesWithTag("drawer_account").fetchSemanticsNodes().isNotEmpty() }
         compose.onNodeWithTag("drawer_account").performClick()
         compose.onNodeWithText(text(R.string.account_isolation)).assertIsDisplayed()
         compose.onNodeWithText(RuntimeEnvironment.getApplication().getString(
