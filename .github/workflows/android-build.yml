@@ -40,7 +40,7 @@ on:
       - "scripts/build-rust.sh"
       - ".github/workflows/android-build.yml"
   workflow_dispatch:
-    # Manual saja: mengaktifkan job emulator-smoke (B-7/D45, macos-15 arm64).
+    # Manual saja: mengaktifkan job emulator-smoke (B-7/D45, Ubuntu KVM + native bridge).
 
 permissions:
   contents: write
@@ -605,9 +605,9 @@ jobs:
       - name: Assemble debug APK (skip rebuild Rust, .so sudah dibangun)
         run: set -o pipefail; ./gradlew :app:assembleDebug -PskipRustBuild --stacktrace 2>&1 | tee /tmp/gradle-assemble.log
 
-      - name: Emulator arm64 manual - boot, install, cold start, connected test
+      - name: Emulator manual - boot, install, cold start, connected test
         # Manual (bukan action emulator-runner): boot-wait action 3x timeout
-        # tanpa visibilitas penyebab di macos-15. Di sini log boot
+        # tanpa visibilitas penyebab. Di sini log boot
         # emulator masuk artefak dan kegagalan terdiagnosis dari log itu.
         run: |
           set -uo pipefail
