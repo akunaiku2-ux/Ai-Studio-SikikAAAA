@@ -354,6 +354,15 @@ uji 7 hari), AGP 9.5 treaty (Issue #29), instrumentasi emulator (B-7).
 - [x] Putaran audit 4 atas `main` hasil D41 (pemetaan C.7, threading,
       sapuan impor) — bersih kecuali dua impor tak terpakai di kode
       utama, dihapus; sapuan impor tes nol kandidat (D42).
-- [ ] Putaran audit 5 dan 6 atas `main` hasil D42 — wajib **dua
-      putaran berturut-turut tanpa temuan** (B.8.4) sebelum
-      konvergensi akhir; hitungan bersih dimulai dari putaran 5.
+- [x] Putaran audit 5 (kepemilikan resource/konkurensi: stream,
+      scope, singleton, intent, worker) — **bersih, nol temuan**.
+- [x] Putaran audit 6 (berkas belum terbaca: AppModule/Application/
+      Markdown/Preferences + sapuan nol TODO/impor/fungsi) —
+      **bersih, nol temuan**. Dua putaran bersih berturut-turut
+      (B.8.4) terpenuhi; rangkaian enam putaran ditutup (D43).
+- [x] Konvergensi akhir (B.8.10/C.11): ketiga workflow `main` hijau
+      pada `b6d38c7` (Android Build run `50434144216` + artefak APK
+      release 5.902.512 bytes; Rust Core CI; UI checks); tidak ada
+      issue terbuka milik platform. BACKLOG platform kosong — semua
+      butir DoD hijau; tersisa hanya blocker eksternal terdokumentasi
+      (B-1, B-2, B-6, B-7).

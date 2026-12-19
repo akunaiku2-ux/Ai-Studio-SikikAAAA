@@ -705,3 +705,27 @@ dihapus; sapuan yang sama pada kode tes menemukan nol kandidat.
 Dengan temuan sekecil ini sekalipun, protokol B.8.4 tetap menuntut
 dua putaran bersih berturut-turut: hitungan dimulai dari putaran
 berikutnya, dan kelas impor-tak-terpakai kini tertutup terverifikasi.
+
+## Addendum-22 — Audit B.8.4 putaran 5–6 bersih; konvergensi akhir (D43)
+
+Putaran 5 menyapu kepemilikan resource dan konkurensi (stream selalu
+tertutup, scope coroutine berumur proses hanya pada repository Live,
+jembatan AuthorizationClient tanpa tangkapan Activity, worker
+ber-constraint jaringan) dan putaran 6 membaca berkas yang belum
+tersentuh putaran sebelumnya (`AppModule`, `AiStudioApplication`,
+`MarkdownServiceImpl`, `PreferencesRepositoryImpl`) lalu mengulang
+sapuan nol (TODO, impor, fungsi mati). **Kedua putaran tanpa temuan**
+— syarat dua putaran bersih berturut-turut B.8.4 terpenuhi atas
+`main` `b6d38c7`, dan rangkaian audit sesi ini resmi ditutup setelah
+enam putaran (empat menghasilkan temuan D39–D42 yang sudah dikerjakan
+dan ter-merge dengan CI hijau; dua terakhir bersih).
+
+Konvergensi akhir (B.8.10) pada `main` terkini: Android Build hijau
+(run `50434144216` @`b6d38c7`, artefak `app-release-apk` 5.902.512
+bytes, `.so` hanya `lib/arm64-v8a/`), Rust Core CI hijau, UI checks
+hijau. Tidak ada issue terbuka milik platform: #176 selesai di sisi
+platform (D36) dan menunggu UI, #29 treaty AGP 9.5 terjadwal,
+#12/#17/#141 milik UI. Definition of Done platform (C.11) terpenuhi
+dengan bukti CI, artefak, dan enam putaran audit terdokumentasi;
+blocker yang tersisa bersifat eksternal (kredensial pemilik proyek
+dan ABI emulator) sebagaimana tercatat di BLOCKERS.md.
