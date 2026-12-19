@@ -2,12 +2,14 @@ package app.aistudio.mobile.ui
 
 import androidx.activity.compose.LocalActivity
 import androidx.compose.foundation.layout.*
+import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.input.PasswordVisualTransformation
+import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.unit.dp
 import app.aistudio.mobile.contract.Account
 import app.aistudio.mobile.contract.DriveScopeMode
@@ -65,7 +67,8 @@ internal fun AccountSettings(deps: UiDependencies, account: Account?) {
         Text(stringResource(if (account.hasApiKey) R.string.settings_key_configured else R.string.settings_key_missing))
         OutlinedTextField(keyInput, { keyInput = it }, Modifier.fillMaxWidth(), enabled = !pending,
             label = { Text(stringResource(R.string.settings_key_label)) }, singleLine = true,
-            visualTransformation = PasswordVisualTransformation())
+            visualTransformation = PasswordVisualTransformation(),
+            keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Password, autoCorrectEnabled = false))
         Button(enabled = keyInput.isNotBlank() && !pending, onClick = {
             val value = keyInput.trim()
             act(R.string.settings_key_saved) { deps.accounts.setApiKey(account.id, value).getOrThrow(); keyInput = "" }
