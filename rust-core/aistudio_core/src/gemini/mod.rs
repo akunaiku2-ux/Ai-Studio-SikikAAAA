@@ -68,7 +68,7 @@ impl GeminiClient {
         );
         let body = wire::build_generate_content_body(req)?;
 
-        let json_val: Value = self.post_json_with_retry(&url, api_key, &body).await?;
+        let json_val: Value = self.post_json_once(&url, api_key, &body).await?;
         if let Some(err_val) = json_val.get("error").filter(|v| !v.is_null()) {
             return Err(CoreError::from_api_error_value(
                 err_val,
@@ -99,9 +99,7 @@ impl GeminiClient {
         );
         let body = wire::build_generate_content_body(req)?;
 
-        let mut resp = self
-            .open_sse_stream(&url, api_key, &body, cancel, true)
-            .await?;
+        let mut resp = self.open_sse_stream(&url, api_key, &body, cancel).await?;
 
         let mut parser = SseParser::new();
         let mut seen_citations = HashSet::new();
@@ -323,23 +321,18 @@ impl GeminiClient {
         .await
     }
 
-    /// Retry only when the caller has classified the initial POST as safe to replay.
+    /// Never replay an initial generation POST: the server may already have started work.
     pub(crate) async fn open_sse_stream(
         &self,
         url: &str,
         api_key: &str,
         body: &Value,
         cancel: &Arc<CancelToken>,
-        retry: bool,
     ) -> CoreResult<reqwest::Response> {
-        let mut cfg = (*self.cfg).clone();
-        if !retry {
-            cfg.max_retries = 0;
-        }
         tokio::select! {
             biased;
             () = cancel.cancelled() => Err(CoreError::Cancelled { partial_text: String::new() }),
-            res = with_retry(&cfg, || async {
+            res = async {
                 let send_fut = self
                     .http
                     .post(url)
@@ -363,7 +356,7 @@ impl GeminiClient {
                     return Err(CoreError::from_http(status, &headers, &text));
                 }
                 Ok(resp)
-            }) => res,
+            } => res,
         }
     }
 }
@@ -460,17 +453,34 @@ mod tests {
     }
 
     #[tokio::test]
-    async fn generate_retries_503_and_returns_result_with_citations() {
+    async fn generation_is_not_replayed_for_json_or_stream_errors() {
         let server = MockServer::start().await;
         let client = mock_gemini(&server.uri());
+        for endpoint in ["generateContent", "streamGenerateContent"] {
+            Mock::given(method("POST"))
+                .and(path(format!("/v1beta/models/gemini-3.8-flash:{endpoint}")))
+                .and(header("x-goog-api-key", "test-api-key"))
+                .respond_with(ResponseTemplate::new(503))
+                .expect(1)
+                .mount(&server)
+                .await;
+        }
+        let req = FfiGenerateRequest {
+            model: "gemini-3.8-flash".to_owned(),
+            ..Default::default()
+        };
+        assert!(client.generate(&auth(), &req).await.is_err());
+        assert!(client
+            .stream_generate(&auth(), &req, &CancelToken::new(), |_| {})
+            .await
+            .is_err());
+        assert_eq!(server.received_requests().await.unwrap().len(), 2);
+    }
 
-        Mock::given(method("POST"))
-            .and(path("/v1beta/models/gemini-3.8-flash:generateContent"))
-            .and(header("x-goog-api-key", "test-api-key"))
-            .respond_with(ResponseTemplate::new(503).set_body_string("overloaded"))
-            .up_to_n_times(1)
-            .mount(&server)
-            .await;
+    #[tokio::test]
+    async fn generate_returns_result_with_citations() {
+        let server = MockServer::start().await;
+        let client = mock_gemini(&server.uri());
 
         Mock::given(method("POST"))
             .and(path("/v1beta/models/gemini-3.8-flash:generateContent"))

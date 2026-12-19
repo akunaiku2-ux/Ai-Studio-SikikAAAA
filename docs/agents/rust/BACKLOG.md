@@ -5,7 +5,8 @@
 - [ ] Audit setiap subbutir master prompt dengan bukti primer dan dua putaran audit bersih setelah perbaikan.
 - [ ] Tangani biaya kuadratik Markdown pada pending panjang serta biaya snapshot; ukur dan uji pola chunk adversarial.
 - [ ] Putuskan perbedaan literal pembatalan Flow/`CoreError.Cancelled(partialText)` dan uji semantik lintas boundary tanpa melanggar structured concurrency.
-- [ ] Audit idempotensi dan risiko tagihan retry `generateContent` dan pembukaan stream non-Interactions; PR #235 hanya menangani Interactions/media.
+- [x] Nonaktifkan replay otomatis POST Interactions/media (#235) dan `generateContent`/pembukaan stream (#240), dengan tes mock.
+- [ ] Audit keamanan retry endpoint lain secara menyeluruh; verifikasi layanan nyata tetap belum dilakukan.
 - [ ] Periksa CI release main terbaru, semua butir C.5 dan ukuran/ABI terhadap commit aktual; perbarui dokumen setelah terbukti.
 - [ ] Verifikasi Live nyata dan perangkat di Issue #176 bila tersedia; jangan menutup berdasarkan mock.
 
