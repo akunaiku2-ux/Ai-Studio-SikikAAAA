@@ -123,6 +123,18 @@ internal class FakeUiDependencies(
             }
             private fun closeUpdates() { closed.set(true); updates.close() }
             override val events = updates.receiveAsFlow()
+            private var activityOpen = false
+            override val supportsManualActivity = config.manualActivityDetection
+            override suspend fun beginActivity() {
+                if (closed.get()) throw CoreError.Network("Demo Live channel closed")
+                if (!supportsManualActivity) throw CoreError.BadRequest("Manual activity is disabled")
+                activityOpen = true
+            }
+            override suspend fun endActivity() {
+                if (closed.get()) throw CoreError.Network("Demo Live channel closed")
+                if (!supportsManualActivity) throw CoreError.BadRequest("Manual activity is disabled")
+                activityOpen = false
+            }
             override suspend fun sendText(text: String) {
                 ensureOpen()
                 updates.send(LiveEvent.Transcript(text, fromUser = true))
@@ -137,6 +149,7 @@ internal class FakeUiDependencies(
             override suspend fun sendAudio(pcm16k: ByteArray) {
                 ensureOpen()
                 if (pcm16k.isEmpty() || pcm16k.size % 2 != 0) throw CoreError.BadRequest("Invalid demo PCM16")
+                if (config.manualActivityDetection && !activityOpen) throw CoreError.BadRequest("Demo manual activity is not open")
                 if (scenario == CatalogScenario.FAILURE) {
                     updates.send(LiveEvent.Failed(CoreError.Network("Demo offline")))
                     closeUpdates()
