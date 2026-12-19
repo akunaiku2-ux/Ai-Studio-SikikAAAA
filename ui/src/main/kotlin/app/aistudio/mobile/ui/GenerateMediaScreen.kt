@@ -12,6 +12,7 @@ import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.LiveRegionMode
 import androidx.compose.ui.semantics.liveRegion
+import androidx.compose.ui.semantics.heading
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.viewinterop.AndroidView
@@ -125,6 +126,9 @@ internal fun GenerateMediaScreen(deps: UiDependencies, onBack: () -> Unit) {
         notice?.let { Text(stringResource(it), Modifier.semantics { liveRegion = LiveRegionMode.Polite }) }
         if (results.isNotEmpty()) Text(stringResource(R.string.media_results_temporary))
         results.forEachIndexed { index, result -> key(index) {
+            // Give every result, including audio/video players, an unambiguous accessible heading.
+            if (results.size > 1) Text(stringResource(R.string.media_result_heading, index + 1),
+                Modifier.semantics { heading() }, style = MaterialTheme.typography.titleMedium)
             MediaPreview(result, index, results.size > 1)
             Button(enabled = !saving, onClick = {
                 saving = true

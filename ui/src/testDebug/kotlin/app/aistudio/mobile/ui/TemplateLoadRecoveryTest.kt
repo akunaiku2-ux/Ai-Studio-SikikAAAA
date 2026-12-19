@@ -141,4 +141,49 @@ class TemplateLoadRecoveryTest {
         title.assertTextContains("Keep my changes")
     }
 
+    @Test fun changedTemplatePreservesEditsAndBlocksOverwritingNewerContent() {
+        val base = FakeUiDependencies(CatalogScenario.NORMAL, includeBuiltins = false)
+        val original = PromptTemplate("id", "Original", "", null, "Prompt", RunSettings())
+        val source = MutableStateFlow(listOf(original))
+        val deps = object : UiDependencies by base {
+            override val templates = object : TemplateRepository by base.templates {
+                override val templates = source
+            }
+        }
+        compose.setContent { PromptTemplatesScreen(deps, onBack = {}, openChat = {}) }
+        compose.onNodeWithText(text(R.string.templates_edit)).performClick()
+        val title = compose.onNodeWithText(text(R.string.templates_name))
+        title.performTextClearance()
+        title.performTextInput("My unsaved change")
+        compose.runOnIdle { source.value = listOf(original.copy(userPrompt = "Someone else's change")) }
+        compose.onNodeWithText(text(R.string.templates_changed)).performScrollTo().assertIsDisplayed()
+        compose.onNodeWithText(text(R.string.run_save)).assertIsNotEnabled()
+        title.assertTextContains("My unsaved change")
+    }
+
+    @Test fun deleteRequiresConfirmationOfCurrentTemplateVersion() {
+        val base = FakeUiDependencies(CatalogScenario.NORMAL, includeBuiltins = false)
+        val original = PromptTemplate("id", "Original", "", null, "Prompt", RunSettings())
+        val source = MutableStateFlow(listOf(original))
+        val deleted = mutableListOf<String>()
+        val deps = object : UiDependencies by base {
+            override val templates = object : TemplateRepository by base.templates {
+                override val templates = source
+                override suspend fun delete(id: String) { deleted.add(id) }
+            }
+        }
+        compose.setContent { PromptTemplatesScreen(deps, onBack = {}, openChat = {}) }
+        compose.onNodeWithText(text(R.string.attachment_remove)).performClick()
+        compose.runOnIdle { source.value = listOf(original.copy(title = "Updated")) }
+        val confirm = hasText(text(R.string.attachment_remove)) and hasClickAction() and hasAnyAncestor(isDialog())
+        compose.onNodeWithText(text(R.string.templates_changed)).assertIsDisplayed()
+        compose.onNode(confirm).assertIsNotEnabled()
+        assertEquals(emptyList<String>(), deleted)
+        compose.onNodeWithText(text(R.string.close_view)).performClick()
+        compose.onNodeWithText(text(R.string.attachment_remove)).performClick()
+        compose.onNode(confirm).assertIsEnabled().performClick()
+        compose.waitUntil(10_000) { deleted.isNotEmpty() }
+        assertEquals(listOf("id"), deleted)
+    }
+
 }
