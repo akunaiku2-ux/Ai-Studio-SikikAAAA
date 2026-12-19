@@ -48,6 +48,7 @@ internal suspend fun exportCatalogArtifacts(
         val uri = withContext(Dispatchers.IO) {
             FileProvider.getUriForFile(context, "${context.packageName}.ui-catalog", zipFile).toString()
         }
+        validateBeforeReturn()
         coroutineContext.ensureActive()
         return uri
     } catch (error: Throwable) {
