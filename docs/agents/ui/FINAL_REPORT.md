@@ -24,5 +24,14 @@ Snapshot parsial terbaru: [AUDIT_SNAPSHOT_TERKINI.md](AUDIT_SNAPSHOT_TERKINI.md)
 
 1. Audit kode, tema dan visual keenam referensi serta pencocokan fitur AI Studio resmi masih parsial. Screenshot layar lebih luas, dynamic color dan audit seluruh kontras belum selesai.
 2. TalkBack, urutan fokus, font besar, predictive Back, SAF, kamera, Live/audio/video, berbagi, kompatibilitas model dan performa perlu pengujian perangkat. Sandbox tidak menyediakan JDK/Android SDK; CI Android bukan pengganti pengujian tersebut.
-3. Pembatalan sebelum `createSession` mengembalikan ID dilacak pada [#90](https://github.com/akunaiku2-ux/Ai-Studio-SikikAAAA/issues/90); galat pembukaan browser artefak yang ditelan Platform pada [#93](https://github.com/akunaiku2-ux/Ai-Studio-SikikAAAA/issues/93); penguatan isolasi akun ekspor JSON pada [#97](https://github.com/akunaiku2-ux/Ai-Studio-SikikAAAA/issues/97).
+3. Isu historis [#90](https://github.com/akunaiku2-ux/Ai-Studio-SikikAAAA/issues/90), [#93](https://github.com/akunaiku2-ux/Ai-Studio-SikikAAAA/issues/93), dan [#97](https://github.com/akunaiku2-ux/Ai-Studio-SikikAAAA/issues/97) telah ditutup melalui perbaikan Platform; CI bukan pengganti pembuktian seluruh jalur provider atau perangkat.
 4. Dua putaran audit penuh bersih dan bukti lengkap integrasi lintas agen belum tersedia. Jangan menandai DoD selesai sampai seluruh kriteria dan bukti pada master prompt terpenuhi.
+
+### Pembaruan parsial setelah PR #232
+
+- #221, #231 dan #232 menambah retry daftar templat, menjaga editor/dialog saat observasi gagal, dan mempertahankan teks editor ketika templat yang sedang diedit hilang. Pemulihan editor setelah process death dan konflik perubahan bersamaan belum dibuktikan.
+- #224 dan #225 membedakan kegagalan observasi riwayat/daftar sesi dari data kosong serta menyediakan retry; draf dijaga pada skenario Compose yang diuji. #226 dan #230 menyediakan retry artefak serta membatalkan ekspor saat observasi gagal, tanpa menarik kembali URI yang sudah dibagikan.
+- Bukti revisi terakhir #232: [UI checks](https://github.com/akunaiku2-ux/Ai-Studio-SikikAAAA/actions/runs/50490951798), [Android build](https://github.com/akunaiku2-ux/Ai-Studio-SikikAAAA/actions/runs/50490951872), ownership guard dan secret scan lulus. Ini bukan audit penuh atau tes perangkat.
+- #204 ditutup melalui Platform #215. #176 tetap terbuka: Platform #229 menguatkan lifecycle pada tes, tetapi Gemini, audio fisik dan TalkBack belum diverifikasi end-to-end.
+
+Baseline snapshot lama tetap historis. Daftar ini tidak mengklaim dua audit penuh bersih atau Definition of Done terpenuhi.
