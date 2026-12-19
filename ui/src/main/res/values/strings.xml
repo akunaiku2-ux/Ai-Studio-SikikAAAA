@@ -90,6 +90,8 @@
     <string name="templates_title">Templat prompt</string>
     <string name="templates_search">Cari templat</string>
     <string name="templates_new">Templat baru</string>
+    <string name="templates_load_failure">Daftar templat gagal dimuat.</string>
+    <string name="templates_retry_load">Muat ulang templat</string>
     <string name="templates_failure">Operasi templat gagal. Coba lagi.</string>
     <string name="templates_empty">Tidak ada templat yang sesuai.</string>
     <string name="templates_apply">Terapkan</string>
