@@ -801,5 +801,5 @@ arm64-only, configuration-cache, buildRust. Sisa pekerjaan treaty
 (mencabut opt-out setelah migrasi built-in Kotlin per modul +
 `kotlinOptions` -> `compilerOptions` + penilaian ulang
 `enableAggregatingTask` Hilt D15) dirinci sebagai request treaty
-`platform-agp95-builtin-kotlin.md`; Issue #29 tetap terbuka untuk
+`docs/agents/platform/TREATY_REQUEST_AGP95.md`; Issue #29 tetap terbuka untuk
 sesi treaty tersebut dengan sisi platform selesai.
