@@ -605,6 +605,8 @@ jobs:
           # -e bawaan shell GitHub dimatikan: semua kegagalan ditangani eksplisit.
           export PATH="$ANDROID_HOME/platform-tools:$PATH"
           mkdir -p emulator-evidence
+          sudo chmod 666 /dev/kvm 2>/dev/null || true
+          ls -l /dev/kvm > emulator-evidence/kvm-device.txt 2>&1 || true
           CMDTOOLS=$(find "$ANDROID_HOME/cmdline-tools" -name sdkmanager -type f | head -n 1 | xargs dirname)
           CMDTOOLS="${CMDTOOLS:-$ANDROID_HOME/cmdline-tools/latest/bin}"
           echo "cmdline-tools bin: $CMDTOOLS"
