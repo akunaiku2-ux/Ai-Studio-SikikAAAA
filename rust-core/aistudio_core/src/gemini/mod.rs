@@ -99,9 +99,7 @@ impl GeminiClient {
         );
         let body = wire::build_generate_content_body(req)?;
 
-        let mut resp = self
-            .open_sse_stream(&url, api_key, &body, cancel)
-            .await?;
+        let mut resp = self.open_sse_stream(&url, api_key, &body, cancel).await?;
 
         let mut parser = SseParser::new();
         let mut seen_citations = HashSet::new();
