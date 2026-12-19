@@ -50,3 +50,6 @@ Fake debug menyimulasikan daftar bawaan, override dan tombstone per akun serta p
 
 ### Tindak lanjut stream fake dan Live
 Fake chat kini menolak event lanjutan dan penyimpanan respons dari stream yang melewati sign-out akun, termasuk setelah akun demo yang sama masuk kembali; pergantian akun saja tidak menghapus data. Ini pengujian fake, bukan jaminan sinkronisasi operasi provider nyata atau pembatalan seluruh operasi sign-out. Amandemen Treaty 0003 sudah ada, tetapi implementasi LiveSession Platform belum meneruskan kapabilitas manual; UI tidak mengiklankan interupsi manual sampai alur itu tersedia (#176).
+
+### Kelanjutan Live setelah Platform #190
+Wrapper Live Platform kini meneruskan sinyal aktivitas manual. Namun pembacaan kode menemukan mikrofon masih mengirim PCM terus-menerus dan `beginActivity` belum mengelola flush/supresi audio; tindak lanjut dicatat pada #176, sehingga opt-in manual belum diekspos UI. UI juga menolak event Live yang tiba setelah pembatalan meskipun sumber tidak kooperatif; tes menggambarkan race lokal, bukan pembuktian transport, server atau perangkat fisik. PR Platform #192 menangani risiko transaksi templat #182; status dan tesnya perlu dipakai pada audit berikutnya.

@@ -77,7 +77,11 @@ internal fun LiveStreamScreen(deps: UiDependencies, onBack: () -> Unit) {
                 channel = opened
                 coroutineContext.ensureActive()
                 session = opened
-                opened.events.collect { event -> state = state.apply(event) }
+                opened.events.collect { event ->
+                    // A non-cooperative source can emit after the connection is cancelled.
+                    coroutineContext.ensureActive()
+                    state = state.apply(event)
+                }
             } catch (e: CancellationException) {
                 throw e
             } catch (e: Exception) {
