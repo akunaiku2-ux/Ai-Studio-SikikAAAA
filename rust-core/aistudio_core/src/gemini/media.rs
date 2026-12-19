@@ -123,7 +123,7 @@ async fn generate_image<F: FnMut(FfiMediaEvent)>(
             "instances": [{ "prompt": prompt }],
             "parameters": Value::Object(params),
         });
-        let val = client.post_json_with_retry(&url, api_key, &body).await?;
+        let val = client.post_json_once(&url, api_key, &body).await?;
         if let Some(err_val) = val.get("error").filter(|v| !v.is_null()) {
             return Err(CoreError::from_api_error_value(
                 err_val,
@@ -218,7 +218,7 @@ async fn generate_image<F: FnMut(FfiMediaEvent)>(
         1
     };
     for idx in 0..iterations {
-        let val = client.post_json_with_retry(&url, api_key, &body).await?;
+        let val = client.post_json_once(&url, api_key, &body).await?;
         emit_inline_media_from_generate(&val, "image/png", on_event)?;
         if iterations > 1 {
             on_event(FfiMediaEvent::Progress {
@@ -269,7 +269,7 @@ async fn generate_video<F: FnMut(FfiMediaEvent)>(
         "parameters": Value::Object(params),
     });
 
-    let mut op = client.post_json_with_retry(&url, api_key, &body).await?;
+    let mut op = client.post_json_once(&url, api_key, &body).await?;
     if let Some(err_val) = op.get("error").filter(|v| !v.is_null()) {
         return Err(CoreError::from_api_error_value(
             err_val,
@@ -482,7 +482,7 @@ async fn generate_speech<F: FnMut(FfiMediaEvent)>(
             "speechConfig": speech_config,
         }
     });
-    let val = client.post_json_with_retry(&url, api_key, &body).await?;
+    let val = client.post_json_once(&url, api_key, &body).await?;
     emit_inline_audio_from_generate(&val, "audio/wav", on_event)
 }
 
@@ -559,7 +559,7 @@ async fn generate_music<F: FnMut(FfiMediaEvent)>(
     if short.contains("lyria-002") {
         let url = format!("{}/v1beta/{model_path}:predict", client.cfg.gemini_base_url);
         let body = json!({ "instances": [{ "prompt": prompt }] });
-        let val = client.post_json_with_retry(&url, api_key, &body).await?;
+        let val = client.post_json_once(&url, api_key, &body).await?;
         if let Some(err_val) = val.get("error").filter(|v| !v.is_null()) {
             return Err(CoreError::from_api_error_value(
                 err_val,
@@ -634,7 +634,7 @@ async fn generate_music<F: FnMut(FfiMediaEvent)>(
         "contents": [{ "role": "user", "parts": [{ "text": prompt }] }],
         "generationConfig": { "responseModalities": ["AUDIO", "TEXT"] },
     });
-    let val = client.post_json_with_retry(&url, api_key, &body).await?;
+    let val = client.post_json_once(&url, api_key, &body).await?;
     emit_inline_audio_from_generate(&val, "audio/mpeg", on_event)
 }
 
