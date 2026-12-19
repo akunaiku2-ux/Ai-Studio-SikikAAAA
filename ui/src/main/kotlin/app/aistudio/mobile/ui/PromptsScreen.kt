@@ -37,21 +37,23 @@ internal fun PromptsScreen(deps: UiDependencies, appliedSession: String?, onAppl
     val accountId = account?.id
     // Never reuse remembered session/composer state across accounts.
     key(accountId) {
-        if (accountId == null) {
+        if (account == null) {
             Column(Modifier.safeDrawingPadding().padding(24.dp)) {
                 Text(stringResource(R.string.no_active_account))
                 Button(onClick = { openSettings(null) }) { Text(stringResource(R.string.settings_sign_in)) }
             }
-        } else AccountPrompts(deps, accountId, appliedSession, onAppliedSession, navigate, openArtifacts, openSettings)
+        } else AccountPrompts(deps, account, appliedSession, onAppliedSession, navigate, openArtifacts, openSettings)
     }
 }
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
-private fun AccountPrompts(deps: UiDependencies, accountId: String, appliedSession: String?, onAppliedSession: () -> Unit,
+private fun AccountPrompts(deps: UiDependencies, currentAccount: Account, appliedSession: String?, onAppliedSession: () -> Unit,
     navigate: (StudioDestination) -> Unit, openArtifacts: (String) -> Unit, openSettings: (String?) -> Unit) {
+    val accountId = currentAccount.id
     val accounts by deps.accounts.accounts.collectAsState(emptyList())
-    val activeAccount = accounts.firstOrNull { it.id == accountId }
+    // The account list may emit after the active account; retain the identity in that interval.
+    val activeAccount = accounts.firstOrNull { it.id == accountId } ?: currentAccount
     var switching by remember { mutableStateOf(false) }
     val models by deps.models.models.collectAsState(emptyList())
     var selectedModel by rememberSaveable { mutableStateOf<String?>(null) }
@@ -94,10 +96,8 @@ private fun AccountPrompts(deps: UiDependencies, accountId: String, appliedSessi
                 Modifier.fillMaxSize().testTag("drawer_list"),
                 contentPadding = PaddingValues(bottom = 24.dp),
             ) {
-                activeAccount?.let { account ->
-                    item(key = "account-header") {
-                        DrawerAccountHeader(account) { scope.launch { drawer.close(); switching = true } }
-                    }
+                item(key = "account-header") {
+                    DrawerAccountHeader(activeAccount) { scope.launch { drawer.close(); switching = true } }
                 }
                 item(key = "mode-chat") {
                     DrawerModeItem(stringResource(R.string.drawer_chat), Sym.Chat, selected = true, first = true,
