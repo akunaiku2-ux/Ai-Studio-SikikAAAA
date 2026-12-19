@@ -746,3 +746,20 @@ regresi baru mencakup pelestarian judul saat draf disimpan, sesi yang
 dihapus pemiliknya tidak terhidupkan kembali, pembatalan pra-jalan, dan draf yang
 selamat melewati finalisasi stream dengan judul otomatis tetap
 terbentuk.
+
+## Addendum-24 — B-7: smoke emulator arm64 via dispatch (D45)
+
+Job `emulator-smoke` di `android-build.yml` (hanya `workflow_dispatch`)
+memanfaatkan runner `macos-latest` arm64 Apple Silicon, tempat image
+`arm64-v8a` emulator berjalan native lewat Hypervisor.framework —
+tidak lagi emulasi qemu silang yang rapuh di x86_64 (penolakan D20).
+Alurnya: bangun Rust debug + APK debug (`.so` arm64 sungguhan),
+pasang di emulator API 35 `google_apis`, ukur cold start
+`am start -W`, pastikan proses hidup, lalu
+`connectedDebugAndroidTest` menjalankan `MainActivitySmokeTest` —
+satu-satunya tes yang melewati jalur produksi penuh (Hilt graph di
+`AiStudioApplication` → `RustCoreFactory.create` memuat
+`libaistudio_core.so` di runtime Android nyata → Room → compose root).
+Logcat penuh dan laporan instrumentasi terunggah sebagai artefak
+`emulator-smoke-evidence`. B-7 kini menyisakan hanya perangkat fisik
+(infrastruktur pemilik); bukti login/sync akun nyata tetap B-1/B-6.

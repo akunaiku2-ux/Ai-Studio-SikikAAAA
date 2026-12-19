@@ -75,6 +75,12 @@ setiap run (task `buildRust` RUST). Catatan lama di bawah ini hanya riwayat:
   x86_64 = emulasi qemu murni, boot >10 menit dan rapuh sebagai gerbang
   CI; (b) `.so` x86_64 untuk emulator = target & skrip milik RUST +
   perubahan treaty; (c) device farm arm64 fisik = infrastruktur pemilik
-  proyek. Salah satu dari ini dipilih pemilik treaty/RUST di luar
-  wilayah platform; platform siap menambah job `connectedDebugAndroidTest`
-  begitu jalurnya tersedia.
+  proyek.
+- **Status terkini (D45):** jalur (a varian native) terwujud — job
+  `emulator-smoke` (dispatch manual) berjalan di `macos-latest` (arm64
+  Apple Silicon, HVF native) dengan image arm64-v8a API 35: APK debug
+  dipasang, cold start diukur, `MainActivitySmokeTest` berjalan via
+  `connectedDebugAndroidTest` (memuat `libaistudio_core.so` sungguhan).
+  Tersisa hanya verifikasi di perangkat fisik nyata (butir c,
+  infrastruktur pemilik). C.7 tetap dipenuhi jalur JVM untuk gerbang
+  tiap PR; emulator adalah verifikasi terjadwal tambahan.
