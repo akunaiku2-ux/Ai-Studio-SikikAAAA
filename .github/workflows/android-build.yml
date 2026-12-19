@@ -155,6 +155,11 @@ jobs:
           GOOGLE_WEB_CLIENT_ID: ${{ secrets.GOOGLE_WEB_CLIENT_ID }}
         run: set -o pipefail; ./gradlew lintDebug -PskipRustBuild -PGOOGLE_WEB_CLIENT_ID="$GOOGLE_WEB_CLIENT_ID" --stacktrace 2>&1 | tee /tmp/gradle-lint.log
 
+      - name: Assemble androidTest (kompilasi saja)
+        env:
+          GOOGLE_WEB_CLIENT_ID: ${{ secrets.GOOGLE_WEB_CLIENT_ID }}
+        run: set -o pipefail; ./gradlew :app:assembleDebugAndroidTest -PskipRustBuild -PGOOGLE_WEB_CLIENT_ID="$GOOGLE_WEB_CLIENT_ID" --stacktrace 2>&1 | tee /tmp/gradle-androidtest.log
+
       - name: Assemble debug (pull request / dispatch)
         if: github.event_name == 'pull_request' || github.event_name == 'workflow_dispatch'
         env:
@@ -254,7 +259,7 @@ jobs:
         if: failure()
         run: |
           set +e
-          for log in /tmp/gradle-test.log /tmp/gradle-lint.log /tmp/gradle-assemble.log; do
+          for log in /tmp/gradle-test.log /tmp/gradle-lint.log /tmp/gradle-assemble.log /tmp/gradle-androidtest.log; do
             [ -f "$log" ] || continue
             echo "===== $log (error lines) ====="
             grep -E "^e: |FAILED|What went wrong|Unresolved reference|error:" "$log" | head -n 100
@@ -402,6 +407,11 @@ jobs:
               "#### Ekor lint log (40 baris)",
               "```",
               tail("/tmp/gradle-lint.log", 40),
+              "```",
+              "",
+              "#### Baris error kompilasi (androidTest log)",
+              "```",
+              grep_lines("/tmp/gradle-androidtest.log", "e: ", 40),
               "```",
               "",
               "#### Baris task :app: (assemble log)",
@@ -666,7 +676,8 @@ jobs:
           grep -E "AndroidRuntime|FATAL EXCEPTION" emulator-evidence/logcat-full.txt | head -n 100 > emulator-evidence/logcat-fatal.txt || true
           grep -E "TotalTime|WaitTime" emulator-evidence/cold-start.txt | while IFS= read -r line; do echo "::notice::coldstart: $line"; done || true
           head -n 12 emulator-evidence/logcat-fatal.txt | while IFS= read -r line; do echo "::error::logcat: $line"; done || true
-          grep -E "^e: |FAILURE|FAILED|What went wrong|Unresolved|error:|AssertionError|INSTALL_|tests completed|> " emulator-evidence/connected-test.log | tail -n 20 | while IFS= read -r line; do echo "::error::connected: $line"; done || true
+          grep -E "^e: " emulator-evidence/connected-test.log | tail -n 20 | while IFS= read -r line; do echo "::error::compile: $line"; done || true
+          grep -A3 "What went wrong:" emulator-evidence/connected-test.log | grep -v "^--$" | head -n 8 | while IFS= read -r line; do echo "::error::gradle: $line"; done || true
           python3 - <<'PYEOF'
           import glob, xml.etree.ElementTree as ET
           for f in glob.glob("app/build/outputs/androidTest-results/**/*.xml", recursive=True):
