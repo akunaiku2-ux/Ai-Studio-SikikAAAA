@@ -43,6 +43,7 @@ import kotlinx.coroutines.flow.flow
 import kotlinx.coroutines.flow.flowOf
 import kotlinx.coroutines.isActive
 import kotlinx.coroutines.withContext
+import kotlinx.coroutines.withTimeoutOrNull
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.suspendCancellableCoroutine
 import java.nio.ByteBuffer
@@ -97,8 +98,19 @@ class LiveRepositoryImpl(
         val coreChannel = core.liveConnect(auth, config)
         val liveSession = LiveSession(coreChannel, config)
         session = liveSession
-        liveSession.begin()
-        runCatching { ProcessLifecycleOwner.get().lifecycle.addObserver(appBackgroundObserver) }
+        try {
+            liveSession.begin()
+            runCatching { ProcessLifecycleOwner.get().lifecycle.addObserver(appBackgroundObserver) }
+        } catch (e: Throwable) {
+            // Kanal inti sudah diperoleh tetapi start gagal/batal sebelum
+            // kembali ke UI — UI tak punya pegangan untuk menutupnya
+            // (Issue #107). Bersihkan di sini dalam NonCancellable
+            // (penutupan transport berbatas waktu di close()), lalu teruskan
+            // kegagalan apa adanya — CancellationException termasuk.
+            if (session === liveSession) session = null
+            withContext(NonCancellable) { runCatching { liveSession.close() } }
+            throw e
+        }
         return liveSession
     }
 
@@ -203,6 +215,9 @@ class LiveRepositoryImpl(
         const val SAMPLE_RATE_IN_HZ = 16_000
         const val SAMPLE_RATE_OUT_HZ = 24_000
         const val FRAME_INTERVAL_MS = 400L
+        // Batas penutupan kanal inti (Issue #107): cukup untuk close websocket
+        // normal, cukup pendek agar UI tidak menggantung saat transport macet.
+        const val TRANSPORT_CLOSE_TIMEOUT_MS = 3_000L
     }
 
     private inner class LiveSession(
@@ -377,6 +392,21 @@ class LiveRepositoryImpl(
             return (sqrt(sum / count)).toFloat().coerceIn(0f, 1f)
         }
 
+        // Aktivitas manual treaty 0003 (#176): delegasi penuh ke kanal inti —
+        // tanpa override ini wrapper mewarisi default kontrak (false + lempar
+        // BadRequest) meski inti mendukungnya. Penjaga closed mengikuti pola
+        // send* lain: setelah sesi ditutup panggilan menjadi no-op.
+        override val supportsManualActivity: Boolean
+            get() = coreChannel.supportsManualActivity
+
+        override suspend fun beginActivity() {
+            if (!closed) coreChannel.beginActivity()
+        }
+
+        override suspend fun endActivity() {
+            if (!closed) coreChannel.endActivity()
+        }
+
         override suspend fun sendAudio(pcm16k: ByteArray) {
             if (!closed) coreChannel.sendAudio(pcm16k)
         }
@@ -405,9 +435,25 @@ class LiveRepositoryImpl(
             levelFlow.value = 0f
             // Channel ditutup SEBELUM scope dibatalkan dan di dalam NonCancellable,
             // agar penutupan tetap terjadi walau coroutine pemanggil sudah batal
-            // (Issue #16.4). send* pada wrapper dijaga flag closed di atas.
-            withContext(NonCancellable) { runCatching { coreChannel.close() } }
-            scope.cancel()
+            // (Issue #16.4). Send* pada wrapper dijaga flag closed di atas.
+            // Penutupan transport DIBATASI waktu (Issue #107): close() inti
+            // berjalan sebagai job IO terpisah dan pemanggil menunggunya dengan
+            // join() berbatas — join adalah titik suspend yang bisa ditinggalkan
+            // timeout, berbeda dengan withTimeoutOrNull langsung di sekitar
+            // panggilan pemblokir yang tetap menunggu blok selesai (terbukti
+            // pada tes blokir-thread). Setelah batas, job dibatalkan: transport
+            // kooperatif berhenti, yang memblokir ditinggalkan di thread IO-nya.
+            // scope.cancel() di finally menjamin worker sesi berhenti di semua
+            // jalur; urutan #16.4 (transport sebelum scope) utuh untuk jalur normal.
+            val transportClose = scope.launch { runCatching { coreChannel.close() } }
+            try {
+                withContext(NonCancellable) {
+                    withTimeoutOrNull(TRANSPORT_CLOSE_TIMEOUT_MS) { transportClose.join() }
+                }
+            } finally {
+                transportClose.cancel()
+                scope.cancel()
+            }
         }
     }
 

@@ -1,5 +1,6 @@
 package app.aistudio.mobile.platform.data
 
+import androidx.room.withTransaction
 import app.aistudio.mobile.contract.PromptTemplate
 import app.aistudio.mobile.contract.RunSettings
 import app.aistudio.mobile.contract.TemplateRepository
@@ -7,6 +8,8 @@ import app.aistudio.mobile.platform.data.db.AiStudioDatabase
 import app.aistudio.mobile.platform.data.db.TemplateEntity
 import app.aistudio.mobile.platform.data.db.TemplateTombstoneEntity
 import kotlinx.coroutines.ExperimentalCoroutinesApi
+import kotlinx.coroutines.currentCoroutineContext
+import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.flatMapLatest
@@ -40,20 +43,28 @@ class TemplateRepositoryImpl(
     override suspend fun save(t: PromptTemplate) {
         val accountId = authProvider.activeAccountId()
             ?: throw IllegalStateException("Belum ada akun aktif. Masuk dulu sebelum menyimpan templat.")
-        db.templateDao().upsert(
-            TemplateEntity(
-                id = t.id,
-                accountId = accountId,
-                title = t.title,
-                category = t.category,
-                systemInstruction = t.systemInstruction,
-                userPrompt = t.userPrompt,
-                settings = t.settings,
-            ),
-        )
-        // Menyimpan id yang sebelumnya dihapus (termasuk bawaan) membangkitkan
-        // templat itu sebagai override pengguna akun ini.
-        db.templateDao().deleteTombstone(accountId, t.id)
+        // Atomik (Issue #182/D38): upsert override + hapus tombstone dalam satu
+        // transaksi; ensureActive di dalamnya membuat batal/gagal di tengah
+        // menggugurkan keduanya (rollback) — tidak ada keadaan setengah yang
+        // terlihat pengamat Flow (override tampil tetapi tombstone masih
+        // menekan id yang sama, atau sebaliknya).
+        db.withTransaction {
+            db.templateDao().upsert(
+                TemplateEntity(
+                    id = t.id,
+                    accountId = accountId,
+                    title = t.title,
+                    category = t.category,
+                    systemInstruction = t.systemInstruction,
+                    userPrompt = t.userPrompt,
+                    settings = t.settings,
+                ),
+            )
+            // Menyimpan id yang sebelumnya dihapus (termasuk bawaan) membangkitkan
+            // templat itu sebagai override pengguna akun ini.
+            db.templateDao().deleteTombstone(accountId, t.id)
+            currentCoroutineContext().ensureActive()
+        }
     }
 
     override suspend fun delete(id: String) {
@@ -62,9 +73,16 @@ class TemplateRepositoryImpl(
         // bawaan, tombstone dicatat agar versi bawaannya ikut tersembunyi
         // untuk akun ini — bukan muncul kembali seperti sebelumnya (#147).
         val accountId = authProvider.activeAccountId() ?: return
-        db.templateDao().deleteForAccountAndId(accountId, id)
-        if (BUILTINS.any { it.id == id }) {
-            db.templateDao().upsertTombstone(TemplateTombstoneEntity(accountId = accountId, templateId = id))
+        // Atomik (Issue #182/D38): hapus override + tulis tombstone dalam satu
+        // transaksi — batal/gagal di antara keduanya menggugurkan seluruhnya,
+        // sehingga bawaan yang sudah diedit pengguna tidak pernah "muncul
+        // kembali" sebagai versi asli di mata UI yang menerima error.
+        db.withTransaction {
+            db.templateDao().deleteForAccountAndId(accountId, id)
+            if (BUILTINS.any { it.id == id }) {
+                db.templateDao().upsertTombstone(TemplateTombstoneEntity(accountId = accountId, templateId = id))
+            }
+            currentCoroutineContext().ensureActive()
         }
     }
 

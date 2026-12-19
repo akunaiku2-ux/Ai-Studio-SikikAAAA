@@ -293,9 +293,38 @@ uji 7 hari), AGP 9.5 treaty (Issue #29), instrumentasi emulator (B-7).
       kepemilikan sesi (pola D30), ZIP atomik tmp→rename, aman
       terhadap pergantian akun di tengah jalan. 7 tes baru (D34).
 
+## Lanjutan — Issue #107: close Live berbatas + startup batal (C.5.8)
+
+- [x] Pasca-akuisisi `start()` dibersihkan pada kegagalan/batal;
+      `close()` transport berbatas 3 dtk di IO+NonCancellable
+      (termasuk transport pemblokir thread), `scope.cancel()` di
+      `finally`. 3 tes baru: delay kooperatif, blokir thread,
+      batal saat connect (D35).
+
+## Lanjutan — Issue #176 / treaty 0003: aktivitas manual Live (C.5.8)
+
+- [x] `LiveSession` mendelegasikan `supportsManualActivity` +
+      `beginActivity`/`endActivity` (penjaga closed); fake
+      mengimplementasikan pencatatan + penolakan tanpa opt-in.
+      2 tes repository + 2 tes fake (D36).
+
+## Lanjutan — Issue #90: createSession atomik batal (C.5.4)
+
+- [x] Upsert sesi + enqueue sync dalam satu transaksi +
+      `ensureActive()` di dalamnya: batal sebelum ID kembali =
+      rollback penuh, tanpa sesi/op yatim. 2 tes baru (D37).
+
 ## Lanjutan — Issue #130: cleanup MediaStore (C.5.9)
 
 - [x] Baris pending dihapus pada kegagalan stream/tulis/
       publikasi; hasil `update` divalidasi =1; jalur berkas
       eksternal menghapus parsial. Tes provider palsu:
       sukses, stream null, tulis gagal, update=0 (D32).
+
+## Lanjutan — Issue #182: atomisitas operasi templat (C.5.7)
+
+- [x] `save`/`delete` templat dalam satu transaksi Room +
+      `ensureActive()`; penghapusan data akun `signOut` dan
+      `activateAccount` sekelas ikut ditransaksikan. 8 tes baru:
+      batal pra-jalan & di tengah, observasi tanpa emisi bawaan
+      asli, interleaving lintas akun, signOut batal utuh (D38).

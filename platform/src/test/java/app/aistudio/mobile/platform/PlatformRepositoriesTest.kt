@@ -47,12 +47,15 @@ import app.aistudio.mobile.platform.diagnostics.DiagnosticsRepositoryImpl
 import app.aistudio.mobile.platform.media.normalizeMimeType
 import app.aistudio.mobile.platform.media.writeBytesDeletingOnFailure
 import app.aistudio.mobile.platform.secure.SecureStore
+import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.Job
 import kotlinx.coroutines.async
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.CoroutineStart
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.toList
 import kotlinx.coroutines.runBlocking
+import kotlinx.coroutines.withContext
 import kotlinx.coroutines.withTimeout
 import org.junit.After
 import org.junit.Assert.assertEquals
@@ -762,6 +765,141 @@ class PlatformRepositoriesTest {
         assertEquals(true, fake.lastLiveChannel?.closed)
     }
 
+    // Issue #107: penutupan transport dibatasi waktu — close() yang menggantung
+    // secara kooperatif (delay 60 dtk) tidak boleh menahan close() sesi.
+    @Test
+    fun liveClose_boundedWhenTransportCloseDelays() = runBlocking {
+        seedActiveAccount()
+        val app = context.applicationContext as Application
+        shadowOf(app).grantPermissions(Manifest.permission.RECORD_AUDIO)
+        val channel = deps().live.start(LiveConfig(model = "fake-smart"))
+        fake.lastLiveChannel!!.closeDelayMs = 60_000
+
+        val startedAt = System.nanoTime()
+        withTimeout(10_000) { channel.close() }
+        val elapsedMs = (System.nanoTime() - startedAt) / 1_000_000
+        assertTrue("close() harus berbatas, elapsed=${elapsedMs}ms", elapsedMs < 10_000)
+    }
+
+    // Issue #107: transport yang MEMBLOKIR thread (non-kooperatif) pun tidak
+    // boleh menahan close() — penutupan berjalan di IO dengan timeout, thread
+    // yang macet ditinggalkan dan scope tetap dibatalkan.
+    @Test
+    fun liveClose_boundedWhenTransportCloseBlocksThread() = runBlocking {
+        seedActiveAccount()
+        val app = context.applicationContext as Application
+        shadowOf(app).grantPermissions(Manifest.permission.RECORD_AUDIO)
+        val channel = deps().live.start(LiveConfig(model = "fake-smart"))
+        fake.lastLiveChannel!!.closeBlockMs = 30_000
+
+        val startedAt = System.nanoTime()
+        withTimeout(10_000) { channel.close() }
+        val elapsedMs = (System.nanoTime() - startedAt) / 1_000_000
+        assertTrue("close() harus berbatas, elapsed=${elapsedMs}ms", elapsedMs < 10_000)
+    }
+
+    // Treaty 0003 (#176): wrapper LiveSession mendelegasikan sinyal aktivitas
+    // manual ke kanal inti; setelah sesi ditutup panggilan menjadi no-op
+    // (penjaga closed yang sama dengan send*).
+    @Test
+    fun liveManualActivity_delegatesToCoreChannel() = runBlocking {
+        seedActiveAccount()
+        val app = context.applicationContext as Application
+        shadowOf(app).grantPermissions(Manifest.permission.RECORD_AUDIO)
+        val channel = deps().live.start(
+            LiveConfig(model = "fake-smart", manualActivityDetection = true),
+        )
+
+        assertEquals(true, channel.supportsManualActivity)
+        channel.beginActivity()
+        channel.endActivity()
+        assertEquals(1, fake.lastLiveChannel?.beginActivityCount)
+        assertEquals(1, fake.lastLiveChannel?.endActivityCount)
+
+        channel.close()
+        channel.beginActivity()
+        assertEquals(1, fake.lastLiveChannel?.beginActivityCount)
+    }
+
+    // Treaty 0003 (#176): tanpa opt-in config, BadRequest inti terpropagasi
+    // lewat wrapper apa adanya.
+    @Test
+    fun liveManualActivity_withoutConfigFlag_throwsBadRequest() = runBlocking {
+        seedActiveAccount()
+        val app = context.applicationContext as Application
+        shadowOf(app).grantPermissions(Manifest.permission.RECORD_AUDIO)
+        val channel = deps().live.start(LiveConfig(model = "fake-smart"))
+        try {
+            channel.beginActivity()
+            fail("beginActivity tanpa manualActivityDetection harus ditolak")
+        } catch (e: CoreError.BadRequest) {
+            assertTrue(e.detail.contains("manualActivityDetection"))
+        }
+        channel.close()
+    }
+
+    // Issue #107: startup yang dibatalkan setelah kanal inti diperoleh tidak
+    // meninggalkan kanal yatim (inti menutup kanal buatannya saat batal), dan
+    // start berikutnya pada repository yang sama berjalan normal.
+    @Test
+    fun liveStart_cancelledDuringConnect_closesAcquiredChannel() = runBlocking {
+        seedActiveAccount()
+        val app = context.applicationContext as Application
+        shadowOf(app).grantPermissions(Manifest.permission.RECORD_AUDIO)
+        val deps = deps()
+        fake.liveConnectDelayMs = 60_000
+
+        val startJob = async { deps.live.start(LiveConfig(model = "fake-smart")) }
+        delay(200)
+        startJob.cancel()
+        withTimeout(5_000) { startJob.join() }
+
+        assertTrue(startJob.isCancelled)
+        assertEquals(true, fake.lastLiveChannel?.closed)
+
+        fake.liveConnectDelayMs = 0
+        val channel = deps.live.start(LiveConfig(model = "fake-smart"))
+        channel.close()
+        assertEquals(true, fake.lastLiveChannel?.closed)
+    }
+
+    // Issue #90: pembuatan sesi atomik terhadap pembatalan — batal di tengah
+    // createSession tidak meninggalkan sesi yatim maupun antrean sync
+    // (transaksi sesi+sync digugurkan utuh). async DEFAULT + cancel segera:
+    // anak dibatalkan sebelum sempat menyelesaikan panggilan; Room in-memory
+    // tidak benar-benar menangguhkan sehingga UNDISPATCHED tak bisa dipakai
+    // menyela di tengah (createSession selesai sinkron sebelum cancel tiba).
+    @Test
+    fun createSession_cancelledMidFlight_leavesNoOrphan() = runBlocking {
+        seedActiveAccount()
+        val deps = deps()
+
+        val createJob = async {
+            deps.chats.createSession("fake-fast")
+        }
+        createJob.cancel()
+        withTimeout(5_000) { createJob.join() }
+
+        assertTrue(createJob.isCancelled)
+        assertTrue(deps.chats.sessions().first().isEmpty())
+        assertTrue(db.syncDao().pendingForAccount("acc-1").isEmpty())
+    }
+
+    @Test
+    fun createSession_preCancelled_throwsAndCreatesNothing() = runBlocking {
+        seedActiveAccount()
+        val deps = deps()
+        val cancelledJob = Job().apply { cancel() }
+        try {
+            withContext(cancelledJob) { deps.chats.createSession("fake-fast") }
+            fail("createSession pada coroutine yang sudah batal harus gagal")
+        } catch (e: CancellationException) {
+            // Diharapkan: pembatalan diteruskan apa adanya, tanpa sesi tercipta.
+        }
+        assertTrue(deps.chats.sessions().first().isEmpty())
+        assertTrue(db.syncDao().pendingForAccount("acc-1").isEmpty())
+    }
+
     // Amandemen 0001 / Issue #32: opt-in Interactions memulai sesi stateful baru
     // (previous=null pada giliran pertama) lalu memakai interactionId berikutnya.
     @Test
@@ -1008,6 +1146,238 @@ class PlatformRepositoriesTest {
         deps.accounts.signOut("acc-1")
         insertAccount("acc-1", "satu@contoh.id", active = true)
         assertTrue(deps.templates.templates.first().any { it.id == "builtin-belajar" })
+    }
+
+    // Issue #182: hapus templat atomik — batal sebelum delete berjalan tidak
+    // meninggalkan keadaan setengah (override hilang tanpa tombstone, yang
+    // akan membuat bawaan asli muncul kembali di mata UI yang menerima error).
+    @Test
+    fun templateDelete_preCancelled_leavesOverrideIntact() = runBlocking {
+        seedActiveAccount()
+        val deps = deps()
+        deps.templates.save(
+            PromptTemplate(
+                id = "builtin-ringkas", title = "Suntingan Saya", category = "Produktivitas",
+                systemInstruction = null, userPrompt = "X", settings = RunSettings(),
+            ),
+        )
+        val cancelledJob = Job().apply { cancel() }
+        try {
+            withContext(cancelledJob) { deps.templates.delete("builtin-ringkas") }
+            fail("delete pada coroutine yang sudah batal harus gagal")
+        } catch (e: CancellationException) {
+            // Diharapkan: pembatalan diteruskan apa adanya.
+        }
+        val ringkas = deps.templates.templates.first().single { it.id == "builtin-ringkas" }
+        assertEquals("Suntingan Saya", ringkas.title)
+        assertTrue(db.templateDao().observeTombstoneIds("acc-1").first().isEmpty())
+    }
+
+    @Test
+    fun templateDelete_cancelledMidFlight_leavesOverrideIntact() = runBlocking {
+        seedActiveAccount()
+        val deps = deps()
+        deps.templates.save(
+            PromptTemplate(
+                id = "builtin-ringkas", title = "Suntingan Saya", category = "Produktivitas",
+                systemInstruction = null, userPrompt = "X", settings = RunSettings(),
+            ),
+        )
+        val deleteJob = async { deps.templates.delete("builtin-ringkas") }
+        deleteJob.cancel()
+        withTimeout(5_000) { deleteJob.join() }
+
+        assertTrue(deleteJob.isCancelled)
+        val ringkas = deps.templates.templates.first().single { it.id == "builtin-ringkas" }
+        assertEquals("Suntingan Saya", ringkas.title)
+        assertTrue(db.templateDao().observeTombstoneIds("acc-1").first().isEmpty())
+    }
+
+    // Issue #182: simpan templat atomik — batal sebelum save berjalan tidak
+    // menghapus tombstone tanpa override pengganti (id akan hilang tersembunyi
+    // atau, sebaliknya, tombstone tertinggal menekan override yang baru).
+    @Test
+    fun templateSave_preCancelled_leavesTombstoneIntact() = runBlocking {
+        seedActiveAccount()
+        val deps = deps()
+        deps.templates.delete("builtin-formal")
+        val cancelledJob = Job().apply { cancel() }
+        try {
+            withContext(cancelledJob) {
+                deps.templates.save(
+                    PromptTemplate(
+                        id = "builtin-formal", title = "Formal Saya", category = "Menulis",
+                        systemInstruction = null, userPrompt = "Y", settings = RunSettings(),
+                    ),
+                )
+            }
+            fail("save pada coroutine yang sudah batal harus gagal")
+        } catch (e: CancellationException) {
+            // Diharapkan: pembatalan diteruskan apa adanya.
+        }
+        assertTrue(deps.templates.templates.first().none { it.id == "builtin-formal" })
+        assertEquals(listOf("builtin-formal"), db.templateDao().observeTombstoneIds("acc-1").first())
+    }
+
+    @Test
+    fun templateSave_cancelledMidFlight_afterDelete_leavesTombstoneIntact() = runBlocking {
+        seedActiveAccount()
+        val deps = deps()
+        deps.templates.delete("builtin-formal")
+        val saveJob = async {
+            deps.templates.save(
+                PromptTemplate(
+                    id = "builtin-formal", title = "Formal Saya", category = "Menulis",
+                    systemInstruction = null, userPrompt = "Y", settings = RunSettings(),
+                ),
+            )
+        }
+        saveJob.cancel()
+        withTimeout(5_000) { saveJob.join() }
+
+        assertTrue(saveJob.isCancelled)
+        assertTrue(deps.templates.templates.first().none { it.id == "builtin-formal" })
+        assertEquals(listOf("builtin-formal"), db.templateDao().observeTombstoneIds("acc-1").first())
+    }
+
+    // Issue #182: observasi delete-setelah-edit — tidak ada emisi yang pernah
+    // mengekspos bawaan asli sesudah edit tersimpan (jendela non-atomik
+    // "override terhapus, tombstone belum tertulis" tidak terlihat pengamat).
+    @Test
+    fun templateDeleteAfterEdit_noEmissionExposesOriginalBuiltin() = runBlocking {
+        seedActiveAccount()
+        val deps = deps()
+        deps.templates.save(
+            PromptTemplate(
+                id = "builtin-ringkas", title = "Suntingan Saya", category = "Produktivitas",
+                systemInstruction = null, userPrompt = "X", settings = RunSettings(),
+            ),
+        )
+        val emissions = mutableListOf<List<PromptTemplate>>()
+        val collector = async(start = CoroutineStart.UNDISPATCHED) {
+            deps.templates.templates.toList(emissions)
+        }
+        try {
+            deps.templates.delete("builtin-ringkas")
+            withTimeout(2_000) {
+                while (emissions.isEmpty() || emissions.last().any { it.id == "builtin-ringkas" }) {
+                    delay(10)
+                }
+            }
+        } finally {
+            collector.cancel()
+            withTimeout(5_000) { collector.join() }
+        }
+        assertTrue(emissions.isNotEmpty())
+        assertTrue(
+            emissions.all { list ->
+                list.none { it.id == "builtin-ringkas" && it.title == "Ringkaskan teks" }
+            },
+        )
+        assertTrue(emissions.last().none { it.id == "builtin-ringkas" })
+    }
+
+    // Issue #182: observasi save-setelah-delete — tidak ada emisi yang pernah
+    // mengekspos bawaan asli (jendela non-atomik "override tertulis, tombstone
+    // belum terhapus" tak terlihat; keadaan akhir adalah override pengguna).
+    @Test
+    fun templateSaveAfterDelete_noEmissionExposesOriginalBuiltin() = runBlocking {
+        seedActiveAccount()
+        val deps = deps()
+        deps.templates.delete("builtin-formal")
+        val emissions = mutableListOf<List<PromptTemplate>>()
+        val collector = async(start = CoroutineStart.UNDISPATCHED) {
+            deps.templates.templates.toList(emissions)
+        }
+        try {
+            deps.templates.save(
+                PromptTemplate(
+                    id = "builtin-formal", title = "Formal Saya", category = "Menulis",
+                    systemInstruction = null, userPrompt = "Y", settings = RunSettings(),
+                ),
+            )
+            withTimeout(2_000) {
+                while (
+                    emissions.isEmpty() ||
+                        emissions.last().singleOrNull { it.id == "builtin-formal" }?.title != "Formal Saya"
+                ) {
+                    delay(10)
+                }
+            }
+        } finally {
+            collector.cancel()
+            withTimeout(5_000) { collector.join() }
+        }
+        assertTrue(emissions.isNotEmpty())
+        assertTrue(
+            emissions.all { list ->
+                list.none { it.id == "builtin-formal" && it.title == "Tulis ulang formal" }
+            },
+        )
+        assertEquals(
+            "Formal Saya",
+            emissions.last().single { it.id == "builtin-formal" }.title,
+        )
+    }
+
+    // Issue #182: operasi templat bergantian antar-akun tetap terisolasi —
+    // tombstone acc-1 tidak menekan override acc-2, dan penghapusan di acc-2
+    // tidak menghidupkan kembali apa pun di acc-1.
+    @Test
+    fun templateOpsAcrossAccounts_interleavedStayIsolated() = runBlocking {
+        seedActiveAccount()
+        insertAccount("acc-2", "dua@contoh.id", active = false)
+        val deps = deps()
+
+        deps.templates.delete("builtin-ringkas") // tombstone acc-1
+        deps.accounts.switchTo("acc-2")
+        deps.templates.save(
+            PromptTemplate(
+                id = "builtin-ringkas", title = "Versi Dua", category = "Produktivitas",
+                systemInstruction = null, userPrompt = "Dua", settings = RunSettings(),
+            ),
+        )
+        assertEquals(
+            "Versi Dua",
+            deps.templates.templates.first().single { it.id == "builtin-ringkas" }.title,
+        )
+
+        deps.accounts.switchTo("acc-1")
+        assertTrue(deps.templates.templates.first().none { it.id == "builtin-ringkas" })
+
+        deps.accounts.switchTo("acc-2")
+        deps.templates.delete("builtin-ringkas") // hapus override acc-2 -> tombstone acc-2
+        assertTrue(deps.templates.templates.first().none { it.id == "builtin-ringkas" })
+
+        deps.accounts.switchTo("acc-1")
+        assertTrue(deps.templates.templates.first().none { it.id == "builtin-ringkas" })
+    }
+
+    // Issue #182: penghapusan data akun atomik — signOut yang batal sebelum
+    // berjalan meninggalkan seluruh data akun utuh (tidak ada wipe setengah
+    // jalan; transaksi penghapusan digugurkan utuh).
+    @Test
+    fun signOut_preCancelled_leavesAccountDataIntact() = runBlocking {
+        seedActiveAccount()
+        val deps = deps()
+        deps.templates.delete("builtin-belajar")
+        deps.templates.save(
+            PromptTemplate(
+                id = "t-pengguna", title = "Milikku", category = "Umum",
+                systemInstruction = null, userPrompt = "Halo", settings = RunSettings(),
+            ),
+        )
+        val cancelledJob = Job().apply { cancel() }
+        try {
+            withContext(cancelledJob) { deps.accounts.signOut("acc-1") }
+            fail("signOut pada coroutine yang sudah batal harus gagal")
+        } catch (e: CancellationException) {
+            // Diharapkan: pembatalan diteruskan apa adanya.
+        }
+        assertNotNull(db.accountDao().getById("acc-1"))
+        val templates = deps.templates.templates.first()
+        assertTrue(templates.none { it.id == "builtin-belajar" })
+        assertTrue(templates.any { it.id == "t-pengguna" })
     }
 
     private suspend fun seedSessionWithArtifact(accountId: String, sessionId: String) {

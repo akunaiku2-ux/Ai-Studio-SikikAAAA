@@ -29,6 +29,7 @@ import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.NonCancellable
 import kotlinx.coroutines.currentCoroutineContext
+import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.emitAll
 import kotlinx.coroutines.flow.flatMapLatest
@@ -80,8 +81,17 @@ class ChatRepositoryImpl(
             tools = ToolsConfig(),
             updatedAtMillis = now,
         )
-        db.sessionDao().upsert(entity)
-        enqueueUpsert(accountId, entity.id)
+        // Atomik terhadap pembatalan (Issue #90/D37): baris sesi dan antrean
+        // sync dibuat dalam satu transaksi; ensureActive di dalamnya membuat
+        // pembatalan yang tiba setelah upsert tetapi sebelum ID kembali
+        // menggugurkan seluruh transaksi (rollback) — tidak ada sesi yatim
+        // yang ID-nya tak pernah sampai ke UI untuk dibersihkan. Pembatalan
+        // setelah ID diterima UI tetap ditangani cleanup UI (PR #88).
+        db.withTransaction {
+            db.sessionDao().upsert(entity)
+            enqueueUpsert(accountId, entity.id)
+            currentCoroutineContext().ensureActive()
+        }
         return entity.toDomain()
     }
 
