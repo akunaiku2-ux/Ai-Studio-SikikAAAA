@@ -1000,3 +1000,23 @@ angka emulator, bukan perangkat). Job build PR juga kini mengompilasi
 `assembleDebugAndroidTest`. Job dispatch adalah verifikasi manual
 terjadwal, bukan penahan merge PR. B-7 menyisakan hanya perangkat
 fisik nyata (infrastruktur pemilik proyek).
+
+## D46 — Migrasi AGP 9.5.3 + Gradle 9.6.0 dengan opt-out beregister (sisi platform Issue #29)
+
+Platform mengeksekusi bagiannya dari migrasi treaty #29: katalog
+`agp = "9.5.3"`, wrapper Gradle 9.6.0 (pasangan minimum/default resmi
+AGP 9.5; NDK 28.2.13676358 dan Build Tools 36.0.0 sudah selaras).
+Built-in Kotlin AGP 9 menuntut penghapusan plugin
+`org.jetbrains.kotlin.android` dari semua modul — termasuk
+rustbridge/ui/designsystem milik agen lain (Treaty B.2) — sehingga
+sisi platform memakai opt-out resmi di `gradle.properties`:
+`android.builtInKotlin=false`, `android.newDsl=false`, dan
+`android.sourceset.disallowProvider=false` (pola Provider
+`rustbridge/build.gradle.kts:25` ditolak AGP 9 tanpa opt-out). Seluruh
+pipeline hijau di stack baru (tes semua modul, lint, assemble,
+config-cache, buildRust). Penghapusan opt-out adalah langkah sesi
+treaty berikutnya, dirinci di
+`docs/agents/platform/TREATY_REQUEST_AGP95.md`: cabut plugin
+kotlin-android di semua modul, migrasi `kotlinOptions` →
+`compilerOptions` (baru `:app`/`:platform`), nilai ulang
+`enableAggregatingTask` Hilt (D15).
