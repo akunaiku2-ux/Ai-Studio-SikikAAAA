@@ -185,7 +185,7 @@ private fun AccountPrompts(deps: UiDependencies, accountId: String, appliedSessi
             )
         }) { padding ->
             Column(Modifier.fillMaxSize().padding(padding).imePadding()) {
-                error?.let { Text(stringResource(it), color = MaterialTheme.colorScheme.error) }
+                error?.let { Text(stringResource(it), Modifier.politeStatus(), color = MaterialTheme.colorScheme.error) }
                 val id = sessionId
                 // Saved selection can outlive a deleted session or a signed-out account.
                 // Do not restore its composer until the active account actually owns it.
@@ -417,7 +417,7 @@ private fun ColumnScope.ActiveChat(
         }
     }
     val errorCode = fault ?: timeline.error?.chatError()
-    errorCode?.let { Text(stringResource(it), Modifier.padding(horizontal = 16.dp), color = MaterialTheme.colorScheme.error) }
+    errorCode?.let { Text(stringResource(it), Modifier.padding(horizontal = 16.dp).politeStatus(), color = MaterialTheme.colorScheme.error) }
     tokens?.let { TabularText(stringResource(R.string.token_count, it), Modifier.padding(horizontal = 16.dp)) }
     val activeTools = tools?.let(::activeToolLabels).orEmpty()
     if (activeTools.isNotEmpty()) androidx.compose.foundation.lazy.LazyRow(

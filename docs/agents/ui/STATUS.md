@@ -62,3 +62,6 @@ Pilihan sesi tersimpan tidak lagi membuka composer atau ekspor/artefak hingga se
 
 ### Hasil draf dan estimasi terlambat
 Layar chat memeriksa pembatalan sebelum menerapkan history, hasil pemuatan draf, menulis draf berikutnya, dan menampilkan estimasi token; pengujian Compose mensimulasikan repository tidak kooperatif saat teks berubah dan akun berganti. Ini mencegah aplikasi hasil terlambat di UI pada skenario yang diuji, bukan membatalkan penulisan repository yang sudah dimulai atau membuktikan keamanan provider/perangkat nyata.
+
+### Semantik status dan galat
+Galat chat, templat, artefak, pengaturan, dan status transfer JSON kini memakai live region polite; galat editor templat tidak lagi digandakan di belakang dialog. Tes Compose memeriksa semantik galat chat, editor templat dan artefak. Ini belum merupakan bukti pengumuman TalkBack pada perangkat, audit semua pesan, atau audit aksesibilitas lengkap.

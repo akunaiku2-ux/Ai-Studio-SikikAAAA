@@ -1,5 +1,6 @@
 package app.aistudio.mobile.ui
 
+import androidx.compose.ui.semantics.LiveRegionMode
 import androidx.compose.ui.semantics.SemanticsProperties
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.assertTextContains
@@ -19,6 +20,7 @@ import kotlinx.coroutines.awaitCancellation
 import kotlinx.coroutines.flow.flow
 import java.util.concurrent.atomic.AtomicBoolean
 import java.util.concurrent.atomic.AtomicInteger
+import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
 import org.junit.Rule
 import org.junit.Test
@@ -84,6 +86,7 @@ class ChatStopTest {
         compose.waitUntil(timeoutMillis = 10_000) {
             compose.onAllNodesWithText(label(R.string.chat_network_error)).fetchSemanticsNodes().isNotEmpty()
         }
+        assertEquals(LiveRegionMode.Polite, compose.onNodeWithText(label(R.string.chat_network_error)).fetchSemanticsNode().config[SemanticsProperties.LiveRegion])
         input.assertTextContains("Keep this draft")
         compose.onNodeWithText(label(R.string.send_chat)).assertIsDisplayed()
     }
