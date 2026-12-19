@@ -207,6 +207,9 @@ class PlatformRepositoriesTest {
 
         assertTrue(sendJob.isCancelled)
         assertEquals(true, fake.lastLiveChannel?.closed)
+        // Parsial tersimpan di sesi acc-1; terbaca lagi setelah kembali ke
+        // acc-1 (messages() ter-scope akun aktif sejak D39).
+        deps.accounts.switchTo("acc-1")
         val stored = deps.chats.messages(session.id).first()
         assertTrue(stored.none { it.isStreaming })
         assertTrue(
