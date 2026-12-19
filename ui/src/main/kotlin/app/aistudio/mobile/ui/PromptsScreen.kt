@@ -264,7 +264,7 @@ private fun ColumnScope.ActiveChat(
     val stopInteraction = remember { MutableInteractionSource() }
     var draft by rememberSaveable { mutableStateOf<String?>(null) }
     var draftLoadError by remember { mutableStateOf<Int?>(null) }
-    var draftLoadAttempt by remember { mutableIntStateOf(0) }
+    var draftLoading by remember { mutableStateOf(false) }
     var timeline by remember { mutableStateOf(ChatTimeline()) }
     var thinking by remember { mutableStateOf<Map<String, ThinkingObservation>>(emptyMap()) }
     var observedNow by remember { mutableLongStateOf(0L) }
@@ -314,8 +314,11 @@ private fun ColumnScope.ActiveChat(
             historyReady = true
         }
     }
-    LaunchedEffect(chats, sessionId, draftLoadAttempt) {
-        if (draft == null) try {
+    suspend fun loadDraftSafely() {
+        if (draft != null || draftLoading) return
+        draftLoading = true
+        draftLoadError = null
+        try {
             val loaded = chats.loadDraft(sessionId)
             coroutineContext.ensureActive()
             draft = loaded
@@ -323,11 +326,14 @@ private fun ColumnScope.ActiveChat(
             throw e
         } catch (e: Exception) {
             coroutineContext.ensureActive()
-            draftLoadError = e.chatError()
             // Never replace an unreadable saved draft with an empty one.
-            return@LaunchedEffect
+            draftLoadError = e.chatError()
+        } finally {
+            draftLoading = false
         }
-        draftLoadError = null
+    }
+    LaunchedEffect(chats, sessionId) {
+        loadDraftSafely()
         // Serialize writes; cancelling an in-flight write can otherwise leave an older draft persisted.
         snapshotFlow { draft }.collect { value ->
             if (value != null) try {
@@ -423,7 +429,7 @@ private fun ColumnScope.ActiveChat(
     }
     draftLoadError?.let { message ->
         Text(stringResource(message), Modifier.padding(horizontal = 16.dp).politeStatus(), color = MaterialTheme.colorScheme.error)
-        TextButton(onClick = { draftLoadError = null; draftLoadAttempt++ }) {
+        TextButton(enabled = !draftLoading, onClick = { scope.launch { loadDraftSafely() } }) {
             Text(stringResource(R.string.chat_retry_draft))
         }
     }
