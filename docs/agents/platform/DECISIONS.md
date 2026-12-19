@@ -938,3 +938,36 @@ ada issue terbuka milik platform (#176 tinggal menunggu sisi UI;
 sisanya (B-1 Client ID+SHA-1, B-2 keystore opsional, B-6 token Drive
 uji, B-7 ABI emulator) terdokumentasi di BLOCKERS.md dan bukan
 tunggakan kode.
+
+## D44 — Penulisan sesi parsial via UPDATE kolom (Issue #204, C.5.4)
+
+Konteks: `saveDraft` lama membaca entitas sesi lalu `upsert(copy(draft =
+…))` — REPLACE satu baris penuh dari snapshot yang dibaca sesaat
+sebelumnya. Di antara baca dan tulis, perubahan lain (judul/model/
+settings/interactionId/status sync dari generasi atau updateSession)
+dapat tertimpa snapshot basi, dan sesi yang sudah dihapus dapat
+terhidupkan kembali. Pola baca-snapshot-tulis yang sama hidup di dua
+tempat lain: `clearInteractionId` dan upsert hasil generasi pada
+`finalizeSession` (yang terakhir dapat menimpa draf yang disimpan
+bersamaan).
+
+Keputusan: penulisan parsial sesi memakai UPDATE kolom DAO
+(`ChatSessionDao.updateDraft` ter-scope `accountId`+`id`,
+`clearInteractionId`, `updateAfterGeneration` untuk
+title/updatedAt/interactionId/syncPending). `saveDraft` tidak lagi
+membaca entitas: akun aktif diambil dari `AuthProvider`, lalu satu
+UPDATE ter-scope — baris sesi akun lain dan baris yang sudah terhapus
+memperoleh nol baris terpengaruh, isolasi menjadi struktural di SQL,
+bukan pemeriksaan baca. `clearInteractionId` dan finalisasi generasi
+menulis hanya kolomnya masing-masing di dalam transaksi yang sama
+seperti sebelumnya; bacaan yang masih diperlukan (judul awal,
+driveFileId, syncPending pada finalisasi) tetap dilakukan. Tanpa
+perubahan kontrak, skema, atau perilaku yang terlihat pengguna.
+
+Tes: `saveDraft_afterTitleUpdate_preservesTitleAndSavesDraft`,
+`saveDraft_afterOwnerSignOut_doesNotResurrectSession`,
+`saveDraft_preCancelled_throwsAndLeavesDraftUnchanged`,
+`saveDraft_survivesStreamFinalize` (draf utuh sesudah finalisasi;
+judul otomatis tetap diterapkan). Interleaving sejati di tengah
+panggilan tak dapat dipaksakan deterministik dengan Room in-memory —
+jaminan diberikan konstruksi UPDATE tunggal ter-scope.

@@ -2145,4 +2145,94 @@ mod tests {
             .unwrap()
             .unwrap();
     }
+
+    #[tokio::test]
+    async fn manual_audio_queued_during_resumption_is_bracketed_in_fifo_order() {
+        let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
+        let addr = listener.local_addr().unwrap();
+        let setup_received = Arc::new(tokio::sync::Notify::new());
+        let resume_setup = Arc::new(tokio::sync::Notify::new());
+        let setup_received_server = Arc::clone(&setup_received);
+        let resume_setup_server = Arc::clone(&resume_setup);
+        let server = tokio::spawn(async move {
+            let (socket, _) = listener.accept().await.unwrap();
+            let mut first = accept_async(socket).await.unwrap();
+            let _ = first.next().await.unwrap().unwrap();
+            first
+                .send(Message::Text(r#"{"setupComplete":{}}"#.into()))
+                .await
+                .unwrap();
+            let start = first.next().await.unwrap().unwrap();
+            assert!(start.to_text().unwrap().contains("activityStart"));
+            first
+                .send(Message::Text(
+                    r#"{"sessionResumptionUpdate":{"resumable":true,"newHandle":"resume-manual"}}"#
+                        .into(),
+                ))
+                .await
+                .unwrap();
+            first
+                .send(Message::Text(r#"{"goAway":{}}"#.into()))
+                .await
+                .unwrap();
+            let _ = first.close(None).await;
+
+            let (socket, _) = listener.accept().await.unwrap();
+            let mut second = accept_async(socket).await.unwrap();
+            let setup = second.next().await.unwrap().unwrap();
+            let setup: Value = serde_json::from_str(setup.to_text().unwrap()).unwrap();
+            assert_eq!(
+                setup["setup"]["sessionResumption"]["handle"],
+                "resume-manual"
+            );
+            setup_received_server.notify_one();
+            resume_setup_server.notified().await;
+            second
+                .send(Message::Text(r#"{"setupComplete":{}}"#.into()))
+                .await
+                .unwrap();
+            let mut frames = Vec::new();
+            for _ in 0..3 {
+                let frame = second.next().await.unwrap().unwrap();
+                frames.push(serde_json::from_str::<Value>(frame.to_text().unwrap()).unwrap());
+            }
+            assert!(frames[0]["realtimeInput"].get("activityStart").is_some());
+            assert!(frames[1]["realtimeInput"].get("audio").is_some());
+            assert!(frames[2]["realtimeInput"].get("activityEnd").is_some());
+        });
+        let cfg = Arc::new(RuntimeConfig {
+            gemini_ws_base_url: format!("ws://{addr}"),
+            retry_base_delay: Duration::from_millis(5),
+            ws_ping_interval: Duration::from_secs(60),
+            ws_max_reconnects: 2,
+            ..Default::default()
+        });
+        let auth = FfiAuthContext {
+            api_key: Some("k".to_owned()),
+            drive_access_token: None,
+        };
+        let live = FfiLiveConfig {
+            model: "gemini-4-live".to_owned(),
+            voice_name: "Puck".to_owned(),
+            response_audio: true,
+            system_instruction: None,
+            affective_dialog: false,
+            proactive_audio: false,
+            with_video: false,
+            manual_activity_detection: true,
+        };
+        let handle = connect(cfg, &auth, live, |_| {}).await.unwrap();
+        handle.begin_activity().await.unwrap();
+        tokio::time::timeout(Duration::from_secs(3), setup_received.notified())
+            .await
+            .unwrap();
+        handle.send_audio(vec![3, 4]).await.unwrap();
+        handle.end_activity().await.unwrap();
+        resume_setup.notify_one();
+        tokio::time::timeout(Duration::from_secs(3), server)
+            .await
+            .unwrap()
+            .unwrap();
+        handle.close().await.unwrap();
+    }
 }

@@ -1588,6 +1588,70 @@ class PlatformRepositoriesTest {
         assertEquals("rahasia", deps.chats.loadDraft("s-2"))
     }
 
+    // Issue #204/D44: saveDraft berupa UPDATE kolom draft ter-scope — tidak
+    // menimpa perubahan sesi lain (judul) dan tidak menghidupkan sesi yang
+    // sudah dihapus pemiliknya; batal sebelum jalan tidak menulis apa pun.
+    @Test
+    fun saveDraft_afterTitleUpdate_preservesTitleAndSavesDraft() = runBlocking {
+        seedActiveAccount()
+        val deps = deps()
+        val session = deps.chats.createSession("fake-fast")
+        deps.chats.updateSession(session.copy(title = "Baru"))
+
+        deps.chats.saveDraft(session.id, "draf saya")
+
+        val stored = deps.chats.sessions().first().single()
+        assertEquals("Baru", stored.title)
+        assertEquals("draf saya", deps.chats.loadDraft(session.id))
+    }
+
+    @Test
+    fun saveDraft_afterOwnerSignOut_doesNotResurrectSession() = runBlocking {
+        seedActiveAccount()
+        insertAccount("acc-2", "dua@contoh.id", active = false)
+        seedSessionWithMessages("acc-1", "s-1", draft = "lama")
+        val deps = deps()
+
+        deps.accounts.switchTo("acc-2")
+        deps.accounts.signOut("acc-1")
+        deps.chats.saveDraft("s-1", "hantu")
+
+        assertEquals(null, db.sessionDao().getById("s-1"))
+        assertTrue(db.sessionDao().listForAccount("acc-1").isEmpty())
+    }
+
+    @Test
+    fun saveDraft_preCancelled_throwsAndLeavesDraftUnchanged() = runBlocking {
+        seedActiveAccount()
+        seedSessionWithMessages("acc-1", "s-1", draft = "lama")
+        val deps = deps()
+        val cancelledJob = Job().apply { cancel() }
+        try {
+            withContext(cancelledJob) { deps.chats.saveDraft("s-1", "baru") }
+            fail("saveDraft pada coroutine yang sudah batal harus gagal")
+        } catch (e: CancellationException) {
+            // Diharapkan: pembatalan diteruskan apa adanya.
+        }
+        assertEquals("lama", deps.chats.loadDraft("s-1"))
+    }
+
+    // Finalisasi generasi menulis kolomnya sendiri (D44) — draf yang disimpan
+    // sebelum/during stream tidak tertimpa snapshot lama; judul otomatis
+    // dari teks pengguna pertama tetap diterapkan.
+    @Test
+    fun saveDraft_survivesStreamFinalize() = runBlocking {
+        seedActiveAccount()
+        val deps = deps()
+        val session = deps.chats.createSession("fake-fast")
+        deps.chats.saveDraft(session.id, "draf saya")
+
+        deps.chats.send(session.id, "halo dunia", emptyList()).toList()
+
+        val stored = deps.chats.sessions().first().single()
+        assertEquals("halo dunia", stored.title)
+        assertEquals("draf saya", deps.chats.loadDraft(session.id))
+    }
+
     @Test
     fun countTokens_otherAccountSession_estimatesDraftOnly() = runBlocking {
         seedActiveAccount()
