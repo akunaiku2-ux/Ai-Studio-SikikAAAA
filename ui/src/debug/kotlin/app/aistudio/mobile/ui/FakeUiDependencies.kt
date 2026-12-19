@@ -59,8 +59,14 @@ internal class FakeUiDependencies(
     }
     override val chats = FakeChatRepository(activeId, scenario)
     override val models = object : ModelRepository {
-        override val models = MutableStateFlow(if (scenario == CatalogScenario.EMPTY) emptyList() else demoModels)
-        override suspend fun refresh() { models.value = demoModels }
+        // A signed-out catalog must not keep exposing the previous account's model list.
+        // Both demo accounts use the same fixed fixtures; this is not a per-account cache.
+        override val models: Flow<List<ModelInfo>> = activeId.map { id ->
+            if (id == null) emptyList() else demoModels
+        }.distinctUntilChanged()
+        override suspend fun refresh() {
+            // The fixtures are already available offline; refreshing while signed out is a no-op.
+        }
     }
     override val templates = FakeTemplateRepository(activeId, if (includeBuiltins) catalogBuiltinTemplates() else emptyList())
     override val library = object : LibraryRepository {
