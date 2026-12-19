@@ -55,6 +55,7 @@ class ArtifactsScreenTest {
         val base = FakeUiDependencies(CatalogScenario.NORMAL)
         val deps = object : UiDependencies by base {
             override val artifacts = object : ArtifactRepository by base.artifacts {
+                override fun artifactsOf(sessionId: String) = flowOf(listOf(ArtifactFile("demo.txt", "text", "demo")))
                 override suspend fun export(sessionId: String) = "file:///private/demo.zip"
             }
         }
@@ -69,6 +70,7 @@ class ArtifactsScreenTest {
         var calls = 0
         val deps = object : UiDependencies by base {
             override val artifacts = object : ArtifactRepository by base.artifacts {
+                override fun artifactsOf(sessionId: String) = flowOf(listOf(ArtifactFile("demo.txt", "text", "demo")))
                 override suspend fun export(sessionId: String): String {
                     calls++
                     awaitCancellation()
