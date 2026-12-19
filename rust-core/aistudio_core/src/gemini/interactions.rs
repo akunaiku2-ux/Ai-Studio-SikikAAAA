@@ -46,7 +46,7 @@ pub async fn generate(
     let api_key = GeminiClient::require_api_key(auth)?;
     let url = format!("{}/v1beta/interactions", client.cfg.gemini_base_url);
     let body = build_interaction_body(req, false)?;
-    let mut val = client.post_json_with_retry(&url, api_key, &body).await?;
+    let mut val = client.post_json_once(&url, api_key, &body).await?;
 
     let status = val
         .get("status")
@@ -206,7 +206,7 @@ where
     let url = format!("{}/v1beta/interactions", client.cfg.gemini_base_url);
     let body = build_interaction_body(req, true)?;
     let mut resp = client
-        .open_sse_stream_with_retry(&url, api_key, &body, cancel)
+        .open_sse_stream(&url, api_key, &body, cancel, false)
         .await?;
 
     let mut parser = SseParser::new();

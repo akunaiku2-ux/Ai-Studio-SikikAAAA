@@ -100,7 +100,7 @@ impl GeminiClient {
         let body = wire::build_generate_content_body(req)?;
 
         let mut resp = self
-            .open_sse_stream_with_retry(&url, api_key, &body, cancel)
+            .open_sse_stream(&url, api_key, &body, cancel, true)
             .await?;
 
         let mut parser = SseParser::new();
@@ -263,7 +263,31 @@ impl GeminiClient {
         api_key: &str,
         body: &Value,
     ) -> CoreResult<Value> {
-        with_retry(&self.cfg, || async {
+        self.post_json(url, api_key, body, true).await
+    }
+
+    /// Do not replay requests that can create a persistent or billable operation.
+    pub(crate) async fn post_json_once(
+        &self,
+        url: &str,
+        api_key: &str,
+        body: &Value,
+    ) -> CoreResult<Value> {
+        self.post_json(url, api_key, body, false).await
+    }
+
+    async fn post_json(
+        &self,
+        url: &str,
+        api_key: &str,
+        body: &Value,
+        retry: bool,
+    ) -> CoreResult<Value> {
+        let mut cfg = (*self.cfg).clone();
+        if !retry {
+            cfg.max_retries = 0;
+        }
+        with_retry(&cfg, || async {
             let resp = self
                 .http
                 .post(url)
@@ -299,18 +323,23 @@ impl GeminiClient {
         .await
     }
 
-    /// Opens an SSE stream, retrying only *before* any response body is yielded to the caller.
-    pub(crate) async fn open_sse_stream_with_retry(
+    /// Retry only when the caller has classified the initial POST as safe to replay.
+    pub(crate) async fn open_sse_stream(
         &self,
         url: &str,
         api_key: &str,
         body: &Value,
         cancel: &Arc<CancelToken>,
+        retry: bool,
     ) -> CoreResult<reqwest::Response> {
+        let mut cfg = (*self.cfg).clone();
+        if !retry {
+            cfg.max_retries = 0;
+        }
         tokio::select! {
             biased;
             () = cancel.cancelled() => Err(CoreError::Cancelled { partial_text: String::new() }),
-            res = with_retry(&self.cfg, || async {
+            res = with_retry(&cfg, || async {
                 let send_fut = self
                     .http
                     .post(url)
@@ -381,6 +410,51 @@ mod tests {
             api_key: Some("test-api-key".to_owned()),
             drive_access_token: None,
         }
+    }
+
+    #[tokio::test]
+    async fn interaction_creation_is_not_replayed_for_json_or_stream_errors() {
+        let server = MockServer::start().await;
+        let client = mock_gemini(&server.uri());
+        Mock::given(method("POST"))
+            .and(path("/v1beta/interactions"))
+            .respond_with(ResponseTemplate::new(503))
+            .expect(2)
+            .mount(&server)
+            .await;
+        let req = FfiGenerateRequest {
+            model: "gemini-3.8-flash".to_owned(),
+            use_interactions_api: true,
+            ..Default::default()
+        };
+        assert!(client.generate(&auth(), &req).await.is_err());
+        assert!(client
+            .stream_generate(&auth(), &req, &CancelToken::new(), |_| {})
+            .await
+            .is_err());
+        assert_eq!(server.received_requests().await.unwrap().len(), 2);
+    }
+
+    #[tokio::test]
+    async fn media_creation_is_not_replayed_after_server_error() {
+        let server = MockServer::start().await;
+        let client = mock_gemini(&server.uri());
+        Mock::given(method("POST"))
+            .and(path("/v1beta/models/imagen-3:predict"))
+            .respond_with(ResponseTemplate::new(503))
+            .expect(1)
+            .mount(&server)
+            .await;
+        let req = crate::types::FfiMediaRequest::Image {
+            model: "imagen-3".to_owned(),
+            prompt: "test".to_owned(),
+            aspect_ratio: "1:1".to_owned(),
+            count: 1,
+        };
+        assert!(media::generate_media(&client, &auth(), &req, &CancelToken::new(), |_| {})
+            .await
+            .is_err());
+        assert_eq!(server.received_requests().await.unwrap().len(), 1);
     }
 
     #[tokio::test]
