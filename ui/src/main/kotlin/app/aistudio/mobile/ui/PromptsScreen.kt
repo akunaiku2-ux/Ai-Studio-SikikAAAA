@@ -33,7 +33,7 @@ import kotlinx.coroutines.launch
 @Composable
 internal fun PromptsScreen(deps: UiDependencies, appliedSession: String?, onAppliedSession: () -> Unit,
     navigate: (StudioDestination) -> Unit, openArtifacts: (String) -> Unit, openSettings: (String?) -> Unit) {
-    val account by deps.accounts.active.collectAsState(null)
+    val account = deps.accounts.active.collectAsState(null).value
     val accountId = account?.id
     // Never reuse remembered session/composer state across accounts.
     key(accountId) {
