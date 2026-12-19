@@ -66,12 +66,6 @@ jobs:
                           print(f"::error title=Test {test.get('classname')}.{test.get('name')}::{message}")
               except (ET.ParseError, OSError) as exc:
                   print(f"::warning::Cannot read test report {report}: {exc}")
-          # Temporary: expose CI-rendered golden candidates for deliberate review.
-          import base64
-          for image in sorted(Path("designsystem/build/golden-actual").glob("*.png")):
-              encoded = base64.b64encode(image.read_bytes()).decode("ascii")
-              for offset in range(0, len(encoded), 2000):
-                  print(f"::warning title=Golden candidate {image.stem}::GOLDEN_{image.stem}_{offset // 2000}:{encoded[offset:offset + 2000]}")
           path = Path(os.environ["RUNNER_TEMP"]) / "ui-gradle.log"
           excerpt = "\n".join(path.read_text(errors="replace").splitlines()[-100:])
           excerpt = excerpt.replace("%", "%25").replace("\r", "%0D").replace("\n", "%0A")
