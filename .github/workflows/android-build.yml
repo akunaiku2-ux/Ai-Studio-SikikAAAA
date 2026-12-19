@@ -618,7 +618,7 @@ jobs:
             echo "::error::AVD gagal dibuat"; tail -n 40 emulator-evidence/avd-create.log; exit 1
           fi
           echo "::notice::AVD aistudio-arm64 siap, meluncurkan emulator"
-          nohup "$ANDROID_HOME/emulator/emulator" @aistudio-arm64 -port 5554 -no-window -gpu swiftshader_indirect -no-audio -no-boot-animation -no-snapshot -netdelay none -netspeed full > emulator-evidence/emulator-boot.log 2>&1 &
+          nohup "$ANDROID_HOME/emulator/emulator" @aistudio-arm64 -port 5554 -no-window -gpu swiftshader_indirect -no-audio -no-snapshot -netdelay none -netspeed full > emulator-evidence/emulator-boot.log 2>&1 &
           EMU_PID=$!
           trap 'kill $EMU_PID 2>/dev/null || true' EXIT
           echo "emulator pid=$EMU_PID"
