@@ -4,6 +4,12 @@ import android.content.ComponentName
 import android.content.pm.PackageManager
 import android.net.Uri
 import app.aistudio.mobile.contract.ArtifactFile
+import app.aistudio.mobile.contract.CoreError
+import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.CoroutineStart
+import kotlinx.coroutines.channels.Channel
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.withTimeout
 import kotlinx.coroutines.runBlocking
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
@@ -23,7 +29,8 @@ class CatalogArtifactExportTest {
     @Test fun zipIsReadableThroughNonExportedDebugProvider() = runBlocking {
         val context = RuntimeEnvironment.getApplication()
         val fake = FakeUiDependencies(CatalogScenario.NORMAL, context)
-        val uri = Uri.parse(fake.artifacts.export("demo-session"))
+        val session = fake.chats.createSession("demo-chat")
+        val uri = Uri.parse(fake.artifacts.export(session.id))
         assertEquals("content", uri.scheme)
         assertEquals("${context.packageName}.ui-catalog", uri.authority)
         val provider = context.packageManager.getProviderInfo(ComponentName(context, CatalogFileProvider::class.java), PackageManager.GET_META_DATA)
@@ -41,6 +48,63 @@ class CatalogArtifactExportTest {
         }
         assertEquals(setOf("src/Demo.kt", "docs/README.md"), contents.keys)
         assertTrue(contents.getValue("src/Demo.kt").contains("Halo dari katalog"))
+    }
+
+    @Test fun artifactAccessFollowsActiveAccountAndSessionLifecycle() = runBlocking {
+        val context = RuntimeEnvironment.getApplication()
+        val fake = FakeUiDependencies(CatalogScenario.NORMAL, context)
+        val session = fake.chats.createSession("demo-chat")
+        assertEquals(2, fake.artifacts.artifactsOf(session.id).first().size)
+        assertTrue(fake.artifacts.artifactsOf("missing").first().isEmpty())
+        assertThrows(CoreError.BadRequest::class.java) {
+            runBlocking { fake.artifacts.export("missing") }
+        }
+        fake.accounts.switchTo("secondary")
+        assertTrue(fake.artifacts.artifactsOf(session.id).first().isEmpty())
+        assertThrows(CoreError.BadRequest::class.java) {
+            runBlocking { fake.artifacts.export(session.id) }
+        }
+        fake.accounts.switchTo("primary")
+        assertEquals(2, fake.artifacts.artifactsOf(session.id).first().size)
+        fake.chats.deleteSession(session.id)
+        assertTrue(fake.artifacts.artifactsOf(session.id).first().isEmpty())
+        assertThrows(CoreError.BadRequest::class.java) {
+            runBlocking { fake.artifacts.export(session.id) }
+        }
+        val other = fake.chats.createSession("demo-chat")
+        fake.accounts.signOut("primary")
+        assertTrue(fake.artifacts.artifactsOf(other.id).first().isEmpty())
+        assertThrows(CoreError.BadRequest::class.java) {
+            runBlocking { fake.artifacts.export(other.id) }
+        }
+        Unit
+    }
+
+    @Test fun observingArtifactsTracksSwitchAndDeletionWithoutResubscribing() = runBlocking {
+        val fake = FakeUiDependencies(CatalogScenario.NORMAL)
+        val session = fake.chats.createSession("demo-chat")
+        val updates = Channel<Int>(Channel.UNLIMITED)
+        val collector = launch(start = CoroutineStart.UNDISPATCHED) {
+            fake.artifacts.artifactsOf(session.id).collect { updates.send(it.size) }
+        }
+        suspend fun next() = withTimeout(5_000) { updates.receive() }
+        assertEquals(2, next())
+        fake.accounts.switchTo("secondary")
+        assertEquals(0, next())
+        fake.accounts.switchTo("primary")
+        assertEquals(2, next())
+        fake.chats.deleteSession(session.id)
+        assertEquals(0, next())
+        collector.cancel()
+    }
+
+    @Test fun signedOutCatalogCannotExport() = runBlocking {
+        val fake = FakeUiDependencies(CatalogScenario.EMPTY, RuntimeEnvironment.getApplication())
+        assertTrue(fake.artifacts.artifactsOf("missing").first().isEmpty())
+        assertThrows(CoreError.Unauthorized::class.java) {
+            runBlocking { fake.artifacts.export("missing") }
+        }
+        Unit
     }
 
     @Test fun unsafeOrDuplicatePathsDoNotLeaveAnExport() = runBlocking {
