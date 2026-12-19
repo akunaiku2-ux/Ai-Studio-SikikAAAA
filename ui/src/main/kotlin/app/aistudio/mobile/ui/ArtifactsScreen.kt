@@ -34,7 +34,8 @@ internal fun ArtifactsScreen(deps: UiDependencies, sessionId: String, onBack: ()
     var failed by remember(sessionId) { mutableStateOf(false) }
     var exporting by remember(sessionId) { mutableStateOf(false) }
     var exportJob by remember(deps.artifacts, sessionId) { mutableStateOf<Job?>(null) }
-    var confirmPreview by rememberSaveable(sessionId) { mutableStateOf(false) }
+    // Consent applies only to the exact version selected, never to a restored or updated file.
+    var previewTarget by remember(deps.artifacts, sessionId) { mutableStateOf<ArtifactFile?>(null) }
     var selectedPath by rememberSaveable(sessionId) { mutableStateOf<String?>(null) }
     var closedFolders by rememberSaveable(sessionId) { mutableStateOf(arrayListOf<String>()) }
     var files by remember(deps.artifacts, sessionId) { mutableStateOf(emptyList<ArtifactFile>()) }
@@ -49,6 +50,7 @@ internal fun ArtifactsScreen(deps: UiDependencies, sessionId: String, onBack: ()
             try {
                 deps.artifacts.artifactsOf(sessionId).collect { value ->
                     coroutineContext.ensureActive()
+                    if (previewTarget != null && value.none { it == previewTarget }) previewTarget = null
                     files = value
                     loading = false
                 }
@@ -59,7 +61,7 @@ internal fun ArtifactsScreen(deps: UiDependencies, sessionId: String, onBack: ()
                 coroutineContext.ensureActive()
                 loading = false
                 loadFailed = true
-                confirmPreview = false
+                previewTarget = null
                 // Do not launch a chooser from an export started before observation failed.
                 exportJob?.cancel()
             }
@@ -70,8 +72,6 @@ internal fun ArtifactsScreen(deps: UiDependencies, sessionId: String, onBack: ()
     DisposableEffect(deps.artifacts, sessionId) { onDispose { loadJob?.cancel(); exportJob?.cancel() } }
     val entries = remember(files, closedFolders) { artifactTree(files, closedFolders.toSet()) }
     val selected = files.firstOrNull { it.path == selectedPath }
-    // A confirmation is for the exact file version shown when it was opened.
-    LaunchedEffect(selected) { confirmPreview = false }
 
     Column(Modifier.fillMaxSize().safeDrawingPadding().padding(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
         TextButton(onClick = onBack) { Text(stringResource(R.string.back_to_chat)) }
@@ -107,7 +107,7 @@ internal fun ArtifactsScreen(deps: UiDependencies, sessionId: String, onBack: ()
                 exportJob?.start()
             }) { Text(shareTitle) }
             if (selected?.path?.endsWith(".html", ignoreCase = true) == true) {
-                TextButton(enabled = !loading && !loadFailed, onClick = { confirmPreview = true }) { Text(stringResource(R.string.artifacts_browser)) }
+                TextButton(enabled = !loading && !loadFailed, onClick = { previewTarget = selected }) { Text(stringResource(R.string.artifacts_browser)) }
             }
         }
         if (exporting) LinearProgressIndicator(Modifier.fillMaxWidth())
@@ -120,29 +120,33 @@ internal fun ArtifactsScreen(deps: UiDependencies, sessionId: String, onBack: ()
                     ) else entry.label
                     TextButton(modifier = Modifier.fillMaxWidth().padding(start = (entry.depth.coerceAtMost(6) * 12).dp),
                         onClick = {
-                            if (!entry.folder) selectedPath = entry.path else closedFolders = ArrayList(
+                            if (!entry.folder) { previewTarget = null; selectedPath = entry.path } else closedFolders = ArrayList(
                                 if (entry.path in closedFolders) closedFolders - entry.path else closedFolders + entry.path,
                             )
                         }) { Text(label, Modifier.fillMaxWidth()) }
                 }
             }
         } else {
-            TextButton(onClick = { selectedPath = null }) { Text(stringResource(R.string.artifacts_tree)) }
+            TextButton(onClick = { previewTarget = null; selectedPath = null }) { Text(stringResource(R.string.artifacts_tree)) }
             Text(selected.path, style = MaterialTheme.typography.titleSmall)
             Column(Modifier.weight(1f).verticalScroll(rememberScrollState())) {
                 CodeBlockCard(selected.content, selected.language, preferences.wrapCode)
             }
         }
     }
-    if (confirmPreview && selected != null && !loading && !loadFailed) AlertDialog(
-        onDismissRequest = { confirmPreview = false },
+    val confirmedTarget = previewTarget
+    if (confirmedTarget != null && confirmedTarget == selected && !loading && !loadFailed) AlertDialog(
+        onDismissRequest = { previewTarget = null },
         title = { Text(stringResource(R.string.artifacts_browser)) },
         text = { Text(stringResource(R.string.artifacts_browser_warning)) },
         confirmButton = { TextButton(onClick = {
-            confirmPreview = false
-            try { deps.artifacts.openInExternalBrowser(selected.content) } catch (_: Exception) { failed = true }
+            previewTarget = null
+            // Recheck the latest observation even if a click was queued before recomposition.
+            if (!loading && !loadFailed && files.firstOrNull { it.path == selectedPath } == confirmedTarget) {
+                try { deps.artifacts.openInExternalBrowser(confirmedTarget.content) } catch (_: Exception) { failed = true }
+            }
         }) { Text(stringResource(R.string.artifacts_browser)) } },
-        dismissButton = { TextButton(onClick = { confirmPreview = false }) { Text(stringResource(R.string.close_view)) } },
+        dismissButton = { TextButton(onClick = { previewTarget = null }) { Text(stringResource(R.string.close_view)) } },
     )
 }
 
