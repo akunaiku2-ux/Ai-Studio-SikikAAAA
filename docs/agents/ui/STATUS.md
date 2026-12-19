@@ -53,3 +53,6 @@ Fake chat kini menolak event lanjutan dan penyimpanan respons dari stream yang m
 
 ### Kelanjutan Live setelah Platform #190
 Wrapper Live Platform kini meneruskan sinyal aktivitas manual. Namun pembacaan kode menemukan mikrofon masih mengirim PCM terus-menerus dan `beginActivity` belum mengelola flush/supresi audio; tindak lanjut dicatat pada #176, sehingga opt-in manual belum diekspos UI. UI juga menolak event Live yang tiba setelah pembatalan meskipun sumber tidak kooperatif; tes menggambarkan race lokal, bukan pembuktian transport, server atau perangkat fisik. PR Platform #192 menangani risiko transaksi templat #182; status dan tesnya perlu dipakai pada audit berikutnya.
+
+### Stream chat setelah Stop
+UI menolak event stream chat yang kembali setelah coroutine operasi dibatalkan, sambil mempertahankan respons parsial yang sudah diterima. Tes memakai sumber yang sengaja tidak kooperatif dan memverifikasi pemanggilan stop setelah sumber selesai; tombol Stop masih menunggu sumber yang tidak kooperatif untuk selesai, dan ini bukan jaminan rollback server atau pembatalan provider.
