@@ -1,6 +1,7 @@
 package app.aistudio.mobile.designsystem
 
 import androidx.compose.foundation.layout.*
+import androidx.compose.foundation.background
 import androidx.compose.foundation.selection.selectable
 import androidx.compose.foundation.selection.selectableGroup
 import androidx.compose.foundation.shape.RoundedCornerShape
@@ -21,8 +22,9 @@ public fun <T> SegmentedGroup(
     modifier: Modifier = Modifier,
     enabled: Boolean = true,
 ) {
-    Column(modifier.selectableGroup(), verticalArrangement = Arrangement.spacedBy(2.dp)) {
+    Column(modifier.selectableGroup()) {
         values.forEachIndexed { index, value ->
+            if (index > 0) Spacer(Modifier.fillMaxWidth().height(2.dp).background(MaterialTheme.colorScheme.surfaceContainer))
             val top = if (index == 0) 24.dp else 4.dp
             val bottom = if (index == values.lastIndex) 24.dp else 4.dp
             val colors = MaterialTheme.colorScheme
