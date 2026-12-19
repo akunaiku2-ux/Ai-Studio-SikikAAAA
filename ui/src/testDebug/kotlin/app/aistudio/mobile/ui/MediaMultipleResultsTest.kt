@@ -1,6 +1,8 @@
 package app.aistudio.mobile.ui
 
 import androidx.compose.ui.test.assertCountEquals
+import androidx.compose.ui.test.assertIsEnabled
+import androidx.compose.ui.test.assertIsNotEnabled
 import androidx.compose.ui.test.hasClickAction
 import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.junit4.createComposeRule
@@ -14,7 +16,9 @@ import app.aistudio.mobile.contract.MediaEvent
 import app.aistudio.mobile.contract.MediaRepository
 import app.aistudio.mobile.contract.MediaRequest
 import app.aistudio.mobile.contract.UiDependencies
+import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.flow.flow
+import java.util.concurrent.CopyOnWriteArrayList
 import org.junit.Assert.assertEquals
 import org.junit.Rule
 import org.junit.Test
@@ -31,7 +35,7 @@ class MediaMultipleResultsTest {
 
     @Test fun multipleResultsHaveDistinctAccessibleLabelsAndSaveTheSelectedResult() {
         val base = FakeUiDependencies(CatalogScenario.NORMAL)
-        val saved = mutableListOf<Byte>()
+        val saved = CopyOnWriteArrayList<Byte>()
         val deps = object : UiDependencies by base {
             override val media = object : MediaRepository by base.media {
                 override fun generate(req: MediaRequest) = flow<MediaEvent> {
@@ -51,13 +55,49 @@ class MediaMultipleResultsTest {
         compose.waitUntil(10_000) { compose.onAllNodesWithText(text(R.string.media_save_numbered, 2)).fetchSemanticsNodes().isNotEmpty() }
         compose.onNodeWithContentDescription(text(R.string.media_preview_numbered, 1)).assertExists()
         compose.onNodeWithContentDescription(text(R.string.media_preview_numbered, 2)).assertExists()
-        compose.onNodeWithText(text(R.string.media_save_numbered, 2)).performScrollTo().performClick()
-        compose.waitForIdle()
+        compose.onNodeWithText(text(R.string.media_save_numbered, 2)).performScrollTo().assertIsEnabled().performClick()
+        compose.waitUntil(10_000) { saved.size == 1 }
         assertEquals(listOf(2.toByte()), saved)
-        compose.onNodeWithText(text(R.string.media_save_numbered, 1)).performScrollTo().performClick()
-        compose.waitForIdle()
+        compose.onNodeWithText(text(R.string.media_save_numbered, 1)).performScrollTo().assertIsEnabled().performClick()
+        compose.waitUntil(10_000) { saved.size == 2 }
         assertEquals(listOf(2.toByte(), 1.toByte()), saved)
     }
+    @Test fun pendingSaveLocksAllResultsAndPreservesSelectedBytes() {
+        val base = FakeUiDependencies(CatalogScenario.NORMAL)
+        val started = CompletableDeferred<Byte>()
+        val release = CompletableDeferred<Unit>()
+        val completed = CopyOnWriteArrayList<Byte>()
+        val deps = object : UiDependencies by base {
+            override val media = object : MediaRepository by base.media {
+                override fun generate(req: MediaRequest) = flow<MediaEvent> {
+                    emit(MediaEvent.Result("image/png", byteArrayOf(1)))
+                    emit(MediaEvent.Result("image/png", byteArrayOf(2)))
+                }
+                override suspend fun saveToGallery(mimeType: String, bytes: ByteArray, name: String): String {
+                    val value = bytes.single()
+                    started.complete(value)
+                    release.await()
+                    completed.add(value)
+                    return "content://demo/saved"
+                }
+            }
+        }
+        compose.setContent { GenerateMediaScreen(deps, onBack = {}) }
+        compose.onNodeWithText("Gambar Demo").performScrollTo().performClick()
+        compose.onNodeWithText(text(R.string.composer_hint)).performScrollTo().performTextInput("Contoh")
+        compose.onNode(hasText(text(R.string.media_generate)) and hasClickAction()).performScrollTo().performClick()
+        compose.waitUntil(10_000) { compose.onAllNodesWithText(text(R.string.media_save_numbered, 2)).fetchSemanticsNodes().isNotEmpty() }
+        compose.onNodeWithText(text(R.string.media_save_numbered, 2)).performScrollTo().assertIsEnabled().performClick()
+        compose.waitUntil(10_000) { started.isCompleted }
+        compose.onNodeWithText(text(R.string.media_save_numbered, 1)).performScrollTo().assertIsNotEnabled()
+        compose.onNodeWithText(text(R.string.media_save_numbered, 2)).performScrollTo().assertIsNotEnabled()
+        assertEquals(emptyList<Byte>(), completed.toList())
+        compose.runOnIdle { release.complete(Unit) }
+        compose.waitUntil(10_000) { completed.size == 1 }
+        compose.onNodeWithText(text(R.string.media_save_numbered, 2)).performScrollTo().assertIsEnabled()
+        assertEquals(listOf(2.toByte()), completed.toList())
+    }
+
     @Test fun repeatedResultInstancesRemainSeparateAndNewGenerationClearsOldLabels() {
         val base = FakeUiDependencies(CatalogScenario.NORMAL)
         var calls = 0
