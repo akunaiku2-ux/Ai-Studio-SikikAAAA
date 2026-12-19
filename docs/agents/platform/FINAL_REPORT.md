@@ -778,3 +778,28 @@ kompilasi tes instrumentasi tertangkap di CI biasa, dengan error
 `emulator-smoke-evidence` memuat log boot, logcat, dan laporan
 instrumentasi. B-7 kini menyisakan hanya perangkat fisik
 (infrastruktur pemilik); bukti login/sync akun nyata tetap B-1/B-6.
+
+## Addendum-25 — Migrasi AGP 9.5.3 + Gradle 9.6.0 sisi platform (D46, Issue #29)
+
+Versi target terverifikasi dari dokumentasi resmi: AGP 9.5.x
+membutuhkan Gradle ≥ 9.6.0 (default 9.6.0), Build Tools 36.0.0,
+JDK 17, NDK default 28.2.13676358 — semuanya telah dipakai CI; API
+maks. didukung AGP 9.5 adalah 37 (compileSdk 36 tetap valid).
+Migrasi penuh ke built-in Kotlin menuntut penghapusan plugin
+`org.jetbrains.kotlin.android` dari keenam build script modul,
+termasuk wilayah RUST/UI (Treaty B.2), sehingga platform memakai
+jalur opt-out resmi AGP 9 di `gradle.properties` (milik platform):
+`android.builtInKotlin=false` + `android.newDsl=false` untuk
+kompatibilitas plugin Kotlin 2.2.20, plus
+`android.sourceset.disallowProvider=false` karena
+`rustbridge/build.gradle.kts:25` masih menambahkan Provider ke
+Android SourceSet API (pesan error AGP 9 sendiri menamai opt-out
+ini). Hasil: seluruh pipeline CI hijau di stack baru (attempt-2
+rerun; kegagalan pertamanya 429 sesaat Maven Central) — tes unit
+semua modul, lint, assembleDebug/Release, smoke R8, verifikasi APK
+arm64-only, configuration-cache, buildRust. Sisa pekerjaan treaty
+(mencabut opt-out setelah migrasi built-in Kotlin per modul +
+`kotlinOptions` -> `compilerOptions` + penilaian ulang
+`enableAggregatingTask` Hilt D15) dirinci sebagai request treaty
+`platform-agp95-builtin-kotlin.md`; Issue #29 tetap terbuka untuk
+sesi treaty tersebut dengan sisi platform selesai.

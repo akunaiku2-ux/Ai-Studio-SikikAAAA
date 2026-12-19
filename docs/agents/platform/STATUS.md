@@ -283,3 +283,12 @@ ditulis di `FINAL_REPORT.md` setelah CI memberi bukti.
   (`MainActivitySmokeTest` hijau) — verifikasi runtime + native-load
   yang sebelumnya mustahil di CI. Perangkat fisik tetap ranah
   pemilik (B-7c).
+
+## Lanjutan — Migrasi AGP 9.5.3/Gradle 9.6.0 (D46)
+
+- Platform bermigrasi ke AGP 9.5.3 + Gradle 9.6.0 dengan opt-out
+  sementara (`builtInKotlin=false`, `newDsl=false`,
+  `disallowProvider=false`) agar build script semua modul tetap
+  kompatibel tanpa menyentuh wilayah agen lain. #29 sisi platform
+  selesai; sisa treaty = built-in Kotlin per modul (request treaty
+  diterbitkan, issue tetap terbuka untuk sesi treaty).

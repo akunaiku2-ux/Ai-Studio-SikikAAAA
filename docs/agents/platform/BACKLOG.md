@@ -384,3 +384,12 @@ uji 7 hari), AGP 9.5 treaty (Issue #29), instrumentasi emulator (B-7).
       `connectedDebugAndroidTest` menjalankan `MainActivitySmokeTest`
       (launch MainActivity nyata: Hilt + native .so + Room). Bukti
       logcat/laporan sebagai artefak. Perangkat fisik tetap B-7(c).
+
+## Lanjutan — Issue #29: migrasi AGP 9.5/Gradle 9.6 sisi platform (D46)
+
+- [x] AGP 9.5.3 + Gradle 9.6.0 di main (katalog+wrapper, milik platform)
+      dengan opt-out beregister `builtInKotlin`/`newDsl`/
+      `disallowProvider=false` di gradle.properties; pipeline penuh
+      hijau. Sisa treaty (semua agen): migrasikan built-in Kotlin
+      modul-per-modul lalu cabut opt-out — dirinci di
+      docs/treaty/requests/platform-agp95-builtin-kotlin.md.
