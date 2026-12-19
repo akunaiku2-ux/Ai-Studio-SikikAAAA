@@ -2030,16 +2030,25 @@ mod tests {
             let (socket, _) = listener.accept().await.unwrap();
             let mut first = accept_async(socket).await.unwrap();
             let _setup = first.next().await.unwrap().unwrap();
-            first.send(Message::Text(r#"{"setupComplete":{}}"#.into())).await.unwrap();
+            first
+                .send(Message::Text(r#"{"setupComplete":{}}"#.into()))
+                .await
+                .unwrap();
             let start = first.next().await.unwrap().unwrap();
             assert!(start.to_text().unwrap().contains("activityStart"));
-            first.send(Message::Text(r#"{"goAway":{}}"#.into())).await.unwrap();
+            first
+                .send(Message::Text(r#"{"goAway":{}}"#.into()))
+                .await
+                .unwrap();
             let _ = first.close(None).await;
 
             let (socket, _) = listener.accept().await.unwrap();
             let mut second = accept_async(socket).await.unwrap();
             let _setup = second.next().await.unwrap().unwrap();
-            second.send(Message::Text(r#"{"setupComplete":{}}"#.into())).await.unwrap();
+            second
+                .send(Message::Text(r#"{"setupComplete":{}}"#.into()))
+                .await
+                .unwrap();
             server_ready.notify_one();
             let next = second.next().await.unwrap().unwrap();
             let value: Value = serde_json::from_str(next.to_text().unwrap()).unwrap();
@@ -2052,18 +2061,31 @@ mod tests {
             ws_max_reconnects: 2,
             ..Default::default()
         });
-        let auth = FfiAuthContext { api_key: Some("k".to_owned()), drive_access_token: None };
+        let auth = FfiAuthContext {
+            api_key: Some("k".to_owned()),
+            drive_access_token: None,
+        };
         let live = FfiLiveConfig {
-            model: "gemini-4-live".to_owned(), voice_name: "Puck".to_owned(),
-            response_audio: true, system_instruction: None, affective_dialog: false,
-            proactive_audio: false, with_video: false, manual_activity_detection: true,
+            model: "gemini-4-live".to_owned(),
+            voice_name: "Puck".to_owned(),
+            response_audio: true,
+            system_instruction: None,
+            affective_dialog: false,
+            proactive_audio: false,
+            with_video: false,
+            manual_activity_detection: true,
         };
         let handle = connect(cfg, &auth, live, |_| {}).await.unwrap();
         handle.begin_activity().await.unwrap();
-        tokio::time::timeout(Duration::from_secs(3), ready.notified()).await.unwrap();
+        tokio::time::timeout(Duration::from_secs(3), ready.notified())
+            .await
+            .unwrap();
         handle.end_activity().await.unwrap();
         handle.send_text("after-end".to_owned()).await.unwrap();
-        tokio::time::timeout(Duration::from_secs(3), server).await.unwrap().unwrap();
+        tokio::time::timeout(Duration::from_secs(3), server)
+            .await
+            .unwrap()
+            .unwrap();
         handle.close().await.unwrap();
     }
 
@@ -2075,8 +2097,12 @@ mod tests {
             let (socket, _) = listener.accept().await.unwrap();
             let mut ws = accept_async(socket).await.unwrap();
             let _setup = ws.next().await.unwrap().unwrap();
-            ws.send(Message::Text(r#"{"setupComplete":{}}"#.into())).await.unwrap();
-            let next = tokio::time::timeout(Duration::from_secs(3), ws.next()).await.unwrap();
+            ws.send(Message::Text(r#"{"setupComplete":{}}"#.into()))
+                .await
+                .unwrap();
+            let next = tokio::time::timeout(Duration::from_secs(3), ws.next())
+                .await
+                .unwrap();
             assert!(!matches!(next, Some(Ok(Message::Text(_)))));
         });
         let cfg = Arc::new(RuntimeConfig {
@@ -2084,19 +2110,39 @@ mod tests {
             ws_ping_interval: Duration::from_secs(60),
             ..Default::default()
         });
-        let auth = FfiAuthContext { api_key: Some("k".to_owned()), drive_access_token: None };
+        let auth = FfiAuthContext {
+            api_key: Some("k".to_owned()),
+            drive_access_token: None,
+        };
         let live = FfiLiveConfig {
-            model: "gemini-4-live".to_owned(), voice_name: "Puck".to_owned(),
-            response_audio: true, system_instruction: None, affective_dialog: false,
-            proactive_audio: false, with_video: false, manual_activity_detection: true,
+            model: "gemini-4-live".to_owned(),
+            voice_name: "Puck".to_owned(),
+            response_audio: true,
+            system_instruction: None,
+            affective_dialog: false,
+            proactive_audio: false,
+            with_video: false,
+            manual_activity_detection: true,
         };
         let (events_tx, mut events_rx) = tokio::sync::mpsc::unbounded_channel();
-        let handle = connect(cfg, &auth, live, move |event| { let _ = events_tx.send(event); })
-            .await.unwrap();
+        let handle = connect(cfg, &auth, live, move |event| {
+            let _ = events_tx.send(event);
+        })
+        .await
+        .unwrap();
         handle.send_audio(vec![1, 2]).await.unwrap();
-        let event = tokio::time::timeout(Duration::from_secs(3), events_rx.recv()).await.unwrap();
-        assert!(matches!(event, Some(FfiLiveEvent::Failed { error: CoreError::BadRequest { .. } })));
-        tokio::time::timeout(Duration::from_secs(3), server).await.unwrap().unwrap();
+        let event = tokio::time::timeout(Duration::from_secs(3), events_rx.recv())
+            .await
+            .unwrap();
+        assert!(matches!(
+            event,
+            Some(FfiLiveEvent::Failed {
+                error: CoreError::BadRequest { .. }
+            })
+        ));
+        tokio::time::timeout(Duration::from_secs(3), server)
+            .await
+            .unwrap()
+            .unwrap();
     }
-
 }
