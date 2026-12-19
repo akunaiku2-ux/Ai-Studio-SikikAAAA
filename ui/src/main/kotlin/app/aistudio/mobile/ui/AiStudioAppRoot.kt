@@ -49,6 +49,15 @@ public fun AiStudioAppRoot(deps: UiDependencies) {
     var artifactSession by rememberSaveable(account?.id) { mutableStateOf<String?>(null) }
     var settingsSession by rememberSaveable(account?.id) { mutableStateOf<String?>(null) }
     val holder = rememberSaveableStateHolder()
+    // Switching retains each account's state, but removal/sign-out must forget it.
+    LaunchedEffect(deps.accounts, holder) {
+        var previous: Set<String>? = null
+        deps.accounts.accounts.collect { accounts ->
+            val current = accounts.mapTo(mutableSetOf()) { it.id }
+            previous?.minus(current)?.forEach { id -> holder.removeState("prompts:$id") }
+            previous = current
+        }
+    }
     // Preserve the media form while navigating within this account, but discard it on account changes.
     val mediaHolder = key(account?.id) { rememberSaveableStateHolder() }
     BackHandler(enabled = destination != StudioDestination.CHAT) { destination = StudioDestination.CHAT }
