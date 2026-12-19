@@ -276,7 +276,7 @@ ditulis di `FINAL_REPORT.md` setelah CI memberi bukti.
 ## Lanjutan — B-7 smoke emulator arm64 (D45)
 
 - Job `emulator-smoke` (workflow_dispatch, macos-latest/HVF native arm64)
-  memasang APK debug arm64-only di emulator API 34, mengukur cold
+  memasang APK debug arm64-only di emulator API 35, mengukur cold
   start, dan menjalankan smoke launch `MainActivity` nyata
   (`MainActivitySmokeTest`) — verifikasi runtime + native-load yang
   sebelumnya mustahil di CI x86_64. Perangkat fisik tetap ranah

@@ -976,7 +976,7 @@ jaminan diberikan konstruksi UPDATE tunggal ter-scope.
 
 Keputusan D20 menolak image arm64 di runner x86_64 (emulasi qemu murni,
 boot >10 menit, rapuh sebagai gerbang CI). Host `macos-latest` GitHub adalah
-arm64 Apple Silicon: image `arm64-v8a` (API 34, google_apis) berjalan
+arm64 Apple Silicon: image `arm64-v8a` (API 35, google_apis) berjalan
 native dengan HVF, sehingga APK arm64-only dapat benar-benar diinstal
 dan dijalankan — termasuk jalur produksi penuh MainActivity → Hilt →
 `RustCoreFactory.create` (memuat `libaistudio_core.so`) → Room. Job

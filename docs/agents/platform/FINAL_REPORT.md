@@ -754,7 +754,7 @@ memanfaatkan runner `macos-latest` arm64 Apple Silicon, tempat image
 `arm64-v8a` emulator berjalan native lewat Hypervisor.framework —
 tidak lagi emulasi qemu silang yang rapuh di x86_64 (penolakan D20).
 Alurnya: bangun Rust debug + APK debug (`.so` arm64 sungguhan),
-pasang di emulator API 34 `google_apis`, ukur cold start
+pasang di emulator API 35 `google_apis`, ukur cold start
 `am start -W`, pastikan proses hidup, lalu
 `connectedDebugAndroidTest` menjalankan `MainActivitySmokeTest` —
 satu-satunya tes yang melewati jalur produksi penuh (Hilt graph di
