@@ -451,9 +451,11 @@ mod tests {
             aspect_ratio: "1:1".to_owned(),
             count: 1,
         };
-        assert!(media::generate_media(&client, &auth(), &req, &CancelToken::new(), |_| {})
-            .await
-            .is_err());
+        assert!(
+            media::generate_media(&client, &auth(), &req, &CancelToken::new(), |_| {})
+                .await
+                .is_err()
+        );
         assert_eq!(server.received_requests().await.unwrap().len(), 1);
     }
 
