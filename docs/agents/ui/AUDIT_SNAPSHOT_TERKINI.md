@@ -1,6 +1,6 @@
 # Snapshot audit UI — baseline `1a94e89`
 
-Ini adalah **pembaruan parsial**, bukan audit penuh dan bukan salah satu dari dua putaran bersih yang disyaratkan master prompt. Baseline `main` `1a94e89ef9c1d301983e807645a56b93e3a80ebb`; laporan lama tetap berguna sebagai bukti historis, tetapi temuan dan status isunya tidak otomatis berlaku untuk baseline ini. Jumlah sumber yang dihitung: 32 file Kotlin produksi UI/design system dan 78 file tes Kotlin UI/design system. Hitungan bukan ukuran cakupan.
+Ini adalah **pembaruan parsial historis**; pembaruan sesudah baseline ini ada di [STATUS.md](STATUS.md) dan [FINAL_REPORT.md](FINAL_REPORT.md). Ini bukan audit penuh dan bukan salah satu dari dua putaran bersih yang disyaratkan master prompt. Baseline `main` `1a94e89ef9c1d301983e807645a56b93e3a80ebb`; laporan lama tetap berguna sebagai bukti historis, tetapi temuan dan status isunya tidak otomatis berlaku untuk baseline ini. Jumlah sumber yang dihitung: 32 file Kotlin produksi UI/design system dan 78 file tes Kotlin UI/design system. Hitungan bukan ukuran cakupan.
 
 ## Perubahan yang menutup sebagian temuan lama
 
