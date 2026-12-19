@@ -602,7 +602,7 @@ jobs:
           arch: arm64-v8a
           profile: pixel_6
           emulator-boot-timeout: 1200
-          emulator-option: -gpu swiftshader_indirect -no-audio -no-boot-animation
+          emulator-options: -gpu swiftshader_indirect -no-audio -no-boot-animation
           script: |
             set -uo pipefail
             mkdir -p emulator-evidence
