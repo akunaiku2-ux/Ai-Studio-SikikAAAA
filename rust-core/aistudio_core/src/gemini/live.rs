@@ -2238,32 +2238,64 @@ mod tests {
 
     // Shared by the real opt-in smoke and its deterministic fake-server test.
     // Never print the key, model response, or remote error details.
-    async fn manual_ws_smoke(cfg: Arc<RuntimeConfig>, key: String, model: String) -> Result<(), &'static str> {
-        let auth = FfiAuthContext { api_key: Some(key), drive_access_token: None };
+    async fn manual_ws_smoke(
+        cfg: Arc<RuntimeConfig>,
+        key: String,
+        model: String,
+    ) -> Result<(), &'static str> {
+        let auth = FfiAuthContext {
+            api_key: Some(key),
+            drive_access_token: None,
+        };
         let live = FfiLiveConfig {
-            model, voice_name: "Puck".to_owned(), response_audio: true,
-            system_instruction: None, affective_dialog: false, proactive_audio: false,
-            with_video: false, manual_activity_detection: true,
+            model,
+            voice_name: "Puck".to_owned(),
+            response_audio: true,
+            system_instruction: None,
+            affective_dialog: false,
+            proactive_audio: false,
+            with_video: false,
+            manual_activity_detection: true,
         };
         let (tx, mut rx) = tokio::sync::mpsc::unbounded_channel();
-        let handle = connect(cfg, &auth, live, move |event| { let _ = tx.send(event); })
-            .await.map_err(|_| "Live setup failed")?;
+        let handle = connect(cfg, &auth, live, move |event| {
+            let _ = tx.send(event);
+        })
+        .await
+        .map_err(|_| "Live setup failed")?;
         let result = tokio::time::timeout(Duration::from_secs(45), async {
-            handle.begin_activity().await.map_err(|_| "activity start failed")?;
-            handle.send_audio(vec![0; 3200]).await.map_err(|_| "audio enqueue failed")?;
-            handle.send_text("Say hello briefly.".to_owned()).await.map_err(|_| "text enqueue failed")?;
-            handle.end_activity().await.map_err(|_| "activity end failed")?;
+            handle
+                .begin_activity()
+                .await
+                .map_err(|_| "activity start failed")?;
+            handle
+                .send_audio(vec![0; 3200])
+                .await
+                .map_err(|_| "audio enqueue failed")?;
+            handle
+                .send_text("Say hello briefly.".to_owned())
+                .await
+                .map_err(|_| "text enqueue failed")?;
+            handle
+                .end_activity()
+                .await
+                .map_err(|_| "activity end failed")?;
             let mut output = false;
             while let Some(event) = rx.recv().await {
                 match event {
-                    FfiLiveEvent::AudioChunk { .. } | FfiLiveEvent::Transcript { from_user: false, .. } => output = true,
+                    FfiLiveEvent::AudioChunk { .. }
+                    | FfiLiveEvent::Transcript {
+                        from_user: false, ..
+                    } => output = true,
                     FfiLiveEvent::TurnComplete if output => return Ok(()),
                     FfiLiveEvent::Failed { .. } => return Err("Live server reported failure"),
                     _ => {}
                 }
             }
             Err("Live stream closed before a response completed")
-        }).await.unwrap_or(Err("Live response timed out"));
+        })
+        .await
+        .unwrap_or(Err("Live response timed out"));
         let _ = handle.close().await;
         result
     }
@@ -2277,17 +2309,34 @@ mod tests {
             let mut ws = accept_async(socket).await.unwrap();
             let setup = ws.next().await.unwrap().unwrap();
             let setup: Value = serde_json::from_str(setup.to_text().unwrap()).unwrap();
-            assert_eq!(setup["setup"]["realtimeInputConfig"]["automaticActivityDetection"]["disabled"], true);
-            ws.send(Message::Text(r#"{"setupComplete":{}}"#.into())).await.unwrap();
+            assert_eq!(
+                setup["setup"]["realtimeInputConfig"]["automaticActivityDetection"]["disabled"],
+                true
+            );
+            ws.send(Message::Text(r#"{"setupComplete":{}}"#.into()))
+                .await
+                .unwrap();
             for expected in ["activityStart", "audio", "text", "activityEnd"] {
                 let frame = ws.next().await.unwrap().unwrap();
                 let value: Value = serde_json::from_str(frame.to_text().unwrap()).unwrap();
                 assert!(value["realtimeInput"].get(expected).is_some());
             }
-            ws.send(Message::Text(r#"{"serverContent":{"outputTranscription":{"text":"hello"},"turnComplete":true}}"#.into())).await.unwrap();
+            ws.send(Message::Text(
+                r#"{"serverContent":{"outputTranscription":{"text":"hello"},"turnComplete":true}}"#
+                    .into(),
+            ))
+            .await
+            .unwrap();
         });
-        let cfg = Arc::new(RuntimeConfig { gemini_ws_base_url: format!("ws://{addr}"), ..Default::default() });
-        assert!(manual_ws_smoke(cfg, "fake-key".to_owned(), "gemini-4-live".to_owned()).await.is_ok());
+        let cfg = Arc::new(RuntimeConfig {
+            gemini_ws_base_url: format!("ws://{addr}"),
+            ..Default::default()
+        });
+        assert!(
+            manual_ws_smoke(cfg, "fake-key".to_owned(), "gemini-4-live".to_owned())
+                .await
+                .is_ok()
+        );
         server.await.unwrap();
     }
 
@@ -2296,8 +2345,15 @@ mod tests {
     async fn live_manual_ws_smoke_optional() {
         let key = std::env::var("GEMINI_API_KEY").unwrap_or_default();
         let model = std::env::var("GEMINI_LIVE_MODEL").unwrap_or_default();
-        assert!(!key.trim().is_empty() && !model.trim().is_empty(), "Live smoke requires credentials and a model");
-        assert!(manual_ws_smoke(Arc::new(RuntimeConfig::default()), key, model).await.is_ok(), "Live manual WebSocket smoke failed");
+        assert!(
+            !key.trim().is_empty() && !model.trim().is_empty(),
+            "Live smoke requires credentials and a model"
+        );
+        assert!(
+            manual_ws_smoke(Arc::new(RuntimeConfig::default()), key, model)
+                .await
+                .is_ok(),
+            "Live manual WebSocket smoke failed"
+        );
     }
-
 }
