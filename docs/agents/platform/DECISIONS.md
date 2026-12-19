@@ -902,3 +902,39 @@ impor tak terpakai di kode utama (nol di tes):
 Keduanya dihapus. Perilaku tak berubah; keputusan ini menutup kelas
 temuan impor-tak-terpakai secara terverifikasi-habis untuk kode
 platform saat ini.
+
+## D43 — Penutupan audit B.8.4: dua putaran bersih berturut-turut (putaran 5–6)
+
+Keputusan penutup: rangkaian audit sesi ini terdiri dari putaran 1
+(atomisitas chat/pustaka + isolasi sesi, D39), putaran 2 (Treaty/
+dokumen/CI, D40), putaran 3 (fungsi mati, D41), putaran 4 (impor tak
+terpakai, D42) — masing-masing menghasilkan temuan yang dikerjakan
+penuh dalam PR terpisah dengan CI hijau — diikuti putaran 5 dan 6
+dengan **nol temuan**:
+
+- Putaran 5 menyapu kepemilikan resource dan konkurensi: semua
+  stream tertutup via `use{}`, satu-satunya scope coroutine berumur
+  proses adalah milik repository Live yang hidup seumur aplikasi
+  (scope sesi per-Live dibatalkan di `close()`), singleton statis
+  tanpa state berbahaya (`DriveAuthBridge` hanya memegang satu
+  continuation dengan swap tersinkronisasi + pembersihan saat batal),
+  intent hanya ACTION_VIEW browser (D31) dan bridge AuthorizationClient,
+  query pencarian terikat parameter, worker periodik ber-constraint
+  jaringan + kebijakan KEEP.
+- Putaran 6 membaca berkas yang belum terbaca pada putaran sebelumnya
+  (`AppModule`, `AiStudioApplication`, `MarkdownServiceImpl`,
+  `PreferencesRepositoryImpl`) dan mengulang sapuan nol: tanpa
+  TODO/stub, nol impor tak terpakai di kode utama dan tes, nol fungsi
+  mati (dua yang tersisa adalah `@Provides` Hilt dan API onboarding
+  publik untuk UI).
+
+Dengan dua putaran bersih berturut-turut atas `main` yang sama
+(`b6d38c7`, termasuk dua merge UI), syarat B.8.4 terpenuhi dan
+hitung audit ditutup. Konvergensi akhir (B.8.10): ketiga workflow
+`main` hijau (Android Build, Rust Core CI, UI checks), artefak APK
+release terunggah (5.902.512 bytes pada run `50434144216`), dan tidak
+ada issue terbuka milik platform (#176 tinggal menunggu sisi UI;
+#29 treaty AGP terjadwal; #12/#17/#141 milik UI). Blocker eksternal
+sisanya (B-1 Client ID+SHA-1, B-2 keystore opsional, B-6 token Drive
+uji, B-7 ABI emulator) terdokumentasi di BLOCKERS.md dan bukan
+tunggakan kode.
