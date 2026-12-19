@@ -276,6 +276,8 @@ private fun ColumnScope.ActiveChat(
         }
     }
     var historyReady by remember { mutableStateOf(false) }
+    var historyFailed by remember { mutableStateOf(false) }
+    var historyJob by remember { mutableStateOf<Job?>(null) }
     var operation by remember { mutableStateOf<Job?>(null) }
     var stopping by remember { mutableStateOf(false) }
     var fault by remember { mutableStateOf<Int?>(null) }
@@ -299,16 +301,30 @@ private fun ColumnScope.ActiveChat(
     var followLatest by rememberSaveable(sessionId) { mutableStateOf(true) }
     val dragging by listState.interactionSource.collectIsDraggedAsState()
 
-    LaunchedEffect(chats, sessionId) {
-        chats.messages(sessionId).catch { fault = it.chatError() }.collect { messages ->
-            coroutineContext.ensureActive()
-            messages.forEach { message -> acknowledge(message); observe(message) }
-            timeline = timeline.reconcile(messages)
-            val visibleIds = timeline.visible.mapTo(mutableSetOf()) { it.id }
-            thinking = thinking.filterKeys { it in visibleIds }
-            historyReady = true
+    fun loadHistory() {
+        historyJob?.cancel()
+        historyReady = false
+        historyFailed = false
+        historyJob = scope.launch(start = kotlinx.coroutines.CoroutineStart.LAZY) {
+            try {
+                chats.messages(sessionId).collect { messages ->
+                    coroutineContext.ensureActive()
+                    messages.forEach { message -> acknowledge(message); observe(message) }
+                    timeline = timeline.reconcile(messages)
+                    val visibleIds = timeline.visible.mapTo(mutableSetOf()) { it.id }
+                    thinking = thinking.filterKeys { it in visibleIds }
+                    historyReady = true
+                }
+            } catch (e: CancellationException) { throw e }
+            catch (_: Exception) {
+                coroutineContext.ensureActive()
+                historyReady = false
+                historyFailed = true
+            }
         }
+        historyJob?.start()
     }
+    LaunchedEffect(chats, sessionId) { loadHistory() }
     suspend fun loadDraftSafely() {
         if (draft != null || draftLoading) return
         draftLoading = true
@@ -371,7 +387,7 @@ private fun ColumnScope.ActiveChat(
     }
 
     fun run(sentDraft: String? = null, sentFiles: List<PendingAttachment> = emptyList(), events: () -> Flow<ChatUiEvent>) {
-        if (operation != null || stopping || modelChanging) return
+        if (operation != null || stopping || modelChanging || !historyReady) return
         fault = null
         timeline = timeline.copy(error = null)
         if (sentDraft != null) {
@@ -409,7 +425,7 @@ private fun ColumnScope.ActiveChat(
         items(visible, key = { it.id }) { message ->
             ChatMessageContent(message, deps.markdown, preferences.wrapCode,
                 thinking[message.id]?.elapsed(observedNow))
-            if (!message.isStreaming) MessageActions(message, operation == null && !stopping && !modelChanging,
+            if (!message.isStreaming) MessageActions(message, operation == null && !stopping && !modelChanging && historyReady,
                 onRegenerate = { run { chats.regenerate(sessionId, message.id) } },
                 onEdit = { newText -> run { kotlinx.coroutines.flow.flow {
                     emitAll(chats.editAndRerun(sessionId, message.id, newText))
@@ -421,6 +437,11 @@ private fun ColumnScope.ActiveChat(
         TextButton(onClick = { followLatest = true }, modifier = Modifier.align(Alignment.End)) {
             Text(stringResource(R.string.chat_jump_latest))
         }
+    }
+    if (historyFailed) {
+        Text(stringResource(R.string.chat_history_failure), Modifier.padding(horizontal = 16.dp).politeStatus(),
+            color = MaterialTheme.colorScheme.error)
+        TextButton(onClick = { loadHistory() }) { Text(stringResource(R.string.chat_retry_history)) }
     }
     draftLoadError?.let { message ->
         Text(stringResource(message), Modifier.padding(horizontal = 16.dp).politeStatus(), color = MaterialTheme.colorScheme.error)
