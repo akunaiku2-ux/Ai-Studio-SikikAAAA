@@ -15,6 +15,7 @@ import androidx.compose.ui.test.assertIsNotEnabled
 import androidx.compose.ui.test.junit4.createComposeRule
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
+import androidx.compose.ui.test.performScrollTo
 import app.aistudio.mobile.contract.CoreError
 import app.aistudio.mobile.contract.PromptTemplate
 import app.aistudio.mobile.contract.RunSettings
@@ -83,10 +84,10 @@ class TemplateLoadRecoveryTest {
         title.performTextInput("Unsubmitted edit")
         compose.runOnIdle { failNow.complete(Unit) }
         val dialogError = hasText(text(R.string.templates_load_failure)) and hasAnyAncestor(isDialog())
-        compose.onNode(dialogError).assertIsDisplayed()
+        compose.onNode(dialogError).performScrollTo().assertIsDisplayed()
         compose.onNodeWithText(text(R.string.run_save)).assertIsNotEnabled()
         title.assertTextContains("Unsubmitted edit")
-        compose.onNode(hasText(text(R.string.templates_retry_load)) and hasAnyAncestor(isDialog())).performClick()
+        compose.onNode(hasText(text(R.string.templates_retry_load)) and hasAnyAncestor(isDialog())).performScrollTo().performClick()
         compose.waitUntil(10_000) { attempts.get() == 2 }
         compose.onNodeWithText(text(R.string.run_save)).assertIsEnabled()
         title.assertTextContains("Unsubmitted edit")
@@ -114,7 +115,7 @@ class TemplateLoadRecoveryTest {
         compose.runOnIdle { failNow.complete(Unit) }
         val confirm = hasText(text(R.string.attachment_remove)) and hasClickAction() and hasAnyAncestor(isDialog())
         compose.onNode(confirm).assertIsNotEnabled()
-        compose.onNode(hasText(text(R.string.templates_retry_load)) and hasAnyAncestor(isDialog())).performClick()
+        compose.onNode(hasText(text(R.string.templates_retry_load)) and hasAnyAncestor(isDialog())).performScrollTo().performClick()
         compose.waitUntil(10_000) { attempts.get() == 2 }
         compose.onNode(confirm).assertIsEnabled()
     }
