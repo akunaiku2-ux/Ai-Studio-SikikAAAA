@@ -12,6 +12,8 @@ import androidx.compose.ui.test.performClick
 import app.aistudio.mobile.contract.ChatRepository
 import app.aistudio.mobile.contract.CoreError
 import app.aistudio.mobile.contract.UiDependencies
+import java.util.concurrent.CopyOnWriteArrayList
+import java.util.concurrent.atomic.AtomicInteger
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
 import org.junit.Rule
@@ -29,12 +31,12 @@ class ChatDraftRecoveryTest {
 
     @Test fun failedDraftLoadNeverWritesEmptyAndRetryRestoresOriginal() {
         val base = FakeUiDependencies(CatalogScenario.NORMAL)
-        val writes = mutableListOf<String>()
-        var loads = 0
+        val writes = CopyOnWriteArrayList<String>()
+        val loads = AtomicInteger()
         val deps = object : UiDependencies by base {
             override val chats = object : ChatRepository by base.chats {
                 override suspend fun loadDraft(sessionId: String): String {
-                    if (++loads == 1) throw CoreError.Network("offline")
+                    if (loads.incrementAndGet() == 1) throw CoreError.Network("offline")
                     return "Existing draft"
                 }
                 override suspend fun saveDraft(sessionId: String, draft: String) { writes.add(draft) }
@@ -48,9 +50,10 @@ class ChatDraftRecoveryTest {
             .fetchSemanticsNode().config[SemanticsProperties.LiveRegion])
         assertTrue(writes.isEmpty())
         compose.onNodeWithText(text(R.string.chat_retry_draft)).performClick()
+        compose.waitUntil(10_000) { loads.get() == 2 }
         compose.waitUntil(10_000) { writes.isNotEmpty() }
         compose.onNodeWithText(text(R.string.composer_hint)).assertTextContains("Existing draft")
         assertEquals(listOf("Existing draft"), writes)
-        assertEquals(2, loads)
+        assertEquals(2, loads.get())
     }
 }
