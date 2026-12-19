@@ -1,5 +1,8 @@
 package app.aistudio.mobile.ui
 
+import androidx.compose.ui.semantics.SemanticsProperties
+import androidx.compose.ui.test.SemanticsMatcher
+import androidx.compose.ui.test.assert
 import androidx.compose.ui.test.assertCountEquals
 import androidx.compose.ui.test.assertIsEnabled
 import androidx.compose.ui.test.assertIsNotEnabled
@@ -53,6 +56,8 @@ class MediaMultipleResultsTest {
         compose.onNodeWithText(text(R.string.composer_hint)).performScrollTo().performTextInput("Contoh")
         compose.onNode(hasText(text(R.string.media_generate)) and hasClickAction()).performScrollTo().performClick()
         compose.waitUntil(10_000) { compose.onAllNodesWithText(text(R.string.media_save_numbered, 2)).fetchSemanticsNodes().isNotEmpty() }
+        compose.onNodeWithText(text(R.string.media_result_heading, 1)).assert(SemanticsMatcher.keyIsDefined(SemanticsProperties.Heading))
+        compose.onNodeWithText(text(R.string.media_result_heading, 2)).assert(SemanticsMatcher.keyIsDefined(SemanticsProperties.Heading))
         compose.onNodeWithContentDescription(text(R.string.media_preview_numbered, 1)).assertExists()
         compose.onNodeWithContentDescription(text(R.string.media_preview_numbered, 2)).assertExists()
         compose.onNodeWithText(text(R.string.media_save_numbered, 2)).performScrollTo().assertIsEnabled().performClick()
