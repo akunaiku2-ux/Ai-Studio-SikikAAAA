@@ -76,18 +76,59 @@ private fun AccountPrompts(deps: UiDependencies, currentAccount: Account, applie
     var error by remember { mutableStateOf<Int?>(null) }
     val scope = rememberCoroutineScope()
     val drawer = rememberDrawerState(DrawerValue.Closed)
-    val sessionsFlow = remember(deps.chats, search) {
-        deps.chats.sessions(search.trim().ifEmpty { null }).catch {
-            error = it.chatError()
-            emit(emptyList())
+    var sessions by remember { mutableStateOf(emptyList<ChatSession>()) }
+    var allSessions by remember { mutableStateOf(emptyList<ChatSession>()) }
+    var listFailed by remember { mutableStateOf(false) }
+    var allFailed by remember { mutableStateOf(false) }
+    var allLoading by remember { mutableStateOf(true) }
+    var listJob by remember { mutableStateOf<Job?>(null) }
+    var allJob by remember { mutableStateOf<Job?>(null) }
+    fun loadList(query: String) {
+        listJob?.cancel()
+        listFailed = false
+        listJob = scope.launch(start = kotlinx.coroutines.CoroutineStart.LAZY) {
+            try {
+                deps.chats.sessions(query.trim().ifEmpty { null }).collect { value ->
+                    coroutineContext.ensureActive()
+                    sessions = value
+                }
+            } catch (e: CancellationException) { throw e }
+            catch (_: Exception) {
+                coroutineContext.ensureActive()
+                sessions = emptyList()
+                listFailed = true
+            }
         }
+        listJob?.start()
     }
-    val sessions by sessionsFlow.collectAsState(emptyList())
+    fun loadAllSessions() {
+        allJob?.cancel()
+        allFailed = false
+        allLoading = true
+        allJob = scope.launch(start = kotlinx.coroutines.CoroutineStart.LAZY) {
+            try {
+                deps.chats.sessions().collect { value ->
+                    coroutineContext.ensureActive()
+                    allSessions = value
+                    allLoading = false
+                }
+                coroutineContext.ensureActive()
+                allLoading = false
+            } catch (e: CancellationException) { throw e }
+            catch (_: Exception) {
+                coroutineContext.ensureActive()
+                allSessions = emptyList()
+                allLoading = false
+                allFailed = true
+            }
+        }
+        allJob?.start()
+    }
+    LaunchedEffect(deps.chats, search) { loadList(search) }
+    LaunchedEffect(deps.chats) { loadAllSessions() }
     val zone = java.time.ZoneId.systemDefault()
     val today = java.time.LocalDate.now(zone)
     val grouped = remember(sessions, today, zone) { groupHistory(sessions, today, zone) }
-    val allSessionsFlow = remember(deps.chats) { deps.chats.sessions().catch { emit(emptyList()) } }
-    val allSessions by allSessionsFlow.collectAsState(emptyList())
     val activeSession = allSessions.firstOrNull { it.id == sessionId }
     val model = models.firstOrNull { it.id == selectedModel && !it.isMedia } ?: models.firstOrNull { !it.isMedia }
 
@@ -158,7 +199,7 @@ private fun AccountPrompts(deps: UiDependencies, currentAccount: Account, applie
                 actions = {
                     if (activeSession != null) TonalCircleIcon(Sym.Tune, stringResource(R.string.run_settings_short),
                         enabled = !changingModel && !chatBusy, onClick = { settingsOpen = true })
-                    TonalCircleIcon(Sym.Add, stringResource(R.string.new_chat), enabled = model != null && !creating, onClick = {
+                    TonalCircleIcon(Sym.Add, stringResource(R.string.new_chat), enabled = model != null && !creating && !allLoading && !allFailed, onClick = {
                         val chosen = model ?: return@TonalCircleIcon
                         creating = true
                         val requestVersion = ++selectionVersion
@@ -181,11 +222,16 @@ private fun AccountPrompts(deps: UiDependencies, currentAccount: Account, applie
         }) { padding ->
             Column(Modifier.fillMaxSize().padding(padding).imePadding()) {
                 error?.let { Text(stringResource(it), Modifier.politeStatus(), color = MaterialTheme.colorScheme.error) }
+                if (listFailed || allFailed) {
+                    Text(stringResource(R.string.chat_sessions_failure), Modifier.politeStatus(), color = MaterialTheme.colorScheme.error)
+                    TextButton(onClick = { loadList(search); loadAllSessions() }) { Text(stringResource(R.string.chat_retry_sessions)) }
+                }
                 val id = sessionId
                 // Saved selection can outlive a deleted session or a signed-out account.
                 // Do not restore its composer until the active account actually owns it.
                 if (id == null || activeSession == null) {
-                    Text(stringResource(if (model == null) R.string.chat_no_models else R.string.chat_start),
+                    if (allLoading) app.aistudio.mobile.designsystem.StudioProgress(Modifier.fillMaxWidth())
+                    else if (!allFailed) Text(stringResource(if (model == null) R.string.chat_no_models else R.string.chat_start),
                         Modifier.padding(24.dp))
                 } else key(id) {
                     ActiveChat(deps, id, activeSession?.tools, openLive = { navigate(StudioDestination.LIVE) },
