@@ -80,3 +80,8 @@ Mode drawer menggunakan grup tonal bersegmen dengan ikon vektor kecil yang dekor
 
 ### Artefak katalog dan isolasi akun
 Fake katalog membatasi daftar serta ekspor artefak sintetis ke sesi milik akun aktif, memperbarui observasi saat akun/sesi berubah, dan memeriksa ulang sebelum mengembalikan URI ekspor. ZIP yang sudah dibuat atau telah dibagikan tidak dapat ditarik kembali oleh guard ini; fake bukan bukti otorisasi repository produksi atau pengujian FileProvider di perangkat.
+
+### Perlindungan masukan kunci dan status draf Platform
+Kolom API key menggunakan keyboard bertipe password tanpa koreksi otomatis selain masking visual, dan kunci yang belum dikirim tidak disimpan dalam saved state. Tes Compose memeriksa semantik password, pemulihan state dan pergantian akun; perilaku tiap IME/perangkat tetap perlu diverifikasi dan keyboard pihak ketiga tidak dapat dijamin aman.
+
+Platform [#215](https://github.com/akunaiku2-ux/Ai-Studio-SikikAAAA/pull/215) menutup [#204](https://github.com/akunaiku2-ux/Ai-Studio-SikikAAAA/issues/204) dengan UPDATE kolom ter-scope dan tes repository; catatan audit yang lebih lama tentang #204 adalah historis. Ini bukan bukti pengujian perangkat atau penyelesaian seluruh race lain.
