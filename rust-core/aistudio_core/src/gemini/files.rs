@@ -147,7 +147,7 @@ where
             || upload.password().is_some()
             || upload.fragment().is_some()
         {
-            return Err(CoreError::Network {
+            return Err(CoreError::Parse {
                 detail: "upload session URL has an untrusted origin or credentials".to_owned(),
             });
         }
@@ -517,8 +517,7 @@ mod tests {
         Mock::given(method("POST"))
             .and(path("/upload/v1beta/files"))
             .respond_with(
-                ResponseTemplate::new(200)
-                    .insert_header("x-goog-upload-url", foreign_url.as_str()),
+                ResponseTemplate::new(200).insert_header("x-goog-upload-url", foreign_url.as_str()),
             )
             .expect(1)
             .mount(&server)
@@ -535,7 +534,7 @@ mod tests {
         )
         .await
         .unwrap_err();
-        assert!(matches!(err, CoreError::Network { .. }));
+        assert!(matches!(err, CoreError::Parse { .. }));
         assert!(!err.to_string().contains("secret"));
         assert!(other.received_requests().await.unwrap().is_empty());
     }
@@ -569,7 +568,7 @@ mod tests {
                 |_| {},
             )
             .await;
-            assert!(matches!(result, Err(CoreError::Network { .. })));
+            assert!(matches!(result, Err(CoreError::Parse { .. })));
         }
     }
 
