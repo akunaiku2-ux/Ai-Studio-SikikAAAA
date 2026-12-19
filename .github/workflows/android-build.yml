@@ -39,6 +39,8 @@ on:
       - "proguard/**"
       - "scripts/build-rust.sh"
       - ".github/workflows/android-build.yml"
+  workflow_dispatch:
+    # Manual saja: mengaktifkan job emulator-smoke (B-7/D45, macos-14 arm64).
 
 permissions:
   contents: write
@@ -153,8 +155,8 @@ jobs:
           GOOGLE_WEB_CLIENT_ID: ${{ secrets.GOOGLE_WEB_CLIENT_ID }}
         run: set -o pipefail; ./gradlew lintDebug -PskipRustBuild -PGOOGLE_WEB_CLIENT_ID="$GOOGLE_WEB_CLIENT_ID" --stacktrace 2>&1 | tee /tmp/gradle-lint.log
 
-      - name: Assemble debug (pull request)
-        if: github.event_name == 'pull_request'
+      - name: Assemble debug (pull request / dispatch)
+        if: github.event_name == 'pull_request' || github.event_name == 'workflow_dispatch'
         env:
           GOOGLE_WEB_CLIENT_ID: ${{ secrets.GOOGLE_WEB_CLIENT_ID }}
         run: set -o pipefail; ./gradlew clean assembleDebug -PGOOGLE_WEB_CLIENT_ID="$GOOGLE_WEB_CLIENT_ID" --stacktrace 2>&1 | tee /tmp/gradle-assemble.log
@@ -287,7 +289,7 @@ jobs:
 
 
       - name: Post CI diagnostic comment to PR
-        if: failure()
+        if: failure() && github.event_name == 'pull_request'
         env:
           GH_TOKEN: ${{ github.token }}
           PR_NUMBER: ${{ github.event.pull_request.number }}
@@ -480,7 +482,7 @@ jobs:
           if-no-files-found: ignore
 
       - name: Upload debug APK (PR)
-        if: github.event_name == 'pull_request'
+        if: github.event_name == 'pull_request' || github.event_name == 'workflow_dispatch'
         uses: actions/upload-artifact@v4
         with:
           name: app-debug-apk
@@ -518,3 +520,127 @@ jobs:
 
       - name: Scan secrets seluruh riwayat (C.11.5)
         run: gitleaks git . --config docs/agents/platform/.gitleaks.toml --redact
+
+  emulator-smoke:
+    # B-7 (D45): verifikasi runtime Android arm64 nyata via emulator, dispatch-only.
+    # macos-14 adalah host arm64 Apple Silicon: image arm64-v8a berjalan native
+    # (HVF), bukan emulasi silang x86 — APK arm64-only bisa benar-benar jalan,
+    # termasuk memuat libaistudio_core.so saat MainActivity dibuat AppModule.
+    if: github.event_name == 'workflow_dispatch'
+    name: Emulator Smoke (arm64, dispatch-only)
+    runs-on: macos-14
+    timeout-minutes: 90
+    permissions:
+      contents: read
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v5
+
+      - name: Detect Rust build script
+        id: rustscript
+        run: |
+          if [ -f scripts/build-rust.sh ]; then
+            echo "present=true" >> "$GITHUB_OUTPUT"
+          else
+            echo "present=false" >> "$GITHUB_OUTPUT"
+          fi
+
+      - name: Setup Java 17
+        uses: actions/setup-java@v5
+        with:
+          distribution: temurin
+          java-version: "17"
+
+      - name: Setup Gradle (cache Gradle resmi)
+        uses: gradle/actions/setup-gradle@v4
+
+      - name: Setup Android SDK & NDK
+        uses: android-actions/setup-android@v3
+        with:
+          packages: "platform-tools platforms;android-36 build-tools;36.0.0 ndk;28.2.13676358"
+
+      - name: Export Android NDK home
+        run: echo "ANDROID_NDK_HOME=$ANDROID_HOME/ndk/28.2.13676358" >> "$GITHUB_ENV"
+
+      - name: Setup Rust (hanya bila skrip build Rust ada)
+        if: steps.rustscript.outputs.present == 'true'
+        uses: dtolnay/rust-toolchain@stable
+        with:
+          toolchain: stable
+          targets: aarch64-linux-android
+
+      - name: Cache Rust (Swatinem)
+        if: steps.rustscript.outputs.present == 'true'
+        uses: Swatinem/rust-cache@v2
+        with:
+          workspaces: rust-core -> target
+
+      - name: Cache cargo-ndk binary
+        if: steps.rustscript.outputs.present == 'true'
+        id: cargo-ndk-cache
+        uses: actions/cache@v4
+        with:
+          path: ~/.cargo/bin/cargo-ndk
+          key: ${{ runner.os }}-cargo-ndk-v1
+
+      - name: Install cargo-ndk (jika cache miss)
+        if: steps.rustscript.outputs.present == 'true' && steps.cargo-ndk-cache.outputs.cache-hit != 'true'
+        run: cargo install cargo-ndk
+
+      - name: Build Rust core debug (arm64-v8a)
+        if: steps.rustscript.outputs.present == 'true'
+        run: ./scripts/build-rust.sh debug
+
+      - name: Assemble debug APK (skip rebuild Rust, .so sudah dibangun)
+        run: set -o pipefail; ./gradlew :app:assembleDebug -PskipRustBuild --stacktrace 2>&1 | tee /tmp/gradle-assemble.log
+
+      - name: Emulator arm64 - install, cold start, connected test
+        uses: reactivecircus/android-emulator-runner@v2
+        with:
+          api-level: 34
+          target: google_apis
+          arch: arm64-v8a
+          profile: pixel_6
+          emulator-boot-timeout: 900
+          script: |
+            set -uo pipefail
+            mkdir -p emulator-evidence
+            adb wait-for-device
+            boot=0
+            for i in $(seq 1 36); do
+              boot=$(adb shell getprop sys.boot_completed 2>/dev/null | tr -d '\r\n')
+              [ "$boot" = "1" ] && break
+              sleep 5
+            done
+            echo "sys.boot_completed=$boot"
+            adb install -r app/build/outputs/apk/debug/app-debug.apk | tee emulator-evidence/install.txt
+            adb shell am start -W -n app.aistudio.mobile/app.aistudio.mobile.MainActivity | tee emulator-evidence/cold-start.txt
+            sleep 8
+            pid=$(adb shell pidof app.aistudio.mobile 2>/dev/null | tr -d '\r\n')
+            echo "pid=$pid"
+            set +e
+            ./gradlew :app:connectedDebugAndroidTest -PskipRustBuild 2>&1 | tee emulator-evidence/connected-test.log
+            test_exit=${PIPESTATUS[0]}
+            adb logcat -d > emulator-evidence/logcat-full.txt 2>/dev/null || true
+            grep -E "AndroidRuntime|FATAL EXCEPTION" emulator-evidence/logcat-full.txt | head -n 100 > emulator-evidence/logcat-fatal.txt || true
+            {
+              echo "### Emulator smoke (arm64-v8a, API 34, google_apis, macos-14)"
+              echo "- sys.boot_completed: $boot"
+              echo "- pid aplikasi setelah am start: ${pid:-TIDAK ADA}"
+              echo "- connectedDebugAndroidTest exit: $test_exit"
+              grep -E "TotalTime|WaitTime" emulator-evidence/cold-start.txt || true
+            } >> "$GITHUB_STEP_SUMMARY"
+            if [ -z "$pid" ]; then echo "::error::Proses aplikasi tidak hidup setelah am start"; exit 1; fi
+            exit $test_exit
+
+      - name: Upload emulator evidence
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: emulator-smoke-evidence
+          path: |
+            emulator-evidence/**
+            app/build/reports/androidTests/**
+            app/build/outputs/androidTest-results/**
+          retention-days: 7
+          if-no-files-found: ignore

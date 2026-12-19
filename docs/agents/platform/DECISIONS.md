@@ -971,3 +971,19 @@ Tes: `saveDraft_afterTitleUpdate_preservesTitleAndSavesDraft`,
 judul otomatis tetap diterapkan). Interleaving sejati di tengah
 panggilan tak dapat dipaksakan deterministik dengan Room in-memory —
 jaminan diberikan konstruksi UPDATE tunggal ter-scope.
+
+## D45 — Smoke emulator arm64 via workflow_dispatch (B-7 ditutup sebagian)
+
+Keputusan D20 menolak image arm64 di runner x86_64 (emulasi qemu murni,
+boot >10 menit, rapuh sebagai gerbang CI). Host `macos-14` GitHub adalah
+arm64 Apple Silicon: image `arm64-v8a` (API 34, google_apis) berjalan
+native dengan HVF, sehingga APK arm64-only dapat benar-benar diinstal
+dan dijalankan — termasuk jalur produksi penuh MainActivity → Hilt →
+`RustCoreFactory.create` (memuat `libaistudio_core.so`) → Room. Job
+`emulator-smoke` di `android-build.yml` hanya berjalan dari
+`workflow_dispatch` (biaya runner macOS dibatasi), memasang APK debug,
+mengukur cold start `am start -W`, memverifikasi proses hidup, lalu
+menjalankan `MainActivitySmokeTest` via `connectedDebugAndroidTest`;
+logcat dan laporan terunggah sebagai artefak. Job dispatch adalah
+verifikasi manual terjadwal, bukan penahan merge PR. B-7 menyisakan
+hanya perangkat fisik nyata (infrastruktur pemilik proyek).
