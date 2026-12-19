@@ -328,3 +328,29 @@ uji 7 hari), AGP 9.5 treaty (Issue #29), instrumentasi emulator (B-7).
       `activateAccount` sekelas ikut ditransaksikan. 8 tes baru:
       batal pra-jalan & di tengah, observasi tanpa emisi bawaan
       asli, interleaving lintas akun, signOut batal utuh (D38).
+
+## Lanjutan — Audit B.8.4 putaran 1: atomisitas chat/pustaka + isolasi sesi (C.5.3/C.5.4/C.5.6)
+
+- [x] `deleteSession`, pemotongan `regenerate`/`editAndRerun`,
+      `updateSession`, impor/penimpaan/salinan-konflik pustaka, dan
+      metadata push kini satu transaksi Room per operasi/sesi
+      (+ `ensureActive()`); `getById` di `doSync` keluar dari
+      `runCatching`. Isolasi kepemilikan sesi dilengkapi:
+      `messages()` ter-scope akun aktif, send/regenerate/edit menolak
+      sesi akun lain sebagai tidak ditemukan, draf/countTokens/update
+      mengabaikan sesi akun lain. `MessageDao.deleteFrom` dihapus.
+      13 tes baru (D39).
+- [x] Putaran audit 2 (Treaty/dokumen/CI) atas `main` hasil D39:
+      kontrak bersih sejak treaty 0003, DECISIONS berurutan, versi
+      cocok, workflow/README lengkap. Temuan minor diperbaiki:
+      langkah diagnostik CI `always()` → `failure()` (maksud D24),
+      entri katalog mati `androidx-compose-ui` + `androidx-junit`
+      dihapus (D40).
+- [x] Putaran audit 3 atas `main` hasil D40 (sudut baru: default
+      kontrak, pemakaian fungsi, codec, pesan error, backup, migrasi)
+      — bersih kecuali dua helper mati yang dihapus
+      (`AuthProvider.activeAuth`, `AccountRepositoryImpl.webClientId`)
+      (D41). `setOnboardingWebClientId` dipertahankan sebagai API UI.
+- [ ] Putaran audit 4 dan 5 atas `main` hasil D41 — wajib **dua
+      putaran berturut-turut tanpa temuan** (B.8.4) sebelum
+      konvergensi akhir; hitungan bersih dimulai dari putaran 4.

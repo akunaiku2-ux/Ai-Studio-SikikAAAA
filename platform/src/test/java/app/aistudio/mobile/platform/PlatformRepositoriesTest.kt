@@ -29,6 +29,7 @@ import app.aistudio.mobile.contract.RunSettings
 import app.aistudio.mobile.contract.StudioChunk
 import app.aistudio.mobile.contract.StudioPrompt
 import app.aistudio.mobile.contract.ThemeMode
+import app.aistudio.mobile.contract.TokenCount
 import app.aistudio.mobile.contract.UiDependencies
 import app.aistudio.mobile.platform.data.db.AccountEntity
 import app.aistudio.mobile.platform.data.db.AiStudioDatabase
@@ -206,6 +207,9 @@ class PlatformRepositoriesTest {
 
         assertTrue(sendJob.isCancelled)
         assertEquals(true, fake.lastLiveChannel?.closed)
+        // Parsial tersimpan di sesi acc-1; terbaca lagi setelah kembali ke
+        // acc-1 (messages() ter-scope akun aktif sejak D39).
+        deps.accounts.switchTo("acc-1")
         val stored = deps.chats.messages(session.id).first()
         assertTrue(stored.none { it.isStreaming })
         assertTrue(
@@ -1008,6 +1012,12 @@ class PlatformRepositoriesTest {
             registry.handleLifecycleEvent(Lifecycle.Event.ON_START)
             registry.handleLifecycleEvent(Lifecycle.Event.ON_STOP)
             shadowOf(Looper.getMainLooper()).idle()
+            // Penutupan transport berjalan di IO (D35): tunggu sebentar alih-alih
+            // assert seketika yang balapan dengan penjadwal IO (pola sama
+            // dengan tes liveSession_closesWhenCoreStreamCompletes di atas).
+            withTimeout(5_000) {
+                while (fake.lastLiveChannel?.closed != true) delay(10)
+            }
             assertEquals(true, fake.lastLiveChannel?.closed)
             channel.close()
         }
@@ -1378,6 +1388,241 @@ class PlatformRepositoriesTest {
         val templates = deps.templates.templates.first()
         assertTrue(templates.none { it.id == "builtin-belajar" })
         assertTrue(templates.any { it.id == "t-pengguna" })
+    }
+
+    // Audit B.8.4 putaran 1 (D39): operasi multi-tulis chat/pustaka atomik
+    // terhadap pembatalan — batal pra-jalan maupun di tengah tidak
+    // meninggalkan keadaan setengah (sesi zombie, riwayat terpotong,
+    // op sync yatim, sesi impor tanpa pesan lengkap).
+    @Test
+    fun deleteSession_preCancelled_leavesSessionMessagesAndQueueIntact() = runBlocking {
+        seedActiveAccount()
+        seedSessionWithMessages("acc-1", "s-1", driveFileId = "file-1")
+        val deps = deps()
+        val cancelledJob = Job().apply { cancel() }
+        try {
+            withContext(cancelledJob) { deps.chats.deleteSession("s-1") }
+            fail("deleteSession pada coroutine yang sudah batal harus gagal")
+        } catch (e: CancellationException) {
+            // Diharapkan: pembatalan diteruskan apa adanya.
+        }
+        assertEquals(listOf("s-1"), deps.chats.sessions().first().map { it.id })
+        assertEquals(2, db.messageDao().listForSession("s-1").size)
+        assertTrue(db.syncDao().pendingForAccount("acc-1").none { it.kind == "delete" })
+    }
+
+    @Test
+    fun deleteSession_cancelledMidFlight_leavesEverythingIntact() = runBlocking {
+        seedActiveAccount()
+        seedSessionWithMessages("acc-1", "s-1", driveFileId = "file-1")
+        val deps = deps()
+        val deleteJob = async { deps.chats.deleteSession("s-1") }
+        deleteJob.cancel()
+        withTimeout(5_000) { deleteJob.join() }
+
+        assertTrue(deleteJob.isCancelled)
+        assertEquals(listOf("s-1"), deps.chats.sessions().first().map { it.id })
+        assertEquals(2, db.messageDao().listForSession("s-1").size)
+        assertTrue(db.syncDao().pendingForAccount("acc-1").none { it.kind == "delete" })
+    }
+
+    @Test
+    fun updateSession_preCancelled_leavesTitleAndQueueUnchanged() = runBlocking {
+        seedActiveAccount()
+        seedSessionWithMessages("acc-1", "s-1")
+        val deps = deps()
+        val current = deps.chats.sessions().first().single()
+        val cancelledJob = Job().apply { cancel() }
+        try {
+            withContext(cancelledJob) { deps.chats.updateSession(current.copy(title = "Baru")) }
+            fail("updateSession pada coroutine yang sudah batal harus gagal")
+        } catch (e: CancellationException) {
+            // Diharapkan: pembatalan diteruskan apa adanya.
+        }
+        assertEquals("Sesi Uji", deps.chats.sessions().first().single().title)
+        assertTrue(db.syncDao().pendingForAccount("acc-1").isEmpty())
+    }
+
+    @Test
+    fun regenerate_preCancelled_leavesHistoryIntact() = runBlocking {
+        seedActiveAccount()
+        seedSessionWithMessages("acc-1", "s-1")
+        val deps = deps()
+        val cancelledJob = Job().apply { cancel() }
+        try {
+            withContext(cancelledJob) { deps.chats.regenerate("s-1", "s-1-m1").toList() }
+            fail("regenerate pada coroutine yang sudah batal harus gagal")
+        } catch (e: CancellationException) {
+            // Diharapkan: pembatalan diteruskan apa adanya.
+        }
+        assertEquals(2, db.messageDao().listForSession("s-1").size)
+    }
+
+    @Test
+    fun editAndRerun_preCancelled_leavesMessagesIntact() = runBlocking {
+        seedActiveAccount()
+        seedSessionWithMessages("acc-1", "s-1")
+        val deps = deps()
+        val cancelledJob = Job().apply { cancel() }
+        try {
+            withContext(cancelledJob) { deps.chats.editAndRerun("s-1", "s-1-m0", "Baru") }
+            fail("editAndRerun pada coroutine yang sudah batal harus gagal")
+        } catch (e: CancellationException) {
+            // Diharapkan: pembatalan diteruskan apa adanya.
+        }
+        val messages = db.messageDao().listForSession("s-1")
+        assertEquals(2, messages.size)
+        assertEquals("Halo", (messages.first { it.id == "s-1-m0" }.parts.first() as Part.Text).text)
+    }
+
+    @Test
+    fun importJson_preCancelled_createsNothing() = runBlocking {
+        seedActiveAccount()
+        val deps = deps()
+        val cancelledJob = Job().apply { cancel() }
+        try {
+            withContext(cancelledJob) {
+                deps.library.importJson("""{"title":"Impor Uji","text":"Halo impor"}""")
+            }
+            fail("importJson pada coroutine yang sudah batal harus gagal")
+        } catch (e: CancellationException) {
+            // Diharapkan: pembatalan diteruskan apa adanya.
+        }
+        assertTrue(deps.chats.sessions().first().isEmpty())
+    }
+
+    @Test
+    fun importJson_cancelledMidFlight_createsNothing() = runBlocking {
+        seedActiveAccount()
+        val deps = deps()
+        val importJob = async {
+            deps.library.importJson("""{"title":"Impor Uji","text":"Halo impor"}""")
+        }
+        importJob.cancel()
+        withTimeout(5_000) { importJob.join() }
+
+        assertTrue(importJob.isCancelled)
+        assertTrue(deps.chats.sessions().first().isEmpty())
+    }
+
+    @Test
+    fun sync_preCancelled_leavesLocalSessionsUnchanged() = runBlocking {
+        seedActiveAccount()
+        seedSessionWithMessages("acc-1", "s-1", driveFileId = "file-1")
+        val deps = deps()
+        val cancelledJob = Job().apply { cancel() }
+        try {
+            withContext(cancelledJob) { deps.library.sync() }
+            fail("sync pada coroutine yang sudah batal harus gagal")
+        } catch (e: CancellationException) {
+            // Diharapkan: pembatalan diteruskan apa adanya.
+        }
+        assertEquals(listOf("s-1"), deps.chats.sessions().first().map { it.id })
+        assertEquals(2, db.messageDao().listForSession("s-1").size)
+    }
+
+    // Audit B.8.4 putaran 1 (D39/C.5.3): permukaan chat terisolasi per akun
+    // aktif di repository — pesan, generasi, draf, hitung token, dan
+    // pembaruan sesi akun lain tidak terekspos maupun disentuh.
+    @Test
+    fun messages_otherAccountSession_hiddenUntilSwitch() = runBlocking {
+        seedActiveAccount()
+        insertAccount("acc-2", "dua@contoh.id", active = false)
+        seedSessionWithMessages("acc-2", "s-2")
+        val deps = deps()
+
+        assertTrue(deps.chats.messages("s-2").first().isEmpty())
+
+        deps.accounts.switchTo("acc-2")
+        assertEquals(2, deps.chats.messages("s-2").first().size)
+    }
+
+    @Test
+    fun send_otherAccountSession_throwsNotFoundAndAppendsNothing() = runBlocking {
+        seedActiveAccount()
+        insertAccount("acc-2", "dua@contoh.id", active = false)
+        seedSessionWithMessages("acc-2", "s-2", messageTexts = emptyList())
+        val deps = deps()
+        try {
+            deps.chats.send("s-2", "Halo", emptyList()).toList()
+            fail("send ke sesi akun lain harus ditolak")
+        } catch (e: IllegalStateException) {
+            assertEquals("Sesi tidak ditemukan.", e.message)
+        }
+        assertTrue(db.messageDao().listForSession("s-2").isEmpty())
+    }
+
+    @Test
+    fun draft_otherAccountSession_isolated() = runBlocking {
+        seedActiveAccount()
+        insertAccount("acc-2", "dua@contoh.id", active = false)
+        seedSessionWithMessages("acc-2", "s-2", draft = "rahasia")
+        val deps = deps()
+
+        assertEquals("", deps.chats.loadDraft("s-2"))
+        deps.chats.saveDraft("s-2", "baru")
+
+        deps.accounts.switchTo("acc-2")
+        assertEquals("rahasia", deps.chats.loadDraft("s-2"))
+    }
+
+    @Test
+    fun countTokens_otherAccountSession_estimatesDraftOnly() = runBlocking {
+        seedActiveAccount()
+        insertAccount("acc-2", "dua@contoh.id", active = false)
+        seedSessionWithMessages(
+            "acc-2",
+            "s-2",
+            messageTexts = listOf("user" to "x".repeat(40)),
+        )
+        val deps = deps()
+
+        val result = deps.chats.countTokens("s-2", "abc")
+        assertEquals(TokenCount(fake.estimateTokensLocal("abc")), result)
+    }
+
+    @Test
+    fun updateSession_otherAccountSession_ignored() = runBlocking {
+        seedActiveAccount()
+        insertAccount("acc-2", "dua@contoh.id", active = false)
+        seedSessionWithMessages("acc-2", "s-2")
+        val deps = deps()
+
+        deps.accounts.switchTo("acc-2")
+        val owned = deps.chats.sessions().first().single()
+        deps.accounts.switchTo("acc-1")
+        deps.chats.updateSession(owned.copy(title = "Baru"))
+
+        deps.accounts.switchTo("acc-2")
+        assertEquals("Sesi Uji", deps.chats.sessions().first().single().title)
+        assertTrue(db.syncDao().pendingForAccount("acc-2").isEmpty())
+    }
+
+    private suspend fun seedSessionWithMessages(
+        accountId: String,
+        sessionId: String,
+        driveFileId: String? = null,
+        draft: String = "",
+        messageTexts: List<Pair<String, String>> = listOf("user" to "Halo", "model" to "Hai"),
+    ) {
+        db.sessionDao().upsert(
+            ChatSessionEntity(
+                id = sessionId, accountId = accountId, title = "Sesi Uji",
+                model = "fake-fast", systemInstruction = null,
+                settings = RunSettings(), tools = ToolsConfig(),
+                updatedAtMillis = 1L, interactionId = null,
+                driveFileId = driveFileId, draft = draft,
+            ),
+        )
+        messageTexts.forEachIndexed { index, (role, text) ->
+            db.messageDao().upsert(
+                ChatMessageEntity(
+                    id = "$sessionId-m$index", sessionId = sessionId, accountId = accountId,
+                    role = role, parts = listOf(Part.Text(text)), usage = null,
+                    citations = emptyList(), createdAtMillis = 10L + index, isStreaming = false,
+                ),
+            )
+        }
     }
 
     private suspend fun seedSessionWithArtifact(accountId: String, sessionId: String) {

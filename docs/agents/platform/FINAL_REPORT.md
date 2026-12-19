@@ -637,3 +637,58 @@ dan SecureStore tetap di luar seperti disyaratkan D25) dan untuk
 dan di tengah `save`/`delete`, observasi emisi yang tidak pernah
 mengekspos bawaan asli setelah edit/hapus, interleaving operasi antar
 akun, dan `signOut` yang batal meninggalkan data akun utuh.
+
+## Addendum-18 — Audit B.8.4 putaran 1: atomisitas chat/pustaka + isolasi sesi (D39)
+
+Putaran audit penuh pertama atas `main` terkini menemukan kelas
+atomisitas yang sama dengan #90/#182 masih terbuka di repository chat
+dan pustaka, dan menutupnya dengan pola yang sama (satu transaksi Room
++ `ensureActive()`): `deleteSession` (sebelumnya lima penulisan
+terpisah — batal di tengah bisa meninggalkan sesi zombie atau op delete
+yatim yang menghapus berkas remote untuk sesi yang masih ada),
+pemotongan riwayat pada `regenerate`/`editAndRerun` beserta artefak dan
+reset interactionId, pasangan upsert+enqueue pada `updateSession`
+(sekaligus mengoreksi catatan D37), serta impor/penimpaan/salinan
+konflik pada pustaka (sesi + seluruh pesannya per transaksi; jaringan
+tetap di luar transaksi). Putaran yang sama juga melengkapi isolasi
+C.5.3 yang setara dengan D30/D34 untuk permukaan sesi: `messages()`
+ter-scope akun aktif, generasi menolak sesi akun lain sebagai tidak
+ditemukan sebelum penulisan apa pun, dan draf/hitung-token/pembaruan
+memperlakukan sesi akun lain sebagai tidak ada. Satu metode DAO mati
+(`deleteFrom`) dihapus dan satu jendela penelanan pembatalan pada
+`doSync` diperbaiki. Tiga belas tes regresi baru mencakup pembatalan
+pra-jalan dan di tengah untuk semua operasi di atas serta keseluruhan
+isolasi kepemilikan sesi. Sapuan lain putaran ini bersih: tanpa
+TODO/stub/WebView, semua catch generik dan runCatching terverifikasi
+aman terhadap CancellationException, indeks Room dan diagnostik lengkap.
+
+## Addendum-19 — Audit B.8.4 putaran 2: higiene workflow & katalog (D40)
+
+Putaran audit kedua (Treaty/dokumen/CI) atas `main` hasil D39 bersih
+pada hal-hal substantif: kontrak tak berubah sejak treaty 0003,
+DECISIONS berurutan D1–D39, versi riset cocok katalog aktual, workflow
+CI memenuhi C.8.1/B.7, kepemilikan path cocok Treaty B.2, dan kedua
+README lengkap per C.9. Dua temuan higiene minor diperbaiki: langkah
+diagnostik `always()` di workflow dikembalikan ke `failure()` sesuai
+maksud D24 (menghemat dua invokasi Gradle per run), dan dua entri
+katalog tak terpakai (`androidx-compose-ui`, `androidx-junit`) dihapus
+setelah pemindaian seluruh skrip build membuktikan tak ada pemakainya.
+Putaran 1 dan 2 masing-masing menghasilkan temuan yang kini sudah
+dikerjakan; sesuai protokol B.8.4, dua putaran bersih berturut-turut
+tetap wajib sebelum penutupan — dihitung ulang dari putaran berikutnya.
+
+## Addendum-20 — Audit B.8.4 putaran 3: dua helper mati (D41)
+
+Putaran audit ketiga menyapu sudut yang belum disentuh dua putaran
+sebelumnya dan hampir seluruhnya bersih: satu-satunya metode default
+kontrak adalah `beginActivity`/`endActivity` treaty 0003 yang sudah
+dioverride platform; codec Room menjangkau seluruh field kelas kontrak
+dengan tes round-trip; seluruh pesan error berbahasa Indonesia; tidak
+ada logging dan tidak ada pola rahasia di kode produksi; aturan backup
+tertutup total; rantai migrasi Room 1→2→3→4 lengkap. Temuan tunggal:
+dua helper tanpa pemanggil di seluruh repositori — `AuthProvider.
+activeAuth()` dan `AccountRepositoryImpl.webClientId()` — dihapus.
+`PlatformFactory.setOnboardingWebClientId` dipertahankan sebagai
+permukaan API onboarding untuk UI (C.2.3). Karena putaran ini masih
+menghasilkan temuan (sekecil apa pun), hitungan dua putaran bersih
+berturut-turut dimulai lagi dari putaran berikutnya.

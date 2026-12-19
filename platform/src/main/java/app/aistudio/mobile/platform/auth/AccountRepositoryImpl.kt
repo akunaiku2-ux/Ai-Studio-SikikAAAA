@@ -248,8 +248,6 @@ class AccountRepositoryImpl(
         }
     }
 
-    fun webClientId(): String = WebClientIdResolver.resolve(secureStore)
-
     private suspend fun authorizeDrive(hostActivity: Activity?, mode: DriveScopeMode): String? {
         val scopeUrl = when (mode) {
             DriveScopeMode.FULL_DRIVE -> "https://www.googleapis.com/auth/drive"
