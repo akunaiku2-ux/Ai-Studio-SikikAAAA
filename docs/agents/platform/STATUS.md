@@ -245,3 +245,10 @@ ditulis di `FINAL_REPORT.md` setelah CI memberi bukti.
   berupa dua helper mati (`AuthProvider.activeAuth`,
   `AccountRepositoryImpl.webClientId`) dihapus; permukaan onboarding
   `PlatformFactory.setOnboardingWebClientId` dipertahankan untuk UI.
+
+## Lanjutan — Audit B.8.4 putaran 4 (D42)
+
+- Pemetaan C.7 lengkap ke tes nyata; threading bersih (tanpa
+  GlobalScope/`!!`/blocking di main). Sapuan impor menemukan tepat
+  dua impor tak terpakai di kode utama (nol di tes) — dihapus.
+  Kelas temuan ini kini tertutup terverifikasi-habis.
