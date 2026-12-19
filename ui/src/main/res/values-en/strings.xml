@@ -20,6 +20,8 @@
     <string name="new_chat">New chat</string>
     <string name="live_no_models">No confirmed Live models. Refresh the model list or check your account configuration.</string>
     <string name="chat_no_models">No chat models. Check your account configuration.</string>
+    <string name="chat_history_failure">Could not load chat history. Reload it before sending or changing messages.</string>
+    <string name="chat_retry_history">Reload history</string>
     <string name="chat_retry_draft">Retry loading draft</string>
     <string name="chat_start">Start a new chat or open your history.</string>
     <string name="regenerate">Regenerate</string>
