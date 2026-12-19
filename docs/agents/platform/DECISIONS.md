@@ -1016,7 +1016,7 @@ sisi platform memakai opt-out resmi di `gradle.properties`:
 pipeline hijau di stack baru (tes semua modul, lint, assemble,
 config-cache, buildRust). Penghapusan opt-out adalah langkah sesi
 treaty berikutnya, dirinci di
-`docs/treaty/requests/platform-agp95-builtin-kotlin.md`: cabut plugin
+`docs/agents/platform/TREATY_REQUEST_AGP95.md`: cabut plugin
 kotlin-android di semua modul, migrasi `kotlinOptions` →
 `compilerOptions` (baru `:app`/`:platform`), nilai ulang
 `enableAggregatingTask` Hilt (D15).

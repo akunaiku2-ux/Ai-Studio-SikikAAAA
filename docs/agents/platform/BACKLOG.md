@@ -392,4 +392,4 @@ uji 7 hari), AGP 9.5 treaty (Issue #29), instrumentasi emulator (B-7).
       `disallowProvider=false` di gradle.properties; pipeline penuh
       hijau. Sisa treaty (semua agen): migrasikan built-in Kotlin
       modul-per-modul lalu cabut opt-out — dirinci di
-      docs/treaty/requests/platform-agp95-builtin-kotlin.md.
+      docs/agents/platform/TREATY_REQUEST_AGP95.md.
