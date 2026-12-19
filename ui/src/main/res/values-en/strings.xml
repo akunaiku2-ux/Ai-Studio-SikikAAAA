@@ -94,6 +94,7 @@
     <string name="templates_title">Prompt templates</string>
     <string name="templates_search">Search templates</string>
     <string name="templates_new">New template</string>
+    <string name="templates_missing">This template is no longer available. Copy your changes before closing the editor.</string>
     <string name="templates_load_failure">Could not load templates.</string>
     <string name="templates_retry_load">Reload templates</string>
     <string name="templates_failure">Template operation failed. Try again.</string>

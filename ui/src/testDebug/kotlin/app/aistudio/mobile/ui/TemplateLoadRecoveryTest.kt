@@ -22,6 +22,7 @@ import app.aistudio.mobile.contract.RunSettings
 import app.aistudio.mobile.contract.TemplateRepository
 import app.aistudio.mobile.contract.UiDependencies
 import kotlinx.coroutines.CompletableDeferred
+import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.flow
 import org.junit.Assert.assertEquals
 import org.junit.Rule
@@ -118,6 +119,26 @@ class TemplateLoadRecoveryTest {
         compose.onNode(hasText(text(R.string.templates_retry_load)) and hasAnyAncestor(isDialog())).performClick()
         compose.waitUntil(10_000) { attempts.get() == 2 }
         compose.onNode(confirm).assertIsEnabled()
+    }
+
+    @Test fun externallyRemovedTemplateKeepsEditorTextButDisablesSaving() {
+        val base = FakeUiDependencies(CatalogScenario.NORMAL, includeBuiltins = false)
+        val template = PromptTemplate("id", "Original", "", null, "Prompt", RunSettings())
+        val source = MutableStateFlow(listOf(template))
+        val deps = object : UiDependencies by base {
+            override val templates = object : TemplateRepository by base.templates {
+                override val templates = source
+            }
+        }
+        compose.setContent { PromptTemplatesScreen(deps, onBack = {}, openChat = {}) }
+        compose.onNodeWithText(text(R.string.templates_edit)).performClick()
+        val title = compose.onNodeWithText(text(R.string.templates_name))
+        title.performTextClearance()
+        title.performTextInput("Keep my changes")
+        compose.runOnIdle { source.value = emptyList() }
+        compose.onNodeWithText(text(R.string.templates_missing)).performScrollTo().assertIsDisplayed()
+        compose.onNodeWithText(text(R.string.run_save)).assertIsNotEnabled()
+        title.assertTextContains("Keep my changes")
     }
 
 }

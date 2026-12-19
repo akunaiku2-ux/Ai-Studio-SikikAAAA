@@ -132,9 +132,16 @@ private fun AccountTemplatesScreen(deps: UiDependencies, onBack: () -> Unit, ope
     }
     val editId = editor
     val existing = templates.firstOrNull { it.id == editId }
-    if (editId != null && (editId.isEmpty() || existing != null)) key(editId) {
-        TemplateEditor(existing, busy, failed, loading, loadFailed, onRetry = { loadTemplates() }, onClose = { editor = null }) { updated ->
-            perform { deps.templates.save(updated); editor = null }
+    // Preserve the editor if a previously visible template disappears while it is being edited.
+    val editorSnapshot = remember(editId) { mutableStateOf(existing) }
+    LaunchedEffect(editId, existing) {
+        if (editId != null && existing != null && editorSnapshot.value == null) editorSnapshot.value = existing
+    }
+    val missing = editId != null && editId.isNotEmpty() && existing == null && !loading && !loadFailed
+    if (editId != null && (editId.isEmpty() || editorSnapshot.value != null)) key(editId) {
+        TemplateEditor(editorSnapshot.value, busy, failed, loading, loadFailed, missing,
+            onRetry = { loadTemplates() }, onClose = { editor = null }) { updated ->
+            if (!missing) perform { deps.templates.save(updated); editor = null }
         }
     }
     deleteId?.let { id ->
@@ -160,7 +167,7 @@ private fun AccountTemplatesScreen(deps: UiDependencies, onBack: () -> Unit, ope
 
 @Composable
 private fun TemplateEditor(
-    template: PromptTemplate?, busy: Boolean, failed: Boolean, loading: Boolean, loadFailed: Boolean,
+    template: PromptTemplate?, busy: Boolean, failed: Boolean, loading: Boolean, loadFailed: Boolean, missing: Boolean,
     onRetry: () -> Unit, onClose: () -> Unit, onSave: (PromptTemplate) -> Unit,
 ) {
     var title by rememberSaveable { mutableStateOf(template?.title.orEmpty()) }
@@ -175,6 +182,7 @@ private fun TemplateEditor(
                 OutlinedTextField(category, { category = it }, enabled = !busy, label = { Text(stringResource(R.string.templates_category)) }, singleLine = true)
                 OutlinedTextField(system, { system = it }, enabled = !busy, label = { Text(stringResource(R.string.run_system_instruction)) }, maxLines = 4)
                 OutlinedTextField(prompt, { prompt = it }, enabled = !busy, label = { Text(stringResource(R.string.composer_hint)) }, maxLines = 5)
+                if (missing) Text(stringResource(R.string.templates_missing), Modifier.politeStatus(), color = MaterialTheme.colorScheme.error)
                 if (busy || loading) app.aistudio.mobile.designsystem.StudioProgress(Modifier.fillMaxWidth())
                 if (loadFailed) {
                     Text(stringResource(R.string.templates_load_failure), Modifier.politeStatus(), color = MaterialTheme.colorScheme.error)
@@ -183,7 +191,7 @@ private fun TemplateEditor(
                 if (failed) Text(stringResource(R.string.templates_failure), Modifier.politeStatus(), color = MaterialTheme.colorScheme.error)
             }
         },
-        confirmButton = { TextButton(enabled = !busy && !loading && !loadFailed && title.isNotBlank() && prompt.isNotBlank(), onClick = {
+        confirmButton = { TextButton(enabled = !busy && !loading && !loadFailed && !missing && title.isNotBlank() && prompt.isNotBlank(), onClick = {
             onSave(PromptTemplate(template?.id ?: UUID.randomUUID().toString(), title.trim(), category.trim(),
                 system.takeUnless(String::isBlank), prompt, template?.settings ?: RunSettings()))
         }) { Text(stringResource(R.string.run_save)) } },
