@@ -923,6 +923,13 @@ class PlatformRepositoriesTest {
         assertTrue(stale.exceptionOrNull() is CoreError.Network)
         assertTrue(first.closed)
         assertEquals(false, second.closed)
+        // Late cleanup must not remove the newer session's background observer.
+        val registry = ProcessLifecycleOwner.get().lifecycle as LifecycleRegistry
+        registry.handleLifecycleEvent(Lifecycle.Event.ON_CREATE)
+        registry.handleLifecycleEvent(Lifecycle.Event.ON_START)
+        registry.handleLifecycleEvent(Lifecycle.Event.ON_STOP)
+        shadowOf(Looper.getMainLooper()).idle()
+        withTimeout(5_000) { while (!second.closed) delay(10) }
         newer.close()
         assertTrue(second.closed)
     }
@@ -975,6 +982,35 @@ class PlatformRepositoriesTest {
         release.complete(Unit)
         withTimeout(5_000) { pending.join() }
         assertTrue(pending.isCancelled)
+        assertTrue(channel.closed)
+    }
+
+    @Test
+    fun liveStart_backgroundDuringConnectInvalidatesLateChannel() = runBlocking {
+        seedActiveAccount()
+        val app = context.applicationContext as Application
+        shadowOf(app).grantPermissions(Manifest.permission.RECORD_AUDIO)
+        val registry = ProcessLifecycleOwner.get().lifecycle as LifecycleRegistry
+        registry.handleLifecycleEvent(Lifecycle.Event.ON_CREATE)
+        registry.handleLifecycleEvent(Lifecycle.Event.ON_START)
+        val started = CompletableDeferred<Unit>()
+        val release = CompletableDeferred<Unit>()
+        val channel = FakeLiveChannel()
+        val core = object : CoreGateway by fake {
+            override suspend fun liveConnect(auth: AuthContext, config: LiveConfig): LiveChannel {
+                started.complete(Unit)
+                release.await()
+                return channel
+            }
+        }
+        val repo = LiveRepositoryImpl(context, core, AuthProvider(db, secure))
+        val pending = async { runCatching { repo.start(LiveConfig(model = "first")) } }
+        withTimeout(5_000) { started.await() }
+        registry.handleLifecycleEvent(Lifecycle.Event.ON_STOP)
+        shadowOf(Looper.getMainLooper()).idle()
+        release.complete(Unit)
+        val stale = withTimeout(5_000) { pending.await() }
+        assertTrue(stale.exceptionOrNull() is CoreError.Network)
         assertTrue(channel.closed)
     }
 
