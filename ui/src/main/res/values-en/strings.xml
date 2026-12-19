@@ -253,4 +253,5 @@
     <string name="run_interactions">Use Interactions API</string>
     <string name="run_interactions_note">Stateful mode stores context on the server. Changing mode or model starts a new interaction with the chat history.</string>
     <string name="run_capability_unknown">Model support is not confirmed. Saved values are preserved.</string>
+    <string name="templates_changed">The template changed or is unavailable. Close and reopen it to review the latest version; copy your edits first if needed.</string>
 </resources>

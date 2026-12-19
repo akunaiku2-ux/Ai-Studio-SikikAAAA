@@ -48,7 +48,8 @@ private fun AccountTemplatesScreen(deps: UiDependencies, onBack: () -> Unit, ope
     val scope = rememberCoroutineScope()
     var search by rememberSaveable { mutableStateOf("") }
     var editor by rememberSaveable { mutableStateOf<String?>(null) }
-    var deleteId by rememberSaveable { mutableStateOf<String?>(null) }
+    // Do not restore destructive consent without the exact observed template.
+    var deleteTarget by remember { mutableStateOf<PromptTemplate?>(null) }
     var failed by remember { mutableStateOf(false) }
     var busy by remember { mutableStateOf(false) }
     var loadFailed by remember { mutableStateOf(false) }
@@ -123,7 +124,7 @@ private fun AccountTemplatesScreen(deps: UiDependencies, onBack: () -> Unit, ope
                                 perform { openChat(applyPromptTemplate(deps.chats, selected.id, template)) }
                             }) { Text(stringResource(R.string.templates_apply)) }
                             TextButton(modifier = Modifier.semantics { contentDescription = editDescription }, enabled = canAct, onClick = { editor = template.id }) { Text(stringResource(R.string.templates_edit)) }
-                            TextButton(modifier = Modifier.semantics { contentDescription = deleteDescription }, enabled = canAct, onClick = { deleteId = template.id }) { Text(stringResource(R.string.attachment_remove)) }
+                            TextButton(modifier = Modifier.semantics { contentDescription = deleteDescription }, enabled = canAct, onClick = { deleteTarget = template }) { Text(stringResource(R.string.attachment_remove)) }
                         }
                     }
                 }
@@ -138,18 +139,26 @@ private fun AccountTemplatesScreen(deps: UiDependencies, onBack: () -> Unit, ope
         if (editId != null && existing != null && editorSnapshot.value == null) editorSnapshot.value = existing
     }
     val missing = editId != null && editId.isNotEmpty() && existing == null && !loading && !loadFailed
+    val changed = editId != null && editId.isNotEmpty() && existing != null &&
+        editorSnapshot.value != null && existing != editorSnapshot.value && !loading && !loadFailed
     if (editId != null && (editId.isEmpty() || editorSnapshot.value != null)) key(editId) {
-        TemplateEditor(editorSnapshot.value, busy, failed, loading, loadFailed, missing,
+        TemplateEditor(editorSnapshot.value, busy, failed, loading, loadFailed, missing, changed,
             onRetry = { loadTemplates() }, onClose = { editor = null }) { updated ->
-            if (!missing) perform { deps.templates.save(updated); editor = null }
+            val current = templates.firstOrNull { it.id == editId }
+            if (!busy && !loading && !loadFailed && (editId.isEmpty() || current == editorSnapshot.value)) {
+                perform { deps.templates.save(updated); editor = null }
+            }
         }
     }
-    deleteId?.let { id ->
-        AlertDialog(onDismissRequest = { if (!busy) deleteId = null },
+    deleteTarget?.let { target ->
+        val latest = templates.firstOrNull { it.id == target.id }
+        val stale = !loading && !loadFailed && latest != target
+        AlertDialog(onDismissRequest = { if (!busy) deleteTarget = null },
             title = { Text(stringResource(R.string.templates_confirm_delete)) },
             text = {
                 Column {
-                    templates.firstOrNull { it.id == id }?.let { Text(stringResource(R.string.templates_delete_target, it.title)) }
+                    Text(stringResource(R.string.templates_delete_target, target.title))
+                    if (stale) Text(stringResource(R.string.templates_changed), Modifier.politeStatus(), color = MaterialTheme.colorScheme.error)
                     if (loadFailed) {
                         Text(stringResource(R.string.templates_load_failure), Modifier.politeStatus(), color = MaterialTheme.colorScheme.error)
                         TextButton(onClick = { loadTemplates() }) { Text(stringResource(R.string.templates_retry_load)) }
@@ -157,17 +166,18 @@ private fun AccountTemplatesScreen(deps: UiDependencies, onBack: () -> Unit, ope
                     if (loading) app.aistudio.mobile.designsystem.StudioProgress(Modifier.fillMaxWidth())
                 }
             },
-            confirmButton = { TextButton(enabled = canAct && templates.any { it.id == id }, onClick = { perform { deps.templates.delete(id); deleteId = null } }) {
-                Text(stringResource(R.string.attachment_remove))
-            } },
-            dismissButton = { TextButton(enabled = !busy, onClick = { deleteId = null }) { Text(stringResource(R.string.close_view)) } },
+            confirmButton = { TextButton(enabled = canAct && !stale, onClick = {
+                // Guard a click queued before the latest observed list recomposes.
+                if (!busy && !loading && !loadFailed && templates.firstOrNull { it.id == target.id } == target) perform { deps.templates.delete(target.id); deleteTarget = null }
+            }) { Text(stringResource(R.string.attachment_remove)) } },
+            dismissButton = { TextButton(enabled = !busy, onClick = { deleteTarget = null }) { Text(stringResource(R.string.close_view)) } },
         )
     }
 }
 
 @Composable
 private fun TemplateEditor(
-    template: PromptTemplate?, busy: Boolean, failed: Boolean, loading: Boolean, loadFailed: Boolean, missing: Boolean,
+    template: PromptTemplate?, busy: Boolean, failed: Boolean, loading: Boolean, loadFailed: Boolean, missing: Boolean, changed: Boolean,
     onRetry: () -> Unit, onClose: () -> Unit, onSave: (PromptTemplate) -> Unit,
 ) {
     var title by rememberSaveable { mutableStateOf(template?.title.orEmpty()) }
@@ -183,6 +193,7 @@ private fun TemplateEditor(
                 OutlinedTextField(system, { system = it }, enabled = !busy, label = { Text(stringResource(R.string.run_system_instruction)) }, maxLines = 4)
                 OutlinedTextField(prompt, { prompt = it }, enabled = !busy, label = { Text(stringResource(R.string.composer_hint)) }, maxLines = 5)
                 if (missing) Text(stringResource(R.string.templates_missing), Modifier.politeStatus(), color = MaterialTheme.colorScheme.error)
+                if (changed) Text(stringResource(R.string.templates_changed), Modifier.politeStatus(), color = MaterialTheme.colorScheme.error)
                 if (busy || loading) app.aistudio.mobile.designsystem.StudioProgress(Modifier.fillMaxWidth())
                 if (loadFailed) {
                     Text(stringResource(R.string.templates_load_failure), Modifier.politeStatus(), color = MaterialTheme.colorScheme.error)
@@ -191,7 +202,7 @@ private fun TemplateEditor(
                 if (failed) Text(stringResource(R.string.templates_failure), Modifier.politeStatus(), color = MaterialTheme.colorScheme.error)
             }
         },
-        confirmButton = { TextButton(enabled = !busy && !loading && !loadFailed && !missing && title.isNotBlank() && prompt.isNotBlank(), onClick = {
+        confirmButton = { TextButton(enabled = !busy && !loading && !loadFailed && !missing && !changed && title.isNotBlank() && prompt.isNotBlank(), onClick = {
             onSave(PromptTemplate(template?.id ?: UUID.randomUUID().toString(), title.trim(), category.trim(),
                 system.takeUnless(String::isBlank), prompt, template?.settings ?: RunSettings()))
         }) { Text(stringResource(R.string.run_save)) } },

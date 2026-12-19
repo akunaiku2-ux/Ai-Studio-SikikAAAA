@@ -253,4 +253,5 @@
     <string name="run_interactions">Gunakan Interactions API</string>
     <string name="run_interactions_note">Mode stateful menyimpan konteks di server. Mengubah mode atau model memulai interaksi baru dengan riwayat chat.</string>
     <string name="run_capability_unknown">Dukungan model belum terkonfirmasi. Nilai tersimpan dipertahankan.</string>
+    <string name="templates_changed">Templat berubah atau tidak tersedia. Tutup dan buka kembali untuk meninjau versi terbaru; salin perubahan Anda dahulu bila perlu.</string>
 </resources>
