@@ -351,6 +351,9 @@ uji 7 hari), AGP 9.5 treaty (Issue #29), instrumentasi emulator (B-7).
       — bersih kecuali dua helper mati yang dihapus
       (`AuthProvider.activeAuth`, `AccountRepositoryImpl.webClientId`)
       (D41). `setOnboardingWebClientId` dipertahankan sebagai API UI.
-- [ ] Putaran audit 4 dan 5 atas `main` hasil D41 — wajib **dua
+- [x] Putaran audit 4 atas `main` hasil D41 (pemetaan C.7, threading,
+      sapuan impor) — bersih kecuali dua impor tak terpakai di kode
+      utama, dihapus; sapuan impor tes nol kandidat (D42).
+- [ ] Putaran audit 5 dan 6 atas `main` hasil D42 — wajib **dua
       putaran berturut-turut tanpa temuan** (B.8.4) sebelum
-      konvergensi akhir; hitungan bersih dimulai dari putaran 4.
+      konvergensi akhir; hitungan bersih dimulai dari putaran 5.
