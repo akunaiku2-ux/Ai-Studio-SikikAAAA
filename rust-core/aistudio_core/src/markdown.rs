@@ -22,6 +22,9 @@ pub struct MarkdownLexer {
     committed_has_bracket: bool,
     pending: String,
     scan_pos: usize,
+    // Start searching here on the next append; scan_pos still marks the start of the
+    // incomplete line so it can be interpreted in full once a newline arrives.
+    newline_search_pos: usize,
     in_fence: Option<(u8, usize)>,
     in_math: bool,
     saw_multiline_html: bool,
@@ -33,6 +36,8 @@ pub struct MarkdownLexer {
     last_blank_end: Option<usize>,
     #[cfg(test)]
     total_bytes_parsed: usize,
+    #[cfg(test)]
+    total_bytes_scanned: usize,
 }
 
 impl MarkdownLexer {
@@ -85,6 +90,7 @@ impl MarkdownLexer {
 
     fn reset_pending_state(&mut self) {
         self.scan_pos = 0;
+        self.newline_search_pos = 0;
         self.in_fence = None;
         self.in_math = false;
         self.saw_multiline_html = false;
@@ -101,9 +107,22 @@ impl MarkdownLexer {
         let mut trigger_full_reparse = false;
 
         let mut pos = self.scan_pos;
-        while let Some(rel_nl) = self.pending[pos..].find('\n') {
-            let line_end = pos + rel_nl + 1;
-            let raw_line = &self.pending[pos..pos + rel_nl];
+        let mut search_pos = self.newline_search_pos;
+        loop {
+            let next_newline = self.pending[search_pos..].find('\n');
+            #[cfg(test)]
+            {
+                self.total_bytes_scanned += next_newline
+                    .map(|offset| offset + 1)
+                    .unwrap_or(self.pending.len() - search_pos);
+            }
+            let Some(rel_nl) = next_newline else {
+                break;
+            };
+            let newline_pos = search_pos + rel_nl;
+            let line_end = newline_pos + 1;
+            let raw_line = &self.pending[pos..newline_pos];
+            search_pos = line_end;
             let line = raw_line.strip_suffix('\r').unwrap_or(raw_line);
             pos = line_end;
 
@@ -224,6 +243,7 @@ impl MarkdownLexer {
             self.pending_has_content = true;
         }
         self.scan_pos = pos;
+        self.newline_search_pos = self.pending.len();
 
         // At EOF, inspect an unterminated trailing line for a retroactive link ref definition.
         let can_exit_fence = self.in_fence.is_none() || self.pending_has_container;
@@ -908,6 +928,30 @@ mod tests {
             matches!(&final_blocks[6], FfiMdBlock::MathBlock { latex } if latex == "x^2 + y^2 = z^2")
         );
         assert!(matches!(final_blocks[7], FfiMdBlock::Rule));
+    }
+
+    #[test]
+    fn newline_search_only_scans_new_bytes_of_a_long_incomplete_line() {
+        let mut lexer = MarkdownLexer::new();
+        let chunk = "🌍";
+        for _ in 0..1_024 {
+            lexer.append(chunk);
+        }
+        assert_eq!(lexer.total_bytes_scanned, chunk.len() * 1_024);
+        let snapshot = lexer.append("\n\nNext paragraph");
+        let expected = format!("{}\n\nNext paragraph", chunk.repeat(1_024));
+        assert_eq!(snapshot, parse_markdown(&expected));
+        assert_eq!(lexer.finish(), parse_markdown(&expected));
+    }
+
+    #[test]
+    fn newline_search_preserves_retroactive_links_across_fragmented_lines() {
+        let mut lexer = MarkdownLexer::new();
+        let doc = "See [ref]\n\nText\n\n[ref]: https://example.com\n";
+        for c in doc.chars() {
+            lexer.append(&c.to_string());
+        }
+        assert_eq!(lexer.finish(), parse_markdown(doc));
     }
 
     #[test]
