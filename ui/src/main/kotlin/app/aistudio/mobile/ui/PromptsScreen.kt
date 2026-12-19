@@ -23,6 +23,8 @@ import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.cancelAndJoin
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.ensureActive
+import kotlin.coroutines.coroutineContext
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.catch
 import kotlinx.coroutines.flow.emitAll
@@ -366,6 +368,8 @@ private fun ColumnScope.ActiveChat(
         operation = scope.launch(start = kotlinx.coroutines.CoroutineStart.LAZY) {
             try {
                 events().collect { event ->
+                    // Ignore events emitted by a non-cooperative source after Stop or disposal.
+                    coroutineContext.ensureActive()
                     timeline = timeline.apply(event)
                     when (event) {
                         is ChatUiEvent.Message -> { acknowledge(event.message); observe(event.message) }
