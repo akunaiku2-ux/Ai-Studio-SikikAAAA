@@ -33,6 +33,7 @@ internal fun ArtifactsScreen(deps: UiDependencies, sessionId: String, onBack: ()
     val preferences by deps.preferences.ui.collectAsState(app.aistudio.mobile.contract.UiPreferences())
     var failed by remember(sessionId) { mutableStateOf(false) }
     var exporting by remember(sessionId) { mutableStateOf(false) }
+    var exportJob by remember(deps.artifacts, sessionId) { mutableStateOf<Job?>(null) }
     var confirmPreview by rememberSaveable(sessionId) { mutableStateOf(false) }
     var selectedPath by rememberSaveable(sessionId) { mutableStateOf<String?>(null) }
     var closedFolders by rememberSaveable(sessionId) { mutableStateOf(arrayListOf<String>()) }
@@ -59,12 +60,14 @@ internal fun ArtifactsScreen(deps: UiDependencies, sessionId: String, onBack: ()
                 loading = false
                 loadFailed = true
                 confirmPreview = false
+                // Do not launch a chooser from an export started before observation failed.
+                exportJob?.cancel()
             }
         }
         loadJob?.start()
     }
     LaunchedEffect(deps.artifacts, sessionId) { loadFiles() }
-    DisposableEffect(deps.artifacts, sessionId) { onDispose { loadJob?.cancel() } }
+    DisposableEffect(deps.artifacts, sessionId) { onDispose { loadJob?.cancel(); exportJob?.cancel() } }
     val entries = remember(files, closedFolders) { artifactTree(files, closedFolders.toSet()) }
     val selected = files.firstOrNull { it.path == selectedPath }
     // A confirmation is for the exact file version shown when it was opened.
@@ -84,7 +87,7 @@ internal fun ArtifactsScreen(deps: UiDependencies, sessionId: String, onBack: ()
             TextButton(enabled = files.isNotEmpty() && !exporting && !loading && !loadFailed, onClick = {
                 exporting = true
                 failed = false
-                scope.launch {
+                exportJob = scope.launch(start = CoroutineStart.LAZY) {
                     try {
                         exportArtifactAndShare(deps.artifacts, sessionId) { result ->
                             val uri = Uri.parse(result)
@@ -101,6 +104,7 @@ internal fun ArtifactsScreen(deps: UiDependencies, sessionId: String, onBack: ()
                     catch (_: Exception) { failed = true }
                     finally { exporting = false }
                 }
+                exportJob?.start()
             }) { Text(shareTitle) }
             if (selected?.path?.endsWith(".html", ignoreCase = true) == true) {
                 TextButton(enabled = !loading && !loadFailed, onClick = { confirmPreview = true }) { Text(stringResource(R.string.artifacts_browser)) }
