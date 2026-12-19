@@ -10,6 +10,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.unit.dp
+import app.aistudio.mobile.contract.CoreError
 import app.aistudio.mobile.contract.LibraryRepository
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
@@ -38,7 +39,7 @@ internal fun DriveJsonTransfers(library: LibraryRepository, activeSession: Strin
             try { action() }
             catch (e: CancellationException) { throw e }
             catch (_: JsonSizeLimit) { failed = true; message = R.string.settings_json_limit }
-            catch (_: Exception) { failed = true; message = R.string.settings_json_failure }
+            catch (e: Exception) { failed = true; message = jsonTransferErrorMessage(e) }
             finally { busy = false }
         }
     }
@@ -151,4 +152,14 @@ internal suspend fun exportJsonAndWrite(library: LibraryRepository, session: Str
     coroutineContext.ensureActive()
     write(json)
     coroutineContext.ensureActive()
+}
+
+/** Safe, actionable transfer errors; never include JSON or provider exception details. */
+internal fun jsonTransferErrorMessage(error: Throwable): Int = when (error) {
+    is CoreError.Unauthorized, is CoreError.Forbidden -> R.string.settings_auth_error
+    is CoreError.Network, is CoreError.Timeout -> R.string.chat_network_error
+    is CoreError.RateLimited -> R.string.chat_quota_error
+    is CoreError.Parse, is java.nio.charset.CharacterCodingException -> R.string.settings_json_invalid
+    is SecurityException -> R.string.settings_json_permission
+    else -> R.string.settings_json_failure
 }

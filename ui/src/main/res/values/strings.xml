@@ -257,4 +257,6 @@
     <string name="media_result_heading">Hasil media %1$d</string>
     <string name="templates_snapshot_unavailable">Versi awal tidak dapat dipulihkan. Tutup dan buka kembali templat sebelum mengubahnya.</string>
     <string name="settings_auth_error">Akses ditolak. Periksa akun, API Key, atau izin Drive, lalu coba lagi.</string>
+    <string name="settings_json_invalid">Data JSON tidak dapat diproses. Periksa format atau pilih berkas lain.</string>
+    <string name="settings_json_permission">Akses berkas ditolak. Pilih kembali berkas dan periksa izinnya.</string>
 </resources>

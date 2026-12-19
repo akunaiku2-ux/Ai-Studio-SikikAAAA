@@ -257,4 +257,6 @@
     <string name="media_result_heading">Media result %1$d</string>
     <string name="templates_snapshot_unavailable">The original version could not be restored. Close and reopen the template before editing it.</string>
     <string name="settings_auth_error">Access denied. Check your account, API key, or Drive permissions, then try again.</string>
+    <string name="settings_json_invalid">The JSON data could not be processed. Check its format or choose another file.</string>
+    <string name="settings_json_permission">File access was denied. Choose the file again and check its permissions.</string>
 </resources>
