@@ -77,7 +77,7 @@ setiap run (task `buildRust` RUST). Catatan lama di bawah ini hanya riwayat:
   perubahan treaty; (c) device farm arm64 fisik = infrastruktur pemilik
   proyek.
 - **Status terkini (D45):** jalur (a varian native) terwujud — job
-  `emulator-smoke` (dispatch manual) berjalan di `macos-latest` (arm64
+  `emulator-smoke` (dispatch manual) berjalan di `macos-15` (arm64
   Apple Silicon, HVF native) dengan image arm64-v8a API 35: APK debug
   dipasang, cold start diukur, `MainActivitySmokeTest` berjalan via
   `connectedDebugAndroidTest` (memuat `libaistudio_core.so` sungguhan).

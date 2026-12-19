@@ -750,7 +750,7 @@ terbentuk.
 ## Addendum-24 — B-7: smoke emulator arm64 via dispatch (D45)
 
 Job `emulator-smoke` di `android-build.yml` (hanya `workflow_dispatch`)
-memanfaatkan runner `macos-latest` arm64 Apple Silicon, tempat image
+memanfaatkan runner `macos-15` arm64 Apple Silicon, tempat image
 `arm64-v8a` emulator berjalan native lewat Hypervisor.framework —
 tidak lagi emulasi qemu silang yang rapuh di x86_64 (penolakan D20).
 Alurnya: bangun Rust debug + APK debug (`.so` arm64 sungguhan),

@@ -975,7 +975,7 @@ jaminan diberikan konstruksi UPDATE tunggal ter-scope.
 ## D45 — Smoke emulator arm64 via workflow_dispatch (B-7 ditutup sebagian)
 
 Keputusan D20 menolak image arm64 di runner x86_64 (emulasi qemu murni,
-boot >10 menit, rapuh sebagai gerbang CI). Host `macos-latest` GitHub adalah
+boot >10 menit, rapuh sebagai gerbang CI). Host `macos-15` GitHub adalah
 arm64 Apple Silicon: image `arm64-v8a` (API 35, google_apis) berjalan
 native dengan HVF, sehingga APK arm64-only dapat benar-benar diinstal
 dan dijalankan — termasuk jalur produksi penuh MainActivity → Hilt →

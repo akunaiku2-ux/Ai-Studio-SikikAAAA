@@ -378,7 +378,7 @@ uji 7 hari), AGP 9.5 treaty (Issue #29), instrumentasi emulator (B-7).
 ## Lanjutan — B-7: smoke emulator arm64 (D45)
 
 - [x] Job `emulator-smoke` dispatch-only di `android-build.yml`
-      (macos-latest arm64 native HVF, image arm64-v8a API 35): pasang APK
+      (macos-15 arm64 native HVF, image arm64-v8a API 35): pasang APK
       debug, ukur cold start `am start -W`, verifikasi proses hidup,
       `connectedDebugAndroidTest` menjalankan `MainActivitySmokeTest`
       (launch MainActivity nyata: Hilt + native .so + Room). Bukti

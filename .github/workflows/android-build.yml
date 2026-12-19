@@ -40,7 +40,7 @@ on:
       - "scripts/build-rust.sh"
       - ".github/workflows/android-build.yml"
   workflow_dispatch:
-    # Manual saja: mengaktifkan job emulator-smoke (B-7/D45, macos-latest arm64).
+    # Manual saja: mengaktifkan job emulator-smoke (B-7/D45, macos-15 arm64).
 
 permissions:
   contents: write
@@ -523,12 +523,12 @@ jobs:
 
   emulator-smoke:
     # B-7 (D45): verifikasi runtime Android arm64 nyata via emulator, dispatch-only.
-    # macos-latest adalah host arm64 Apple Silicon: image arm64-v8a berjalan native
+    # macos-15 adalah host arm64 Apple Silicon: image arm64-v8a berjalan native
     # (HVF), bukan emulasi silang x86 — APK arm64-only bisa benar-benar jalan,
     # termasuk memuat libaistudio_core.so saat MainActivity dibuat AppModule.
     if: github.event_name == 'workflow_dispatch'
     name: Emulator Smoke (arm64, dispatch-only)
-    runs-on: macos-latest
+    runs-on: macos-15
     timeout-minutes: 90
     permissions:
       contents: read
@@ -596,7 +596,7 @@ jobs:
 
       - name: Emulator arm64 manual - boot, install, cold start, connected test
         # Manual (bukan action emulator-runner): boot-wait action 3x timeout
-        # tanpa visibilitas penyebab di macos-latest. Di sini log boot
+        # tanpa visibilitas penyebab di macos-15. Di sini log boot
         # emulator masuk artefak dan kegagalan terdiagnosis dari log itu.
         run: |
           set -uo pipefail
@@ -660,7 +660,7 @@ jobs:
           adb logcat -d > emulator-evidence/logcat-full.txt 2>/dev/null || true
           grep -E "AndroidRuntime|FATAL EXCEPTION" emulator-evidence/logcat-full.txt | head -n 100 > emulator-evidence/logcat-fatal.txt || true
           {
-            echo "### Emulator smoke manual (arm64-v8a, API 35, google_apis, macos-latest)"
+            echo "### Emulator smoke manual (arm64-v8a, API 35, google_apis, macos-15)"
             echo "- sys.boot_completed: $boot"
             echo "- pid aplikasi setelah am start: ${pid:-TIDAK ADA}"
             echo "- connectedDebugAndroidTest exit: $test_exit"
