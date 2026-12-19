@@ -41,6 +41,8 @@ enum LiveCommand {
     BeginActivity,
     EndActivity,
     Close,
+    #[cfg(test)]
+    TestReconnect(tokio::sync::oneshot::Sender<bool>),
 }
 
 #[derive(Debug)]
@@ -104,6 +106,21 @@ impl LiveSessionHandle {
 
     pub async fn end_activity(&self) -> CoreResult<()> {
         self.send_activity_command(LiveCommand::EndActivity).await
+    }
+
+    // Test-only fault injection: request reconnect only after a resume handle is
+    // available, without exposing a production API or logging that handle.
+    #[cfg(test)]
+    async fn test_reconnect_if_resumable(&self) -> bool {
+        let (reply, result) = tokio::sync::oneshot::channel();
+        if self
+            .enqueue(LiveCommand::TestReconnect(reply))
+            .await
+            .is_err()
+        {
+            return false;
+        }
+        result.await.unwrap_or(false)
     }
 
     /// Signals the session loop to close synchronously without waiting on the network.
@@ -518,6 +535,18 @@ async fn run_session_loop<F>(
                                 break;
                             }
                             activity_active = starting;
+                        }
+                        #[cfg(test)]
+                        Some(LiveCommand::TestReconnect(reply)) => {
+                            let resumable = resume_handle.is_some();
+                            let _ = reply.send(resumable);
+                            if resumable {
+                                last_error = Some(CoreError::Network {
+                                    detail: "test-induced reconnect".to_owned(),
+                                });
+                                wants_reconnect = true;
+                                break;
+                            }
                         }
                         Some(LiveCommand::Close) | None => {
                             cancel.cancel();
@@ -2558,6 +2587,249 @@ mod tests {
                 .await
                 .is_ok(),
             "Live interruption was not confirmed"
+        );
+    }
+
+    // Test-only forced reconnect: require a server-issued handle and check a
+    // fixed, non-sensitive memory phrase after reconnect. It does not print
+    // server output, model IDs, credentials, or session handles.
+    async fn manual_resumption_smoke(
+        cfg: Arc<RuntimeConfig>,
+        key: String,
+        model: String,
+        handle_wait: Duration,
+    ) -> Result<(), &'static str> {
+        let auth = FfiAuthContext {
+            api_key: Some(key),
+            drive_access_token: None,
+        };
+        let live = FfiLiveConfig {
+            model,
+            voice_name: "Puck".to_owned(),
+            response_audio: true,
+            system_instruction: None,
+            affective_dialog: false,
+            proactive_audio: false,
+            with_video: false,
+            manual_activity_detection: true,
+        };
+        let (tx, mut rx) = tokio::sync::mpsc::unbounded_channel();
+        let handle = connect(cfg, &auth, live, move |event| {
+            let _ = tx.send(event);
+        })
+        .await
+        .map_err(|_| "Live setup failed")?;
+        let result = tokio::time::timeout(Duration::from_secs(90), async {
+            handle
+                .begin_activity()
+                .await
+                .map_err(|_| "first start failed")?;
+            handle
+                .send_text("Remember these two words: violet mango. Say OK.".to_owned())
+                .await
+                .map_err(|_| "first text failed")?;
+            handle
+                .end_activity()
+                .await
+                .map_err(|_| "first end failed")?;
+            loop {
+                match rx.recv().await {
+                    Some(FfiLiveEvent::TurnComplete) => break,
+                    Some(FfiLiveEvent::Failed { .. }) | None => return Err("first turn failed"),
+                    _ => {}
+                }
+            }
+            handle
+                .begin_activity()
+                .await
+                .map_err(|_| "second start failed")?;
+            handle
+                .send_audio(vec![0; 3200])
+                .await
+                .map_err(|_| "first audio failed")?;
+            let reconnect = tokio::time::timeout(handle_wait, async {
+                loop {
+                    if handle.test_reconnect_if_resumable().await {
+                        break;
+                    }
+                    if handle.cancel.is_cancelled() {
+                        return false;
+                    }
+                    tokio::time::sleep(Duration::from_millis(100)).await;
+                }
+                true
+            })
+            .await
+            .unwrap_or(false);
+            if !reconnect {
+                return Err("resume handle unavailable");
+            }
+            // These commands are queued while reconnect is being established.
+            handle
+                .send_audio(vec![0; 3200])
+                .await
+                .map_err(|_| "resumed audio failed")?;
+            handle
+                .send_text("What were the two words? Say them in order.".to_owned())
+                .await
+                .map_err(|_| "resumed text failed")?;
+            handle
+                .end_activity()
+                .await
+                .map_err(|_| "resumed end failed")?;
+            let mut transcript = String::new();
+            while let Some(event) = rx.recv().await {
+                match event {
+                    FfiLiveEvent::Transcript {
+                        text,
+                        from_user: false,
+                    } => transcript.push_str(&text),
+                    FfiLiveEvent::TurnComplete => {
+                        let lower = transcript.to_lowercase();
+                        return match (lower.find("violet"), lower.find("mango")) {
+                            (Some(a), Some(b)) if a < b => Ok(()),
+                            _ => Err("resumed context was not confirmed"),
+                        };
+                    }
+                    FfiLiveEvent::Failed { .. } => return Err("resumed turn failed"),
+                    _ => {}
+                }
+            }
+            Err("resumed stream ended")
+        })
+        .await
+        .unwrap_or(Err("resumption smoke timed out"));
+        let _ = handle.close().await;
+        result
+    }
+
+    #[tokio::test]
+    async fn manual_resumption_smoke_harness_with_fake_server() {
+        let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
+        let addr = listener.local_addr().unwrap();
+        let server = tokio::spawn(async move {
+            let (socket, _) = listener.accept().await.unwrap();
+            let mut first = accept_async(socket).await.unwrap();
+            let _ = first.next().await.unwrap().unwrap();
+            first
+                .send(Message::Text(r#"{"setupComplete":{}}"#.into()))
+                .await
+                .unwrap();
+            first
+                .send(Message::Text(
+                    r#"{"sessionResumptionUpdate":{"resumable":true,"newHandle":"fake-resume"}}"#
+                        .into(),
+                ))
+                .await
+                .unwrap();
+            for expected in ["activityStart", "text", "activityEnd"] {
+                let frame = first.next().await.unwrap().unwrap();
+                let value: Value = serde_json::from_str(frame.to_text().unwrap()).unwrap();
+                assert!(value["realtimeInput"].get(expected).is_some());
+            }
+            first.send(Message::Text(r#"{"serverContent":{"outputTranscription":{"text":"OK"},"turnComplete":true}}"#.into())).await.unwrap();
+            for expected in ["activityStart", "audio"] {
+                let frame = first.next().await.unwrap().unwrap();
+                let value: Value = serde_json::from_str(frame.to_text().unwrap()).unwrap();
+                assert!(value["realtimeInput"].get(expected).is_some());
+            }
+            let _ = first.next().await;
+            let (socket, _) = listener.accept().await.unwrap();
+            let mut second = accept_async(socket).await.unwrap();
+            let setup = second.next().await.unwrap().unwrap();
+            let value: Value = serde_json::from_str(setup.to_text().unwrap()).unwrap();
+            assert_eq!(value["setup"]["sessionResumption"]["handle"], "fake-resume");
+            second
+                .send(Message::Text(r#"{"setupComplete":{}}"#.into()))
+                .await
+                .unwrap();
+            for expected in ["activityStart", "audio", "text", "activityEnd"] {
+                let frame = second.next().await.unwrap().unwrap();
+                let value: Value = serde_json::from_str(frame.to_text().unwrap()).unwrap();
+                assert!(value["realtimeInput"].get(expected).is_some());
+            }
+            second.send(Message::Text(r#"{"serverContent":{"outputTranscription":{"text":"violet mango"},"turnComplete":true}}"#.into())).await.unwrap();
+        });
+        let cfg = Arc::new(RuntimeConfig {
+            gemini_ws_base_url: format!("ws://{addr}"),
+            retry_base_delay: Duration::from_millis(5),
+            ..Default::default()
+        });
+        assert!(manual_resumption_smoke(
+            cfg,
+            "fake-key".to_owned(),
+            "gemini-4-live".to_owned(),
+            Duration::from_secs(3)
+        )
+        .await
+        .is_ok());
+        server.await.unwrap();
+    }
+
+    #[tokio::test]
+    async fn manual_resumption_smoke_requires_resume_handle() {
+        let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
+        let addr = listener.local_addr().unwrap();
+        let server = tokio::spawn(async move {
+            let (socket, _) = listener.accept().await.unwrap();
+            let mut ws = accept_async(socket).await.unwrap();
+            let _ = ws.next().await.unwrap().unwrap();
+            ws.send(Message::Text(r#"{"setupComplete":{}}"#.into()))
+                .await
+                .unwrap();
+            for _ in 0..3 {
+                let _ = ws.next().await.unwrap().unwrap();
+            }
+            ws.send(Message::Text(
+                r#"{"serverContent":{"outputTranscription":{"text":"OK"},"turnComplete":true}}"#
+                    .into(),
+            ))
+            .await
+            .unwrap();
+            for _ in 0..2 {
+                let _ = ws.next().await.unwrap().unwrap();
+            }
+            let _ = ws.next().await;
+            assert!(
+                tokio::time::timeout(Duration::from_millis(300), listener.accept())
+                    .await
+                    .is_err()
+            );
+        });
+        let cfg = Arc::new(RuntimeConfig {
+            gemini_ws_base_url: format!("ws://{addr}"),
+            ..Default::default()
+        });
+        assert!(manual_resumption_smoke(
+            cfg,
+            "fake-key".to_owned(),
+            "gemini-4-live".to_owned(),
+            Duration::from_millis(200)
+        )
+        .await
+        .is_err());
+        server.await.unwrap();
+    }
+
+    #[tokio::test]
+    #[ignore = "optional network test: requires GEMINI_API_KEY and GEMINI_LIVE_MODEL"]
+    async fn live_manual_resumption_smoke_optional() {
+        let key = std::env::var("GEMINI_API_KEY").unwrap_or_default();
+        let model = std::env::var("GEMINI_LIVE_MODEL").unwrap_or_default();
+        assert!(
+            !key.trim().is_empty() && !model.trim().is_empty(),
+            "Live resumption smoke requires credentials and a model"
+        );
+        assert!(
+            manual_resumption_smoke(
+                Arc::new(RuntimeConfig::default()),
+                key,
+                model,
+                Duration::from_secs(30)
+            )
+            .await
+            .is_ok(),
+            "Live resumption was not confirmed"
         );
     }
 }
