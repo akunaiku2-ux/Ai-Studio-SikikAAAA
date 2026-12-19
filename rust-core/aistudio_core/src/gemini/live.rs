@@ -37,6 +37,7 @@ type WsStream = WebSocketStream<MaybeTlsStream<TcpStream>>;
 #[derive(Debug)]
 enum LiveCommand {
     Json(String),
+    Audio(String),
     BeginActivity,
     EndActivity,
     Close,
@@ -65,7 +66,15 @@ impl LiveSessionHandle {
                 }
             }
         });
-        self.send_json(msg).await
+        if self.cancel.is_cancelled() {
+            return Err(CoreError::Network {
+                detail: "live session is closed".to_owned(),
+            });
+        }
+        let text = serde_json::to_string(&msg).map_err(|e| CoreError::Parse {
+            detail: format!("failed to encode live message: {e}"),
+        })?;
+        self.enqueue(LiveCommand::Audio(text)).await
     }
 
     pub async fn send_video_frame(&self, jpeg: Vec<u8>) -> CoreResult<()> {
@@ -411,6 +420,8 @@ async fn run_session_loop<F>(
     let mut resume_handle: Option<String> = None;
     let mut reconnects: usize = 0;
     let mut used_resume_handle = false;
+    // Logical intent survives a reconnect; the wire state below remains per-connection.
+    let mut manual_turn_open = false;
     let min_healthy = cfg.connect_timeout.min(Duration::from_secs(5));
 
     loop {
@@ -431,7 +442,42 @@ async fn run_session_loop<F>(
                 }
                 cmd = rx.recv() => {
                     match cmd {
-                        Some(LiveCommand::Json(txt)) => {
+                        Some(LiveCommand::Audio(txt)) if live_cfg.manual_activity_detection => {
+                            if !manual_turn_open {
+                                cancel.cancel();
+                                on_event(FfiLiveEvent::Failed { error: CoreError::BadRequest {
+                                    detail: "manual audio requires an open activity".to_owned(),
+                                }});
+                                return;
+                            }
+                            // On a new connection, restore the still-open logical turn only
+                            // when audio actually follows it; a queued End must not cause an
+                            // empty turn. The synthetic start is ordered before that audio.
+                            if !activity_active {
+                                if let Err(e) = send_ws_with_timeout(
+                                    &mut ws,
+                                    Message::Text(ACTIVITY_START_JSON.into()),
+                                    cfg.connect_timeout,
+                                    &cancel,
+                                ).await {
+                                    last_error = Some(e);
+                                    wants_reconnect = true;
+                                    break;
+                                }
+                                activity_active = true;
+                            }
+                            if let Err(e) = send_ws_with_timeout(
+                                &mut ws,
+                                Message::Text(txt.into()),
+                                cfg.connect_timeout,
+                                &cancel,
+                            ).await {
+                                last_error = Some(e);
+                                wants_reconnect = true;
+                                break;
+                            }
+                        }
+                        Some(LiveCommand::Json(txt) | LiveCommand::Audio(txt)) => {
                             if let Err(e) = send_ws_with_timeout(
                                 &mut ws,
                                 Message::Text(txt.into()),
@@ -445,10 +491,15 @@ async fn run_session_loop<F>(
                                 break;
                             }
                         }
-                        Some(LiveCommand::BeginActivity) if activity_active => {}
-                        Some(LiveCommand::EndActivity) if !activity_active => {}
-                        Some(LiveCommand::BeginActivity | LiveCommand::EndActivity) => {
-                            let starting = !activity_active;
+                        Some(LiveCommand::BeginActivity) if activity_active => {
+                            manual_turn_open = true;
+                        }
+                        Some(LiveCommand::EndActivity) if !activity_active => {
+                            manual_turn_open = false;
+                        }
+                        Some(cmd @ (LiveCommand::BeginActivity | LiveCommand::EndActivity)) => {
+                            let starting = matches!(cmd, LiveCommand::BeginActivity);
+                            manual_turn_open = starting;
                             let payload = if starting {
                                 ACTIVITY_START_JSON
                             } else {
@@ -1834,7 +1885,8 @@ mod tests {
                 .unwrap();
             let _ = ws1.close(None).await;
 
-            // 3. Reconnected conn 2: activity_active reset -> accepts fresh activityStart.
+            // 3. Reconnected conn 2: next audio must be preceded by a fresh start,
+            // and the queued end must follow the audio.
             let (s2, _) = listener.accept().await.unwrap();
             let mut ws2 = accept_async(s2).await.unwrap();
             let setup2 = next_json(&mut ws2).await;
@@ -1844,8 +1896,10 @@ mod tests {
                 .await
                 .unwrap();
             reconnected_srv.notify_one();
-            let val = next_json(&mut ws2).await;
-            seen_srv.lock().unwrap().push(val);
+            for _ in 0..3 {
+                let val = next_json(&mut ws2).await;
+                seen_srv.lock().unwrap().push(val);
+            }
             ws2.send(Message::Text(
                 r#"{"serverContent":{"turnComplete":true}}"#.into(),
             ))
@@ -1928,7 +1982,8 @@ mod tests {
         tokio::time::timeout(Duration::from_secs(3), reconnected.notified())
             .await
             .unwrap();
-        h.begin_activity().await.unwrap();
+        h.send_audio(vec![3, 4]).await.unwrap();
+        h.end_activity().await.unwrap();
 
         tokio::time::timeout(Duration::from_secs(3), async {
             loop {
@@ -1951,15 +2006,97 @@ mod tests {
         ));
 
         let frames = seen_frames.lock().unwrap().clone();
-        assert_eq!(frames.len(), 5);
+        assert_eq!(frames.len(), 7);
         assert!(frames[0]["realtimeInput"].get("activityStart").is_some());
         assert!(frames[1]["realtimeInput"].get("audio").is_some());
         assert!(frames[2]["realtimeInput"].get("activityEnd").is_some());
         assert!(frames[3]["realtimeInput"].get("activityStart").is_some());
         assert!(frames[4]["realtimeInput"].get("activityStart").is_some());
+        assert!(frames[5]["realtimeInput"].get("audio").is_some());
+        assert!(frames[6]["realtimeInput"].get("activityEnd").is_some());
         let evs = events.lock().unwrap().clone();
         assert_eq!(evs[0], FfiLiveEvent::Interrupted);
         assert_eq!(evs[1], FfiLiveEvent::TurnComplete);
         assert_eq!(evs[2], FfiLiveEvent::TurnComplete);
     }
+
+    #[tokio::test]
+    async fn manual_reconnect_end_does_not_open_an_empty_turn() {
+        let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
+        let addr = listener.local_addr().unwrap();
+        let ready = Arc::new(tokio::sync::Notify::new());
+        let server_ready = Arc::clone(&ready);
+        let server = tokio::spawn(async move {
+            let (socket, _) = listener.accept().await.unwrap();
+            let mut first = accept_async(socket).await.unwrap();
+            let _setup = first.next().await.unwrap().unwrap();
+            first.send(Message::Text(r#"{"setupComplete":{}}"#.into())).await.unwrap();
+            let start = first.next().await.unwrap().unwrap();
+            assert!(start.to_text().unwrap().contains("activityStart"));
+            first.send(Message::Text(r#"{"goAway":{}}"#.into())).await.unwrap();
+            let _ = first.close(None).await;
+
+            let (socket, _) = listener.accept().await.unwrap();
+            let mut second = accept_async(socket).await.unwrap();
+            let _setup = second.next().await.unwrap().unwrap();
+            second.send(Message::Text(r#"{"setupComplete":{}}"#.into())).await.unwrap();
+            server_ready.notify_one();
+            let next = second.next().await.unwrap().unwrap();
+            let value: Value = serde_json::from_str(next.to_text().unwrap()).unwrap();
+            assert_eq!(value["realtimeInput"]["text"], "after-end");
+        });
+        let cfg = Arc::new(RuntimeConfig {
+            gemini_ws_base_url: format!("ws://{addr}"),
+            retry_base_delay: Duration::from_millis(5),
+            ws_ping_interval: Duration::from_secs(60),
+            ws_max_reconnects: 2,
+            ..Default::default()
+        });
+        let auth = FfiAuthContext { api_key: Some("k".to_owned()), drive_access_token: None };
+        let live = FfiLiveConfig {
+            model: "gemini-4-live".to_owned(), voice_name: "Puck".to_owned(),
+            response_audio: true, system_instruction: None, affective_dialog: false,
+            proactive_audio: false, with_video: false, manual_activity_detection: true,
+        };
+        let handle = connect(cfg, &auth, live, |_| {}).await.unwrap();
+        handle.begin_activity().await.unwrap();
+        tokio::time::timeout(Duration::from_secs(3), ready.notified()).await.unwrap();
+        handle.end_activity().await.unwrap();
+        handle.send_text("after-end".to_owned()).await.unwrap();
+        tokio::time::timeout(Duration::from_secs(3), server).await.unwrap().unwrap();
+        handle.close().await.unwrap();
+    }
+
+    #[tokio::test]
+    async fn manual_audio_without_activity_fails_without_sending_frame() {
+        let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
+        let addr = listener.local_addr().unwrap();
+        let server = tokio::spawn(async move {
+            let (socket, _) = listener.accept().await.unwrap();
+            let mut ws = accept_async(socket).await.unwrap();
+            let _setup = ws.next().await.unwrap().unwrap();
+            ws.send(Message::Text(r#"{"setupComplete":{}}"#.into())).await.unwrap();
+            let next = tokio::time::timeout(Duration::from_secs(3), ws.next()).await.unwrap();
+            assert!(!matches!(next, Some(Ok(Message::Text(_)))));
+        });
+        let cfg = Arc::new(RuntimeConfig {
+            gemini_ws_base_url: format!("ws://{addr}"),
+            ws_ping_interval: Duration::from_secs(60),
+            ..Default::default()
+        });
+        let auth = FfiAuthContext { api_key: Some("k".to_owned()), drive_access_token: None };
+        let live = FfiLiveConfig {
+            model: "gemini-4-live".to_owned(), voice_name: "Puck".to_owned(),
+            response_audio: true, system_instruction: None, affective_dialog: false,
+            proactive_audio: false, with_video: false, manual_activity_detection: true,
+        };
+        let (events_tx, mut events_rx) = tokio::sync::mpsc::unbounded_channel();
+        let handle = connect(cfg, &auth, live, move |event| { let _ = events_tx.send(event); })
+            .await.unwrap();
+        handle.send_audio(vec![1, 2]).await.unwrap();
+        let event = tokio::time::timeout(Duration::from_secs(3), events_rx.recv()).await.unwrap();
+        assert!(matches!(event, Some(FfiLiveEvent::Failed { error: CoreError::BadRequest { .. } })));
+        tokio::time::timeout(Duration::from_secs(3), server).await.unwrap().unwrap();
+    }
+
 }
