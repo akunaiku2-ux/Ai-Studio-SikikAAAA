@@ -692,3 +692,16 @@ activeAuth()` dan `AccountRepositoryImpl.webClientId()` — dihapus.
 permukaan API onboarding untuk UI (C.2.3). Karena putaran ini masih
 menghasilkan temuan (sekecil apa pun), hitungan dua putaran bersih
 berturut-turut dimulai lagi dari putaran berikutnya.
+
+## Addendum-21 — Audit B.8.4 putaran 4: dua impor tak terpakai (D42)
+
+Putaran audit keempat memetakan seluruh butir C.7 ke tes nyata —
+semuanya terpetakan, termasuk ketiga migrasi Room dan retry 401
+sinkron — dan menyapu higienitas threading (tanpa `GlobalScope`,
+tanpa `!!`, tanpa blocking di main) serta impor tak terpakai di
+seluruh kode utama dan tes. Temuan akhir hanya dua impor tak
+terpakai (`flow.StateFlow` di pustaka, `flow.flow` di Live) yang kini
+dihapus; sapuan yang sama pada kode tes menemukan nol kandidat.
+Dengan temuan sekecil ini sekalipun, protokol B.8.4 tetap menuntut
+dua putaran bersih berturut-turut: hitungan dimulai dari putaran
+berikutnya, dan kelas impor-tak-terpakai kini tertutup terverifikasi.

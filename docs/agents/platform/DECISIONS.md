@@ -880,3 +880,25 @@ Dipertahankan dengan sengaja: `PlatformFactory.setOnboardingWebClientId`
 — titik tulis API publik untuk jalur fallback onboarding C.2.3 yang
 konsumennya adalah layar onboarding UI (backlog UI #12); bukan kode
 mati melainkan permukaan integrasi antarmuka yang disediakan treaty.
+
+## D42 — Penghapusan dua impor tak terpakai (Audit B.8.4 putaran 4, B.8.7)
+
+Konteks: putaran audit keempat memetakan seluruh daftar perilaku C.7
+ke tes yang ada (pemetaan RunSettings, isolasi multi-akun, parsial
+saat batal, migrasi 1→2/2→3/3→4, konflik sinkron, pemetaan error,
+retry 401, draf bertahan, ekstraksi artefak, enkripsi kunci, graf
+Hilt `:app` — semua terpetakan), menyapu impor tak terpakai di kode
+utama dan tes, serta disiplin threading: tanpa `GlobalScope`, tanpa
+operator `!!`, tanpa `runBlocking`/`Thread.sleep` di kode produksi,
+dispatcher IO untuk kerja blokir. Sapuan impor menemukan tepat dua
+impor tak terpakai di kode utama (nol di tes):
+
+- `kotlinx.coroutines.flow.StateFlow` di `LibraryRepositoryImpl`
+  (nama tipe tak pernah muncul; yang dipakai `MutableStateFlow` +
+  `asStateFlow()`).
+- `kotlinx.coroutines.flow.flow` di `LiveRepositoryImpl` (builder
+  `flow {}` tak dipakai; yang dipakai `flowOf`).
+
+Keduanya dihapus. Perilaku tak berubah; keputusan ini menutup kelas
+temuan impor-tak-terpakai secara terverifikasi-habis untuk kode
+platform saat ini.
