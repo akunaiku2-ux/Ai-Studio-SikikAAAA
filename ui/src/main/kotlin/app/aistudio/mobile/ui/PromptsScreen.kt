@@ -21,8 +21,9 @@ import app.aistudio.mobile.designsystem.Sym
 import app.aistudio.mobile.designsystem.studioPressFeedback
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Job
-import kotlinx.coroutines.cancelAndJoin
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.ensureActive
+import kotlin.coroutines.coroutineContext
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.catch
 import kotlinx.coroutines.flow.emitAll
@@ -366,6 +367,8 @@ private fun ColumnScope.ActiveChat(
         operation = scope.launch(start = kotlinx.coroutines.CoroutineStart.LAZY) {
             try {
                 events().collect { event ->
+                    // Ignore events emitted by a non-cooperative source after Stop or disposal.
+                    coroutineContext.ensureActive()
                     timeline = timeline.apply(event)
                     when (event) {
                         is ChatUiEvent.Message -> { acknowledge(event.message); observe(event.message) }
@@ -441,8 +444,10 @@ private fun ColumnScope.ActiveChat(
                 stopping = true
                 scope.launch {
                     try {
-                        running.cancelAndJoin()
-                        chats.stop(sessionId)
+                        // Signal both the collector and repository before waiting for cleanup.
+                        // A non-cooperative collector must not prevent the provider stop request.
+                        running.cancel()
+                        try { chats.stop(sessionId) } finally { running.join() }
                     } catch (e: CancellationException) {
                         throw e
                     } catch (e: Exception) {

@@ -118,4 +118,35 @@ class FakeCoreGatewayTest {
         val events = channel.events.take(2).toList()
         assertTrue(events.any { it is app.aistudio.mobile.contract.LiveEvent.Transcript })
     }
+
+    // Treaty 0003 (#176): sinyal aktivitas manual tercatat pada kanal fake
+    // bila config mengaktifkan manualActivityDetection.
+    @Test
+    fun liveChannel_manualActivity_recordsWhenEnabled() = runBlocking {
+        val channel = fake.liveConnect(
+            auth,
+            app.aistudio.mobile.contract.LiveConfig("fake-live", manualActivityDetection = true),
+        )
+        val fakeChannel = channel as FakeLiveChannel
+        assertTrue(channel.supportsManualActivity)
+
+        channel.beginActivity()
+        channel.endActivity()
+
+        assertEquals(1, fakeChannel.beginActivityCount)
+        assertEquals(1, fakeChannel.endActivityCount)
+    }
+
+    // Treaty 0003 (#176): tanpa opt-in config, sinyal ditolak BadRequest
+    // (semantik sama dengan default kontrak).
+    @Test
+    fun liveChannel_manualActivity_throwsBadRequestWhenDisabled() = runBlocking {
+        val channel = fake.liveConnect(auth, app.aistudio.mobile.contract.LiveConfig("fake-live"))
+        try {
+            channel.beginActivity()
+            fail("beginActivity tanpa manualActivityDetection harus ditolak")
+        } catch (e: CoreError.BadRequest) {
+            assertTrue(e.detail.contains("manualActivityDetection"))
+        }
+    }
 }

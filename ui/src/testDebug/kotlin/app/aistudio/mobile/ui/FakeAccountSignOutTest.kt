@@ -1,8 +1,12 @@
 package app.aistudio.mobile.ui
 
 import android.app.Activity
+import app.aistudio.mobile.contract.ChatUiEvent
 import app.aistudio.mobile.contract.PromptTemplate
 import app.aistudio.mobile.contract.RunSettings
+import kotlinx.coroutines.CompletableDeferred
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.withTimeout
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.runBlocking
 import org.junit.Assert.assertEquals
@@ -40,4 +44,58 @@ class FakeAccountSignOutTest {
         assertEquals("", deps.chats.loadDraft(primaryChat.id))
         assertEquals(catalogBuiltinTemplates(), deps.templates.templates.first())
     }
+    @Test fun signOutStopsOldDemoStreamEvenAfterSameAccountSignsInAgain() = runBlocking {
+        val deps = FakeUiDependencies(CatalogScenario.NORMAL)
+        val session = deps.chats.createSession("demo-chat")
+        val partialSeen = CompletableDeferred<Unit>()
+        val resume = CompletableDeferred<Unit>()
+        val events = mutableListOf<ChatUiEvent>()
+        val stream = launch {
+            deps.chats.send(session.id, "private", emptyList()).collect { event ->
+                events += event
+                if (event is ChatUiEvent.Message && event.message.isStreaming) {
+                    partialSeen.complete(Unit)
+                    resume.await()
+                }
+            }
+        }
+        withTimeout(5_000) { partialSeen.await() }
+        deps.accounts.signOut("primary")
+        deps.accounts.signOut("secondary")
+        deps.accounts.signIn(Robolectric.buildActivity(Activity::class.java).setup().get()).getOrThrow()
+        val countAtSignOut = events.size
+        resume.complete(Unit)
+        withTimeout(5_000) { stream.join() }
+        assertTrue(stream.isCancelled)
+        assertEquals(countAtSignOut, events.size)
+        assertTrue(deps.chats.sessions().first().isEmpty())
+        assertTrue(deps.chats.messages(session.id).first().isEmpty())
+    }
+
+    @Test fun switchingAccountsDoesNotEraseOrInvalidateAnExistingDemoStream() = runBlocking {
+        val deps = FakeUiDependencies(CatalogScenario.NORMAL)
+        val session = deps.chats.createSession("demo-chat")
+        val partialSeen = CompletableDeferred<Unit>()
+        val resume = CompletableDeferred<Unit>()
+        val events = mutableListOf<ChatUiEvent>()
+        val stream = launch {
+            deps.chats.send(session.id, "hello", emptyList()).collect { event ->
+                events += event
+                if (event is ChatUiEvent.Message && event.message.isStreaming && !partialSeen.isCompleted) {
+                    partialSeen.complete(Unit)
+                    resume.await()
+                }
+            }
+        }
+        withTimeout(5_000) { partialSeen.await() }
+        deps.accounts.switchTo("secondary")
+        assertTrue(deps.chats.sessions().first().isEmpty())
+        deps.accounts.switchTo("primary")
+        resume.complete(Unit)
+        withTimeout(5_000) { stream.join() }
+        assertTrue(!stream.isCancelled)
+        assertTrue(events.any { it is ChatUiEvent.Message && !it.message.isStreaming && it.message.role == "model" })
+        assertEquals(2, deps.chats.messages(session.id).first().size)
+    }
+
 }

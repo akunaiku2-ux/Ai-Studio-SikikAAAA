@@ -9,6 +9,7 @@ import androidx.credentials.GetCredentialRequest
 import androidx.credentials.exceptions.GetCredentialCancellationException
 import androidx.credentials.exceptions.GetCredentialException
 import androidx.credentials.exceptions.GetCredentialProviderConfigurationException
+import androidx.room.withTransaction
 import app.aistudio.mobile.contract.Account
 import app.aistudio.mobile.contract.AccountRepository
 import app.aistudio.mobile.contract.AuthContext
@@ -28,6 +29,8 @@ import com.google.android.gms.common.api.Scope
 import com.google.android.gms.tasks.Task
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.currentCoroutineContext
+import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.suspendCancellableCoroutine
@@ -134,8 +137,14 @@ class AccountRepositoryImpl(
      */
     private suspend fun activateAccount(entity: AccountEntity) {
         if (db.accountDao().getActive()?.id != entity.id) onAccountStateReset()
-        db.accountDao().clearActive()
-        db.accountDao().upsert(entity)
+        // Atomik (Issue #182/D38): pindah flag aktif + tulis baris akun dalam
+        // satu transaksi — batal di tengah tidak meninggalkan keadaan tanpa
+        // akun aktif yang tak disengaja.
+        db.withTransaction {
+            db.accountDao().clearActive()
+            db.accountDao().upsert(entity)
+            currentCoroutineContext().ensureActive()
+        }
     }
 
     override suspend fun signOut(accountId: String) {
@@ -145,14 +154,23 @@ class AccountRepositoryImpl(
         // kembali baris milik akun yang sedang dihapus.
         onAccountStateReset()
         secureStore.clearAccount(accountId)
-        db.sessionDao().deleteForAccount(accountId)
-        db.messageDao().deleteForAccount(accountId)
-        db.artifactDao().deleteForAccount(accountId)
-        db.templateDao().deleteForAccount(accountId)
-        db.templateDao().deleteTombstonesForAccount(accountId)
-        db.syncDao().deleteForAccount(accountId)
-        db.modelDao().deleteForAccount(accountId)
-        db.accountDao().deleteById(accountId)
+        // Atomik (Issue #182/D38): seluruh penghapusan data akun dalam satu
+        // transaksi — batal/gagal/proses mati di tengah menggugurkan semua
+        // (rollback), tidak ada sisa setengah akun yang tertinggal yatim
+        // (termasuk pasangan templat+tombstone akun ini). Reset state berjalan
+        // dan pembersihan SecureStore tetap di luar transaksi: keduanya bukan
+        // penulisan Room dan urutannya disyaratkan di atas.
+        db.withTransaction {
+            db.sessionDao().deleteForAccount(accountId)
+            db.messageDao().deleteForAccount(accountId)
+            db.artifactDao().deleteForAccount(accountId)
+            db.templateDao().deleteForAccount(accountId)
+            db.templateDao().deleteTombstonesForAccount(accountId)
+            db.syncDao().deleteForAccount(accountId)
+            db.modelDao().deleteForAccount(accountId)
+            db.accountDao().deleteById(accountId)
+            currentCoroutineContext().ensureActive()
+        }
         if (wasActive) {
             val nextId = db.accountDao().firstId()
             if (nextId != null) switchTo(nextId)
@@ -229,8 +247,6 @@ class AccountRepositoryImpl(
             null
         }
     }
-
-    fun webClientId(): String = WebClientIdResolver.resolve(secureStore)
 
     private suspend fun authorizeDrive(hostActivity: Activity?, mode: DriveScopeMode): String? {
         val scopeUrl = when (mode) {

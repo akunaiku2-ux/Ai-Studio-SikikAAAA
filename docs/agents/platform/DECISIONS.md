@@ -626,3 +626,279 @@ Tes: `artifactsOf_scopedToActiveAccountAndFollowsSwitch`,
 `export_unknownSession_throwsNotFound`,
 `export_withoutActiveAccount_throws`,
 `export_ownerSession_succeedsWithoutTmpLeftovers`.
+
+## D35 — Penutupan Live berbatas waktu; startup batal membersihkan kanal (Issue #107, C.5.8)
+
+Dua celah siklus hidup dari inspeksi UI: (1) `start()` memperoleh
+kanal inti lalu `begin()` sebelum kembali — kegagalan/batal di
+antara keduanya membuat UI tak punya pegangan untuk menutup
+kanal yang sudah diperoleh; (2) `close()` memanggil
+`coreChannel.close()` dalam `NonCancellable` sebelum membatalkan
+scope — transport yang tak pernah kembali menahan close()
+selamanya dan menunda pembatalan worker.
+
+Keputusan (platform saja): bagian pasca-akuisisi `start()`
+dibungkus try/catch — pada kegagalan apa pun (CancellationException
+termasuk) sesi-bidang dibersihkan dan sesi ditutup dalam
+`NonCancellable` sebelum kegagalan diteruskan apa adanya.
+Penutupan transport di `close()` kini berbatas 3 detik: close inti
+berjalan sebagai job IO terpisah di scope sesi dan pemanggil
+menunggunya dengan `join()` berbatas (`withTimeoutOrNull` pada
+join, bukan pada panggilan itu sendiri — timeout di sekitar
+panggilan pemblokir terbukti tetap menunggu blok selesai pada tes
+blokir-thread). Setelah batas, job dibatalkan (transport
+kooperatif berhenti; yang memblokir ditinggalkan di thread
+IO-nya), dan `scope.cancel()` berada di `finally` sehingga
+worker selalu berhenti. Urutan warisan #16.4 (transport ditutup
+sebelum scope batal, dalam NonCancellable) dipertahankan.
+
+Tes: `liveClose_boundedWhenTransportCloseDelays` (delay
+kooperatif 60 dtk), `liveClose_boundedWhenTransportCloseBlocksThread`
+(`Thread.sleep` 30 dtk di thread IO), dan
+`liveStart_cancelledDuringConnect_closesAcquiredChannel` (batal
+di tengah `liveConnect` menutup kanal yang sudah dibuat; start
+berikutnya normal) — kait fake: `liveConnectDelayMs`,
+`closeDelayMs`, `closeBlockMs`.
+
+## D36 — Delegasi sinyal aktivitas manual Live di wrapper platform (treaty 0003, Issue #176)
+
+Amandemen treaty 0003 (`0125233` rangkaian #184) menambahkan
+`LiveConfig.manualActivityDetection`, `LiveChannel.supportsManualActivity`,
+dan `beginActivity()`/`endActivity()` berdefault menolak. Sisi
+rustbridge sudah lengkap (pemetaan config, properti dari UniFFI,
+delegasi berpenjaga closed), tetapi wrapper platform
+`LiveSession` tidak men-override ketiganya — akibatnya UI selalu
+melihat `supportsManualActivity == false` dan sinyal selalu
+ditolak dari lapisan platform, meski inti mendukung.
+
+Keputusan (platform saja): `LiveSession` mendelegasikan
+`supportsManualActivity` (getter ke kanal inti) serta
+`beginActivity()`/`endActivity()` dengan penjaga `closed` yang
+sama seperti `send*` (setelah tutup: no-op); penolakan inti
+(BadRequest saat opt-in config mati) terpropagasi apa adanya.
+`FakeLiveChannel` mengimplementasikan semantik yang sama
+(tercatat per panggilan; BadRequest tanpa opt-in) dengan
+`supportsManualActivity` yang dapat diatur tes.
+`FailedLiveChannel` lokal tetap memakai default kontrak.
+
+Tes: `liveManualActivity_delegatesToCoreChannel`,
+`liveManualActivity_withoutConfigFlag_throwsBadRequest`
+(repository), `liveChannel_manualActivity_recordsWhenEnabled`,
+`liveChannel_manualActivity_throwsBadRequestWhenDisabled` (fake).
+
+## D37 — createSession atomik terhadap pembatalan (Issue #90, C.5.4)
+
+Urutan UI menerapkan templat (createSession → updateSession →
+saveDraft) memiliki jendela tak terbersihkan: pembatalan setelah
+repository menulis baris sesi tetapi sebelum ID kembali membuat
+sesi yatim yang tak dapat diidentifikasi UI untuk dihapus.
+`createSession` lama memang melakukan upsert sesi dan
+enqueue sync sebagai dua suspend terpisah tanpa penjaga.
+
+Evaluasi opsi issue: operasi atomik create-with-template/draft
+atau id-supplied pemanggil sama-sama menuntut perubahan kontrak
+(treaty) — tidak proporsional untuk satu jendela ini, karena UI
+sudah membersihkan secara terbatas (PR #88) untuk kegagalan
+setelah ID diterima. Dipilih **jaminan atomisitas di repository**
+tanpa perubahan kontrak: upsert sesi + enqueue sync kini dalam
+satu `withTransaction`, dengan `ensureActive()` di dalamnya
+setelah penulisan terakhir — pembatalan pada titik mana pun di
+dalam transaksi (termasuk jendela pasca-upsert) menggugurkan
+transaksi (rollback Room), sehingga tidak ada sesi maupun op
+sync yang tertinggal, dan pembatalan diteruskan apa adanya.
+Tidak ada sesi ter-scope lain yang disentuh; updateSession/
+saveDraft sesudahnya tetap satu upsert tunggal per panggilan.
+
+Tes: `createSession_cancelledMidFlight_leavesNoOrphan`
+(async dibatalkan sebelum selesai: tanpa sesi/antrean yatim),
+`createSession_preCancelled_throwsAndCreatesNothing`. Jendela
+pasca-upsert dicakup konstruksi transaksi + ensureActive di
+dalamnya (Room in-memory tidak menangguhkan cukup lama untuk
+disela secara deterministik dari luar).
+
+## D38 — Operasi templat dan penghapusan akun atomik dalam transaksi (Issue #182, C.5.7)
+
+Konteks: inspeksi UI atas #181 yang ter-merge — `TemplateRepositoryImpl.delete`
+menghapus override lalu upsert tombstone sebagai operasi DAO terpisah,
+dan `save` meng-upsert lalu menghapus tombstone secara terpisah pula.
+Pembatalan, galat DB, atau kematian proses di antara operasi-operasi itu
+meninggalkan keadaan setengah: menghapus bawaan yang sudah diedit dapat
+menghilangkan override tetapi gagal sebelum tombstone tertulis, sehingga
+bawaan asli muncul kembali padahal UI menerima error; pengamat Flow juga
+dapat sempat melihat bawaan asli pada jendela non-atomik itu.
+
+Keputusan: setiap operasi multi-tulis logis dalam domain ini dibungkus
+satu `db.withTransaction { ... }` dengan `ensureActive()` sebagai
+penulisan terakhir di dalamnya (pola D37):
+- `TemplateRepositoryImpl.save`: upsert override + hapus tombstone.
+- `TemplateRepositoryImpl.delete`: hapus baris akun+id + upsert tombstone
+  (khusus id bawaan).
+- `AccountRepositoryImpl.signOut`: seluruh rangkaian penghapusan data
+  akun (sesi, pesan, artefak, templat, tombstone, antrean sync, cache
+  model, baris akun) — batal/gagal di tengah menggugurkan semuanya,
+  tidak ada sisa setengah akun yang yatim. Reset state berjalan dan
+  pembersihan SecureStore tetap di luar transaksi: keduanya bukan
+  penulisan Room dan urutannya disyaratkan D25.
+- `AccountRepositoryImpl.activateAccount`: clearActive + upsert akun
+  dalam satu transaksi.
+
+Alternatif yang ditolak: mengandalkan urutan DAO + retry dari UI (tidak
+menutup jendela observasi Flow maupun kematian proses di antara
+penulisan); perubahan kontrak (atomisitas adalah urusan repository,
+seperti D37 — tidak proporsional).
+
+Tes: 8 tes baru di `PlatformRepositoriesTest` —
+`templateDelete_preCancelled_leavesOverrideIntact`,
+`templateDelete_cancelledMidFlight_leavesOverrideIntact`,
+`templateSave_preCancelled_leavesTombstoneIntact`,
+`templateSave_cancelledMidFlight_afterDelete_leavesTombstoneIntact`,
+`templateDeleteAfterEdit_noEmissionExposesOriginalBuiltin` dan
+`templateSaveAfterDelete_noEmissionExposesOriginalBuiltin` (observasi:
+tidak ada emisi yang mengekspos bawaan asli setelah edit/hapus),
+`templateOpsAcrossAccounts_interleavedStayIsolated`,
+`signOut_preCancelled_leavesAccountDataIntact`. Penyelaan deterministik
+di tengah transaksi tidak dapat dipaksakan dari luar dengan Room
+in-memory (tidak menangguhkan cukup lama) — jendela pasca-tulis pertama
+dicakup konstruksi transaksi + ensureActive di dalamnya, seperti D37.
+
+## D39 — Atomisitas multi-tulis chat/pustaka + isolasi kepemilikan sesi (Audit B.8.4 putaran 1, C.5.3/C.5.4/C.5.6)
+
+Konteks: putaran audit penuh pertama (B.8.4) atas `main` terkini
+(`87a4c59`) menemukan kelas bug yang sama dengan #90/#182 masih hidup di
+`ChatRepositoryImpl` dan `LibraryRepositoryImpl`, ditambah permukaan
+baca/tulis sesi yang belum terisolasi terhadap akun aktif (C.5.3) dan
+satu metode DAO mati. Sapuan bersih pada putaran yang sama: tanpa
+TODO/stub/WebView/println, semua catch generik terverifikasi
+(cleanup+rethrow atau fallback terdokumentasi; `CancellationException`
+selalu dilempar ulang), loop Live terikat flag `closed` + `isActive`,
+indeks Room lengkap, diagnostik lengkap per C.5.12.
+
+Perbaikan (pola transaksi D37/D38: satu `withTransaction` +
+`ensureActive()` terakhir di dalamnya):
+- `deleteSession`: enqueue op delete + hapus pesan/artefak/antrean
+  upsert/baris sesi dalam satu transaksi (sebelumnya lima penulisan
+  terpisah — batal di tengah dapat meninggalkan sesi zombie atau op
+  delete yatim).
+- `regenerate`/`editAndRerun`: pemotongan riwayat (plus suntingan pada
+  editAndRerun) + hapus artefak + reset interactionId dalam satu
+  transaksi (`clearInteractionId` dipanggil di dalam transaksi
+  pemanggilnya).
+- `updateSession`: upsert + enqueue sync dalam satu transaksi —
+  sekaligus mengoreksi catatan D37 yang menyebutnya upsert tunggal.
+- Pustaka: `importPromptAsNewSession`, `overwriteSessionFromPrompt`,
+  dan `saveConflictCopy` masing-masing satu transaksi per sesi
+  (baris sesi + pesannya, plus antrean untuk salinan konflik); jalur
+  push membungkus metadata hasil tulis remote + `clearUpsertsForSession`
+  per sesi. Panggilan jaringan tetap di luar transaksi.
+- `doSync`: `getById` suspend diangkat keluar dari `runCatching`
+  (runCatching menelan `CancellationException` pada jendela sempit itu).
+
+Isolasi kepemilikan sesi (pola D30/D34, perilaku akun lain identik
+dengan "tidak ditemukan" tanpa membocorkan keberadaan):
+- `messages(sessionId)` kini ter-scope akun aktif via `flatMapLatest`
+  atas `observeActive()` — sesi akun lain menghasilkan daftar kosong.
+- `generationFlow` (send/regenerate/editAndRerun) menolak sesi yang
+  bukan milik akun aktif *sebelum* penulisan apa pun; `regenerate`/
+  `editAndRerun` memeriksa kepemilikan sebelum pemotongan.
+- `saveDraft`/`loadDraft`/`countTokens`/`updateSession` memperlakukan
+  sesi akun lain sebagai tidak ada (draf tak tersentuh/tak terekspos;
+  hitung token jatuh ke estimasi lokal; pembaruan diabaikan diam-diam
+  seperti pola guard yang sudah ada).
+
+`MessageDao.deleteFrom` dihapus (nol pemakai di kode maupun tes;
+B.8.7 — penghapusan metode DAO tidak mengubah skema).
+
+Tes: 13 tes baru di `PlatformRepositoriesTest` —
+`deleteSession_preCancelled_leavesSessionMessagesAndQueueIntact`,
+`deleteSession_cancelledMidFlight_leavesEverythingIntact`,
+`updateSession_preCancelled_leavesTitleAndQueueUnchanged`,
+`regenerate_preCancelled_leavesHistoryIntact`,
+`editAndRerun_preCancelled_leavesMessagesIntact`,
+`importJson_preCancelled_createsNothing`,
+`importJson_cancelledMidFlight_createsNothing`,
+`sync_preCancelled_leavesLocalSessionsUnchanged`,
+`messages_otherAccountSession_hiddenUntilSwitch`,
+`send_otherAccountSession_throwsNotFoundAndAppendsNothing`,
+`draft_otherAccountSession_isolated`,
+`countTokens_otherAccountSession_estimatesDraftOnly`,
+`updateSession_otherAccountSession_ignored`. Penyelaan deterministik
+di tengah transaksi Room in-memory tetap dicakup konstruksi transaksi
++ ensureActive (seperti D37/D38).
+
+## D40 — Higiene workflow & katalog dari audit putaran 2 (B.8.4, C.8.3)
+
+Konteks: putaran audit kedua (Treaty/dokumen/CI) atas `main` hasil D39.
+Bersih terverifikasi: `Contract.kt` terakhir disentuh treaty 0003
+(`3693ce1`, PR #184) — tidak ada commit platform yang mengubah kontrak;
+DECISIONS D1–D39 berurutan tanpa lompatan; versi di `RESEARCH.md` cocok
+katalog dan wrapper aktual (AGP 8.13.2, Gradle 8.14.8, Kotlin/KSP
+2.2.20[-2.0.4], Room 2.8.5, CameraX 1.7.0, Hilt 2.56.2, BOM 2026.06.01);
+`android-build.yml` memenuhi C.8.1 (pemicu push-main/PR-main dengan
+paths lengkap, concurrency cancel-in-progress, setup-gradle@v4 +
+rust-cache@v2 tanpa cache ganda, debug di PR / release+R8 di push,
+verifikasi arm64 + smoke-check dex + ukuran APK, skema Room otomatis,
+secret-scan gitleaks); `ownership-guard.yml` dan `CODEOWNERS` cocok
+tabel B.2; `README.md`/`README_SETUP_GCP.md` lengkap per C.9;
+BuildConfig `GOOGLE_WEB_CLIENT_ID` berantai gradle-prop → local.properties
+→ env → kosong (C.2.3); rilis minify+shrink aktif (C.4).
+
+Temuan (minor, higiene) dan perbaikan:
+- Langkah "Diagnose assemble output" di `android-build.yml` ber-`if:
+  always()` sehingga menjalankan dua invokasi Gradle ekstra pada setiap
+  run — bertentangan dengan maksud D24 (dibatasi `failure()`, hemat
+  kuota C.8.3) yang tercatat di BACKLOG tetapi tak pernah benar-benar
+  diterapkan. Diubah ke `if: failure()`; langkah komentar diagnostik PR
+  yang membaca log-nya sama-sama hanya berjalan saat gagal.
+- Dua entri katalog `gradle/libs.versions.toml` tanpa pemakai di modul
+  mana pun (terverifikasi dengan menyapu semua `build.gradle.kts`):
+  `androidx-compose-ui` dan `androidx-junit` beserta kunci versinya
+  `androidxJunit` — dihapus (B.8.7). Modul UI memperoleh Compose lewat
+  BOM di katalognya sendiri; tes platform/app memakai Robolectric +
+  androidx.test:core.
+
+## D41 — Penghapusan dua helper mati (Audit B.8.4 putaran 3, B.8.7)
+
+Konteks: putaran audit ketiga menyapu sudut yang belum disentuh dua
+putaran sebelumnya — metode default kontrak (hanya `beginActivity`/
+`endActivity` treaty 0003, keduanya sudah dioverride platform),
+fungsi platform tanpa pemanggil di seluruh modul (termasuk UI dan
+tes), cakupan field codec terhadap kelas kontrak, bahasa pesan error,
+aturan backup, dan rantai migrasi Room. Sisanya bersih: codec
+menjangkau seluruh field `Part`/`RunSettings`/`ToolsConfig`/
+`UsageInfo`/`Citation` dengan tes round-trip, semua pesan error
+berbahasa Indonesia, tidak ada `Log` dan tidak ada pola rahasia di
+kode, backup tertutup total, rantai migrasi 1→2→3→4 lengkap.
+
+Dihapus (nol pemakai terverifikasi di main, tes, dan modul UI):
+- `AuthProvider.activeAuth()` — kemudahan yang tak pernah dipanggil;
+  pemakai selalu memakai `activeAccountId()` + `authFor(id)` sendiri.
+- `AccountRepositoryImpl.webClientId()` — metode publik di luar
+  antarmuka kontrak tanpa pemanggil; resolusi client ID tetap lewat
+  `WebClientIdResolver` langsung di titik pakai dan factory.
+
+Dipertahankan dengan sengaja: `PlatformFactory.setOnboardingWebClientId`
+— titik tulis API publik untuk jalur fallback onboarding C.2.3 yang
+konsumennya adalah layar onboarding UI (backlog UI #12); bukan kode
+mati melainkan permukaan integrasi antarmuka yang disediakan treaty.
+
+## D42 — Penghapusan dua impor tak terpakai (Audit B.8.4 putaran 4, B.8.7)
+
+Konteks: putaran audit keempat memetakan seluruh daftar perilaku C.7
+ke tes yang ada (pemetaan RunSettings, isolasi multi-akun, parsial
+saat batal, migrasi 1→2/2→3/3→4, konflik sinkron, pemetaan error,
+retry 401, draf bertahan, ekstraksi artefak, enkripsi kunci, graf
+Hilt `:app` — semua terpetakan), menyapu impor tak terpakai di kode
+utama dan tes, serta disiplin threading: tanpa `GlobalScope`, tanpa
+operator `!!`, tanpa `runBlocking`/`Thread.sleep` di kode produksi,
+dispatcher IO untuk kerja blokir. Sapuan impor menemukan tepat dua
+impor tak terpakai di kode utama (nol di tes):
+
+- `kotlinx.coroutines.flow.StateFlow` di `LibraryRepositoryImpl`
+  (nama tipe tak pernah muncul; yang dipakai `MutableStateFlow` +
+  `asStateFlow()`).
+- `kotlinx.coroutines.flow.flow` di `LiveRepositoryImpl` (builder
+  `flow {}` tak dipakai; yang dipakai `flowOf`).
+
+Keduanya dihapus. Perilaku tak berubah; keputusan ini menutup kelas
+temuan impor-tak-terpakai secara terverifikasi-habis untuk kode
+platform saat ini.

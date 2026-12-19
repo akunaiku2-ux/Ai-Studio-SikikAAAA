@@ -14,10 +14,12 @@ import app.aistudio.mobile.platform.data.db.AiStudioDatabase
 import app.aistudio.mobile.platform.data.db.ChatMessageEntity
 import app.aistudio.mobile.platform.data.db.ChatSessionEntity
 import app.aistudio.mobile.platform.data.db.SyncOpEntity
+import androidx.room.withTransaction
 import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.currentCoroutineContext
+import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableStateFlow
-import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
@@ -86,10 +88,9 @@ class LibraryRepositoryImpl(
         // mengarahkan ke impor/ekspor JSON manual; antrean sync
         // dipertahankan apa adanya (diproses bila pengguna menautkan
         // ulang Drive dengan scope penuh).
+        val storedScopeMode = db.accountDao().getById(accountId)?.driveScopeMode
         val scopeMode = runCatching {
-            DriveScopeMode.valueOf(
-                db.accountDao().getById(accountId)?.driveScopeMode ?: DriveScopeMode.FULL_DRIVE.name,
-            )
+            DriveScopeMode.valueOf(storedScopeMode ?: DriveScopeMode.FULL_DRIVE.name)
         }.getOrDefault(DriveScopeMode.FULL_DRIVE)
         if (scopeMode == DriveScopeMode.DRIVE_FILE_ONLY) {
             throw IllegalStateException(
@@ -155,14 +156,19 @@ class LibraryRepositoryImpl(
                     fileNameFor(session.title),
                     promptFromSession(session),
                 )
-                db.sessionDao().upsert(
-                    session.copy(
-                        driveFileId = meta.id,
-                        driveModifiedTimeIso = meta.modifiedTimeIso,
-                        syncPending = false,
-                    ),
-                )
-                db.syncDao().clearUpsertsForSession(accountId, session.id)
+                // Atomik (D39): metadata hasil tulis remote + pembersihan
+                // antrean upsert dalam satu transaksi per sesi.
+                db.withTransaction {
+                    db.sessionDao().upsert(
+                        session.copy(
+                            driveFileId = meta.id,
+                            driveModifiedTimeIso = meta.modifiedTimeIso,
+                            syncPending = false,
+                        ),
+                    )
+                    db.syncDao().clearUpsertsForSession(accountId, session.id)
+                    currentCoroutineContext().ensureActive()
+                }
             }
         }
     }
@@ -218,8 +224,14 @@ class LibraryRepositoryImpl(
             extraJson = prompt.extraJson,
             syncPending = false,
         )
-        db.sessionDao().upsert(entity)
-        insertMessagesFromPrompt(entity, prompt)
+        // Atomik (D39): baris sesi + seluruh pesannya dalam satu transaksi —
+        // batal/gagal di tengah impor/penarikan tidak meninggalkan sesi
+        // dengan riwayat terpotong sebagian.
+        db.withTransaction {
+            db.sessionDao().upsert(entity)
+            insertMessagesFromPrompt(entity, prompt)
+            currentCoroutineContext().ensureActive()
+        }
         return entity
     }
 
@@ -238,9 +250,15 @@ class LibraryRepositoryImpl(
             extraJson = prompt.extraJson,
             syncPending = false,
         )
-        db.sessionDao().upsert(updated)
-        db.messageDao().deleteForSession(local.id)
-        insertMessagesFromPrompt(updated, prompt)
+        // Atomik (D39): penimpaan sesi + penggantian seluruh pesannya dalam
+        // satu transaksi — kegagalan di antara hapus dan sisip pesan tidak
+        // lagi dapat meninggalkan sesi kosong.
+        db.withTransaction {
+            db.sessionDao().upsert(updated)
+            db.messageDao().deleteForSession(local.id)
+            insertMessagesFromPrompt(updated, prompt)
+            currentCoroutineContext().ensureActive()
+        }
     }
 
     private suspend fun saveConflictCopy(local: ChatSessionEntity) {
@@ -253,21 +271,26 @@ class LibraryRepositoryImpl(
             syncPending = false,
             updatedAtMillis = System.currentTimeMillis(),
         )
-        db.sessionDao().upsert(copy)
-        for (message in db.messageDao().listForSession(local.id)) {
-            db.messageDao().upsert(
-                message.copy(id = UUID.randomUUID().toString(), sessionId = copyId),
+        // Atomik (D39): salinan konflik + seluruh pesannya + antrean sync-nya
+        // dalam satu transaksi — tidak ada salinan terpotong yang terlihat.
+        db.withTransaction {
+            db.sessionDao().upsert(copy)
+            for (message in db.messageDao().listForSession(local.id)) {
+                db.messageDao().upsert(
+                    message.copy(id = UUID.randomUUID().toString(), sessionId = copyId),
+                )
+            }
+            // Salinan konflik ikut antrean agar pada sinkron berikutnya ia menjadi berkasnya sendiri.
+            db.syncDao().enqueue(
+                SyncOpEntity(
+                    accountId = local.accountId,
+                    kind = "upsert",
+                    sessionId = copyId,
+                    createdAtMillis = System.currentTimeMillis(),
+                ),
             )
+            currentCoroutineContext().ensureActive()
         }
-        // Salinan konflik ikut antrean agar pada sinkron berikutnya ia menjadi berkasnya sendiri.
-        db.syncDao().enqueue(
-            SyncOpEntity(
-                accountId = local.accountId,
-                kind = "upsert",
-                sessionId = copyId,
-                createdAtMillis = System.currentTimeMillis(),
-            ),
-        )
     }
 
     private suspend fun insertMessagesFromPrompt(session: ChatSessionEntity, prompt: StudioPrompt) {

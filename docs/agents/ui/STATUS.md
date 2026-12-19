@@ -46,3 +46,13 @@ PR #117 membuat pembacaan impor JSON responsif terhadap pembatalan di antara pan
 
 ### Katalog templat setelah Platform #181
 Fake debug menyimulasikan daftar bawaan, override dan tombstone per akun serta penghapusan state lokal saat sign-out; daftar kosong tanpa bawaan hanya dipakai sebagai fixture uji eksplisit. Data bawaan demo dipelihara terpisah dari Platform dan dapat menyimpang; fake dalam memori bukan bukti migrasi Room, persistensi, transaksi, atau perilaku operasi yang masih berjalan saat sign-out. Risiko atomisitas repository Platform dilacak di #182. Pengujian Compose/Robolectric tidak menggantikan pengujian perangkat.
+
+
+### Tindak lanjut stream fake dan Live
+Fake chat kini menolak event lanjutan dan penyimpanan respons dari stream yang melewati sign-out akun, termasuk setelah akun demo yang sama masuk kembali; pergantian akun saja tidak menghapus data. Ini pengujian fake, bukan jaminan sinkronisasi operasi provider nyata atau pembatalan seluruh operasi sign-out. Amandemen Treaty 0003 sudah ada, tetapi implementasi LiveSession Platform belum meneruskan kapabilitas manual; UI tidak mengiklankan interupsi manual sampai alur itu tersedia (#176).
+
+### Kelanjutan Live setelah Platform #190
+Wrapper Live Platform kini meneruskan sinyal aktivitas manual. Namun pembacaan kode menemukan mikrofon masih mengirim PCM terus-menerus dan `beginActivity` belum mengelola flush/supresi audio; tindak lanjut dicatat pada #176, sehingga opt-in manual belum diekspos UI. UI juga menolak event Live yang tiba setelah pembatalan meskipun sumber tidak kooperatif; tes menggambarkan race lokal, bukan pembuktian transport, server atau perangkat fisik. PR Platform #192 menangani risiko transaksi templat #182; status dan tesnya perlu dipakai pada audit berikutnya.
+
+### Stream chat setelah Stop
+UI menolak event stream chat yang kembali setelah coroutine operasi dibatalkan, sambil mempertahankan respons parsial yang sudah diterima. Tes memakai sumber yang sengaja tidak kooperatif. Permintaan stop ke repository dikirim sebelum menunggu stream selesai, sehingga sumber yang mengabaikan pembatalan tidak menghalangi sinyal stop; kontrol tetap menunggu cleanup sebelum mengizinkan operasi berikutnya. Ini bukan jaminan rollback server, pembatalan provider, atau penyelesaian sumber yang macet.

@@ -293,9 +293,67 @@ uji 7 hari), AGP 9.5 treaty (Issue #29), instrumentasi emulator (B-7).
       kepemilikan sesi (pola D30), ZIP atomik tmp→rename, aman
       terhadap pergantian akun di tengah jalan. 7 tes baru (D34).
 
+## Lanjutan — Issue #107: close Live berbatas + startup batal (C.5.8)
+
+- [x] Pasca-akuisisi `start()` dibersihkan pada kegagalan/batal;
+      `close()` transport berbatas 3 dtk di IO+NonCancellable
+      (termasuk transport pemblokir thread), `scope.cancel()` di
+      `finally`. 3 tes baru: delay kooperatif, blokir thread,
+      batal saat connect (D35).
+
+## Lanjutan — Issue #176 / treaty 0003: aktivitas manual Live (C.5.8)
+
+- [x] `LiveSession` mendelegasikan `supportsManualActivity` +
+      `beginActivity`/`endActivity` (penjaga closed); fake
+      mengimplementasikan pencatatan + penolakan tanpa opt-in.
+      2 tes repository + 2 tes fake (D36).
+
+## Lanjutan — Issue #90: createSession atomik batal (C.5.4)
+
+- [x] Upsert sesi + enqueue sync dalam satu transaksi +
+      `ensureActive()` di dalamnya: batal sebelum ID kembali =
+      rollback penuh, tanpa sesi/op yatim. 2 tes baru (D37).
+
 ## Lanjutan — Issue #130: cleanup MediaStore (C.5.9)
 
 - [x] Baris pending dihapus pada kegagalan stream/tulis/
       publikasi; hasil `update` divalidasi =1; jalur berkas
       eksternal menghapus parsial. Tes provider palsu:
       sukses, stream null, tulis gagal, update=0 (D32).
+
+## Lanjutan — Issue #182: atomisitas operasi templat (C.5.7)
+
+- [x] `save`/`delete` templat dalam satu transaksi Room +
+      `ensureActive()`; penghapusan data akun `signOut` dan
+      `activateAccount` sekelas ikut ditransaksikan. 8 tes baru:
+      batal pra-jalan & di tengah, observasi tanpa emisi bawaan
+      asli, interleaving lintas akun, signOut batal utuh (D38).
+
+## Lanjutan — Audit B.8.4 putaran 1: atomisitas chat/pustaka + isolasi sesi (C.5.3/C.5.4/C.5.6)
+
+- [x] `deleteSession`, pemotongan `regenerate`/`editAndRerun`,
+      `updateSession`, impor/penimpaan/salinan-konflik pustaka, dan
+      metadata push kini satu transaksi Room per operasi/sesi
+      (+ `ensureActive()`); `getById` di `doSync` keluar dari
+      `runCatching`. Isolasi kepemilikan sesi dilengkapi:
+      `messages()` ter-scope akun aktif, send/regenerate/edit menolak
+      sesi akun lain sebagai tidak ditemukan, draf/countTokens/update
+      mengabaikan sesi akun lain. `MessageDao.deleteFrom` dihapus.
+      13 tes baru (D39).
+- [x] Putaran audit 2 (Treaty/dokumen/CI) atas `main` hasil D39:
+      kontrak bersih sejak treaty 0003, DECISIONS berurutan, versi
+      cocok, workflow/README lengkap. Temuan minor diperbaiki:
+      langkah diagnostik CI `always()` → `failure()` (maksud D24),
+      entri katalog mati `androidx-compose-ui` + `androidx-junit`
+      dihapus (D40).
+- [x] Putaran audit 3 atas `main` hasil D40 (sudut baru: default
+      kontrak, pemakaian fungsi, codec, pesan error, backup, migrasi)
+      — bersih kecuali dua helper mati yang dihapus
+      (`AuthProvider.activeAuth`, `AccountRepositoryImpl.webClientId`)
+      (D41). `setOnboardingWebClientId` dipertahankan sebagai API UI.
+- [x] Putaran audit 4 atas `main` hasil D41 (pemetaan C.7, threading,
+      sapuan impor) — bersih kecuali dua impor tak terpakai di kode
+      utama, dihapus; sapuan impor tes nol kandidat (D42).
+- [ ] Putaran audit 5 dan 6 atas `main` hasil D42 — wajib **dua
+      putaran berturut-turut tanpa temuan** (B.8.4) sebelum
+      konvergensi akhir; hitungan bersih dimulai dari putaran 5.

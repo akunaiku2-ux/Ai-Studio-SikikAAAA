@@ -29,6 +29,7 @@ import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.NonCancellable
 import kotlinx.coroutines.currentCoroutineContext
+import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.emitAll
 import kotlinx.coroutines.flow.flatMapLatest
@@ -63,8 +64,28 @@ class ChatRepositoryImpl(
             }
         }
 
+    // Isolasi per akun (C.5.3/D39): pesan sesi milik akun lain tidak pernah
+    // terekspos ke akun aktif — id sesi basi dari daftar akun lama
+    // menghasilkan daftar kosong, sama seperti sesi yang tidak ditemukan.
+    @OptIn(ExperimentalCoroutinesApi::class)
     override fun messages(sessionId: String): Flow<List<ChatMessage>> =
-        db.messageDao().observeForSession(sessionId).map { list -> list.map { it.toDomain() } }
+        db.accountDao().observeActive().flatMapLatest { account ->
+            if (account == null) {
+                flowOf(emptyList())
+            } else {
+                flow {
+                    val owned = db.sessionDao().getById(sessionId)?.accountId == account.id
+                    if (owned) {
+                        emitAll(
+                            db.messageDao().observeForSession(sessionId)
+                                .map { list -> list.map { it.toDomain() } },
+                        )
+                    } else {
+                        emit(emptyList())
+                    }
+                }
+            }
+        }
 
     override suspend fun createSession(model: String): ChatSession {
         val accountId = authProvider.activeAccountId()
@@ -80,13 +101,24 @@ class ChatRepositoryImpl(
             tools = ToolsConfig(),
             updatedAtMillis = now,
         )
-        db.sessionDao().upsert(entity)
-        enqueueUpsert(accountId, entity.id)
+        // Atomik terhadap pembatalan (Issue #90/D37): baris sesi dan antrean
+        // sync dibuat dalam satu transaksi; ensureActive di dalamnya membuat
+        // pembatalan yang tiba setelah upsert tetapi sebelum ID kembali
+        // menggugurkan seluruh transaksi (rollback) — tidak ada sesi yatim
+        // yang ID-nya tak pernah sampai ke UI untuk dibersihkan. Pembatalan
+        // setelah ID diterima UI tetap ditangani cleanup UI (PR #88).
+        db.withTransaction {
+            db.sessionDao().upsert(entity)
+            enqueueUpsert(accountId, entity.id)
+            currentCoroutineContext().ensureActive()
+        }
         return entity.toDomain()
     }
 
     override suspend fun updateSession(session: ChatSession) {
         val existing = db.sessionDao().getById(session.id) ?: return
+        // Isolasi per akun (C.5.3/D39): sesi akun lain tidak disentuh.
+        if (existing.accountId != authProvider.activeAccountId()) return
         // interactionId stateful terikat pada (mode Interactions, model) yang menciptakannya:
         // perubahan salah satu berarti request berikutnya harus memulai interaksi baru
         // dengan riwayat lengkap, bukan meneruskan ID basi (Issue #44).
@@ -103,8 +135,13 @@ class ChatRepositoryImpl(
             updatedAtMillis = System.currentTimeMillis(),
             syncPending = if (existing.driveFileId != null) true else existing.syncPending,
         )
-        db.sessionDao().upsert(updated)
-        enqueueUpsert(existing.accountId, existing.id)
+        // Atomik (D39): upsert baris sesi + antrean sync dalam satu transaksi
+        // (koreksi atas catatan D37 yang menyebut updateSession satu upsert).
+        db.withTransaction {
+            db.sessionDao().upsert(updated)
+            enqueueUpsert(existing.accountId, existing.id)
+            currentCoroutineContext().ensureActive()
+        }
     }
 
     override suspend fun deleteSession(sessionId: String) {
@@ -112,21 +149,29 @@ class ChatRepositoryImpl(
         // Isolasi per akun (C.5.3): hanya sesi milik akun aktif yang boleh
         // dihapus — id sesi akun lain (mis. dari daftar basi) tidak disentuh.
         if (existing.accountId != authProvider.activeAccountId()) return
-        if (existing.driveFileId != null) {
-            db.syncDao().enqueue(
-                SyncOpEntity(
-                    accountId = existing.accountId,
-                    kind = "delete",
-                    sessionId = existing.id,
-                    driveFileId = existing.driveFileId,
-                    createdAtMillis = System.currentTimeMillis(),
-                ),
-            )
+        // Atomik (D39): antrean delete + penghapusan pesan/artefak/antrean
+        // upsert/baris sesi dalam satu transaksi — batal/gagal di tengah
+        // menggugurkan semuanya, tidak ada sesi zombie (pesan hilang, sesi
+        // tersisa) maupun op delete yatim yang menghapus berkas remote
+        // untuk sesi lokal yang masih ada.
+        db.withTransaction {
+            if (existing.driveFileId != null) {
+                db.syncDao().enqueue(
+                    SyncOpEntity(
+                        accountId = existing.accountId,
+                        kind = "delete",
+                        sessionId = existing.id,
+                        driveFileId = existing.driveFileId,
+                        createdAtMillis = System.currentTimeMillis(),
+                    ),
+                )
+            }
+            db.messageDao().deleteForSession(sessionId)
+            db.artifactDao().deleteForSession(sessionId)
+            db.syncDao().clearUpsertsForSession(existing.accountId, sessionId)
+            db.sessionDao().deleteById(sessionId)
+            currentCoroutineContext().ensureActive()
         }
-        db.messageDao().deleteForSession(sessionId)
-        db.artifactDao().deleteForSession(sessionId)
-        db.syncDao().clearUpsertsForSession(existing.accountId, sessionId)
-        db.sessionDao().deleteById(sessionId)
     }
 
     override fun send(sessionId: String, text: String, attachments: List<Part>): Flow<ChatUiEvent> =
@@ -138,13 +183,26 @@ class ChatRepositoryImpl(
         val all = db.messageDao().listForSession(sessionId)
         val index = all.indexOfFirst { it.id == messageId }
         if (index < 0) throw IllegalStateException("Pesan tidak ada di sesi ini.")
+        // Isolasi per akun (C.5.3/D39): pemotongan hanya untuk sesi milik
+        // akun aktif; sesi akun lain ditolak sebagai tidak ditemukan.
+        val session = db.sessionDao().getById(sessionId)
+            ?: throw IllegalStateException("Sesi tidak ditemukan.")
+        if (session.accountId != authProvider.activeAccountId()) {
+            throw IllegalStateException("Sesi tidak ditemukan.")
+        }
         val userText = all.subList(0, index)
             .lastOrNull { it.role == ROLE_USER }
             ?.let { ArtifactExtractor.textOf(it.parts) }
             ?: ""
-        all.drop(index).forEach { db.messageDao().deleteById(it.id) }
-        db.artifactDao().deleteForSession(sessionId)
-        clearInteractionId(sessionId)
+        // Atomik (D39): pemotongan riwayat + artefak + reset interactionId
+        // dalam satu transaksi — batal/gagal di tengah menggugurkan
+        // semuanya, riwayat sebelum titik cabang tetap utuh.
+        db.withTransaction {
+            all.drop(index).forEach { db.messageDao().deleteById(it.id) }
+            db.artifactDao().deleteForSession(sessionId)
+            clearInteractionId(sessionId)
+            currentCoroutineContext().ensureActive()
+        }
         emitAll(
             generationFlow(
                 sessionId = sessionId,
@@ -161,6 +219,13 @@ class ChatRepositoryImpl(
         val all = db.messageDao().listForSession(sessionId)
         val index = all.indexOfFirst { it.id == messageId }
         if (index < 0) throw IllegalStateException("Pesan tidak ada di sesi ini.")
+        // Isolasi per akun (C.5.3/D39): penyuntingan hanya untuk sesi milik
+        // akun aktif; sesi akun lain ditolak sebagai tidak ditemukan.
+        val session = db.sessionDao().getById(sessionId)
+            ?: throw IllegalStateException("Sesi tidak ditemukan.")
+        if (session.accountId != authProvider.activeAccountId()) {
+            throw IllegalStateException("Sesi tidak ditemukan.")
+        }
         var replaced = false
         val newParts = target.parts.map { part ->
             if (!replaced && part is Part.Text && !part.isThought) {
@@ -171,10 +236,15 @@ class ChatRepositoryImpl(
             }
         }
         val finalParts = if (replaced) newParts else newParts + Part.Text(newText)
-        db.messageDao().upsert(target.copy(parts = finalParts))
-        all.drop(index + 1).forEach { db.messageDao().deleteById(it.id) }
-        db.artifactDao().deleteForSession(sessionId)
-        clearInteractionId(sessionId)
+        // Atomik (D39): suntingan pesan + pemotongan riwayat sesudahnya +
+        // artefak + reset interactionId dalam satu transaksi.
+        db.withTransaction {
+            db.messageDao().upsert(target.copy(parts = finalParts))
+            all.drop(index + 1).forEach { db.messageDao().deleteById(it.id) }
+            db.artifactDao().deleteForSession(sessionId)
+            clearInteractionId(sessionId)
+            currentCoroutineContext().ensureActive()
+        }
         return generationFlow(
             sessionId = sessionId,
             appendUserMessage = false,
@@ -214,7 +284,11 @@ class ChatRepositoryImpl(
 
     override suspend fun countTokens(sessionId: String, draft: String): TokenCount {
         val session = db.sessionDao().getById(sessionId)
-            ?: return TokenCount(core.estimateTokensLocal(draft))
+        // Isolasi per akun (C.5.3/D39): riwayat sesi akun lain tidak dibaca;
+        // jatuh ke estimasi lokal draf seperti sesi yang tidak ditemukan.
+        if (session == null || session.accountId != authProvider.activeAccountId()) {
+            return TokenCount(core.estimateTokensLocal(draft))
+        }
         val auth = authProvider.authFor(session.accountId)
         val history = db.messageDao().listForSession(sessionId)
             .filter { !it.isStreaming }
@@ -240,11 +314,16 @@ class ChatRepositoryImpl(
 
     override suspend fun saveDraft(sessionId: String, draft: String) {
         val existing = db.sessionDao().getById(sessionId) ?: return
+        // Isolasi per akun (C.5.3/D39): draf sesi akun lain tidak disentuh.
+        if (existing.accountId != authProvider.activeAccountId()) return
         db.sessionDao().upsert(existing.copy(draft = draft))
     }
 
-    override suspend fun loadDraft(sessionId: String): String =
-        db.sessionDao().getById(sessionId)?.draft ?: ""
+    override suspend fun loadDraft(sessionId: String): String {
+        val session = db.sessionDao().getById(sessionId) ?: return ""
+        // Isolasi per akun (C.5.3/D39): draf sesi akun lain tidak terekspos.
+        return if (session.accountId == authProvider.activeAccountId()) session.draft else ""
+    }
 
     override fun upload(localPath: String, mimeType: String, name: String): Flow<UploadEvent> = flow {
         val accountId = authProvider.activeAccountId()
@@ -264,6 +343,12 @@ class ChatRepositoryImpl(
 
         val session = db.sessionDao().getById(sessionId)
             ?: throw IllegalStateException("Sesi tidak ditemukan.")
+        // Isolasi per akun (C.5.3/D39): generasi hanya untuk sesi milik akun
+        // aktif — id sesi akun lain (mis. daftar basi) ditolak sebagai tidak
+        // ditemukan sebelum pesan apa pun ditambahkan atas nama akun lain.
+        if (session.accountId != authProvider.activeAccountId()) {
+            throw IllegalStateException("Sesi tidak ditemukan.")
+        }
         val nowStart = System.currentTimeMillis()
         if (appendUserMessage) {
             val lastMillis = db.messageDao().listForSession(sessionId).lastOrNull()?.createdAtMillis ?: 0L
