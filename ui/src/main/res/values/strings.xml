@@ -255,4 +255,5 @@
     <string name="run_capability_unknown">Dukungan model belum terkonfirmasi. Nilai tersimpan dipertahankan.</string>
     <string name="templates_changed">Templat berubah atau tidak tersedia. Tutup dan buka kembali untuk meninjau versi terbaru; salin perubahan Anda dahulu bila perlu.</string>
     <string name="media_result_heading">Hasil media %1$d</string>
+    <string name="templates_snapshot_unavailable">Versi awal tidak dapat dipulihkan. Tutup dan buka kembali templat sebelum mengubahnya.</string>
 </resources>
