@@ -59,6 +59,7 @@ import kotlinx.coroutines.NonCancellable
 import kotlinx.coroutines.async
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.CoroutineStart
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.toList
 import kotlinx.coroutines.runBlocking
@@ -90,6 +91,9 @@ class PlatformRepositoriesTest {
     @Before
     fun setUp() {
         context = ApplicationProvider.getApplicationContext()
+        // Live can start only while the process is foregrounded.
+        val registry = ProcessLifecycleOwner.get().lifecycle as LifecycleRegistry
+        registry.currentState = Lifecycle.State.STARTED
         db = Room.inMemoryDatabaseBuilder(context, AiStudioDatabase::class.java)
             .allowMainThreadQueries()
             .build()
@@ -1012,6 +1016,44 @@ class PlatformRepositoriesTest {
         val stale = withTimeout(5_000) { pending.await() }
         assertTrue(stale.exceptionOrNull() is CoreError.Network)
         assertTrue(channel.closed)
+    }
+
+    @Test
+    fun liveStart_alreadyBackgroundedNeverConnects() = runBlocking {
+        seedActiveAccount()
+        val app = context.applicationContext as Application
+        shadowOf(app).grantPermissions(Manifest.permission.RECORD_AUDIO)
+        val registry = ProcessLifecycleOwner.get().lifecycle as LifecycleRegistry
+        registry.handleLifecycleEvent(Lifecycle.Event.ON_STOP)
+        val repo = LiveRepositoryImpl(context, fake, AuthProvider(db, secure))
+        try {
+            repo.start(LiveConfig(model = "fake-smart"))
+            fail("Live tidak boleh dimulai saat aplikasi berada di latar")
+        } catch (_: CoreError.Network) { }
+        assertEquals(null, fake.lastLiveChannel)
+    }
+
+    @Test
+    fun liveStart_fromIoRegistersLifecycleOnMainThread() = runBlocking {
+        seedActiveAccount()
+        val app = context.applicationContext as Application
+        shadowOf(app).grantPermissions(Manifest.permission.RECORD_AUDIO)
+        val repo = LiveRepositoryImpl(context, fake, AuthProvider(db, secure))
+        val pending = async(Dispatchers.IO) { repo.start(LiveConfig(model = "fake-smart")) }
+        try {
+            withTimeout(10_000) {
+                while (!pending.isCompleted) {
+                    shadowOf(Looper.getMainLooper()).idle()
+                    delay(10)
+                }
+            }
+            val channel = pending.await()
+            assertEquals(false, fake.lastLiveChannel?.closed)
+            channel.close()
+        } finally {
+            pending.cancel()
+            repo.closeSession()
+        }
     }
 
     // Issue #90: pembuatan sesi atomik terhadap pembatalan — batal di tengah

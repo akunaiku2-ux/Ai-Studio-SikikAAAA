@@ -89,6 +89,26 @@ class LiveRepositoryImpl(
 
     override fun micLevel(): Flow<Float> = levelFlow
 
+    // ProcessLifecycleOwner enforces main-thread access. Register and inspect
+    // the state together, so an already-backgrounded process cannot start Live.
+    private suspend fun observeForeground() = withContext(NonCancellable + Dispatchers.Main.immediate) {
+        val lifecycle = ProcessLifecycleOwner.get().lifecycle
+        if (!lifecycle.currentState.isAtLeast(Lifecycle.State.STARTED)) {
+            throw CoreError.Network("Live hanya dapat dimulai saat aplikasi berada di depan.")
+        }
+        try {
+            lifecycle.addObserver(appBackgroundObserver)
+        } catch (_: Exception) {
+            runCatching { lifecycle.removeObserver(appBackgroundObserver) }
+            throw CoreError.Internal("Status latar aplikasi tidak dapat dipantau.")
+        }
+    }
+
+    private suspend fun removeBackgroundObserver() = withContext(NonCancellable + Dispatchers.Main.immediate) {
+        runCatching { ProcessLifecycleOwner.get().lifecycle.removeObserver(appBackgroundObserver) }
+        Unit
+    }
+
     @RequiresPermission(Manifest.permission.RECORD_AUDIO)
     override suspend fun start(config: LiveConfig): LiveChannel {
         val generation = sessionMutex.withLock {
@@ -96,7 +116,13 @@ class LiveRepositoryImpl(
             closeSessionLocked()
             // Observe ON_STOP even during permission/account lookup and connect.
             currentCoroutineContext().ensureActive()
-            runCatching { ProcessLifecycleOwner.get().lifecycle.addObserver(appBackgroundObserver) }
+            try {
+                observeForeground()
+                currentCoroutineContext().ensureActive()
+            } catch (e: Throwable) {
+                removeBackgroundObserver()
+                throw e
+            }
             sessionGeneration
         }
         var acquired = false
@@ -123,7 +149,7 @@ class LiveRepositoryImpl(
                 withContext(NonCancellable) {
                     sessionMutex.withLock {
                         if (sessionGeneration == generation && session == null) {
-                            runCatching { ProcessLifecycleOwner.get().lifecycle.removeObserver(appBackgroundObserver) }
+                            removeBackgroundObserver()
                         }
                     }
                 }
@@ -149,7 +175,7 @@ class LiveRepositoryImpl(
                 sessionMutex.withLock {
                     if (!adopted && session === liveSession) session = null
                     if (!adopted && sessionGeneration == generation && session == null) {
-                        runCatching { ProcessLifecycleOwner.get().lifecycle.removeObserver(appBackgroundObserver) }
+                        removeBackgroundObserver()
                     }
                     if (!adopted) runCatching { liveSession.close() }
                 }
@@ -252,7 +278,7 @@ class LiveRepositoryImpl(
     // Must run under sessionMutex so a newer session cannot start while the
     // previous one is releasing its microphone, playback, or camera.
     private suspend fun closeSessionLocked() {
-        runCatching { ProcessLifecycleOwner.get().lifecycle.removeObserver(appBackgroundObserver) }
+        removeBackgroundObserver()
         val previous = session
         session = null
         withContext(NonCancellable) { previous?.close() }
