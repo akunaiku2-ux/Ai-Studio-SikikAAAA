@@ -91,6 +91,8 @@ data class TemplateEntity(
     val systemInstruction: String?,
     val userPrompt: String,
     val settings: RunSettings,
+    /** Token revisi CAS (amandemen 0004/D47): +1 tiap mutasi berhasil. */
+    val revision: Long = 1,
 )
 
 /**
@@ -107,6 +109,8 @@ data class TemplateEntity(
 data class TemplateTombstoneEntity(
     val accountId: String,
     val templateId: String,
+    /** Revisi efektif saat tombstone (amandemen 0004/D47): penanda pernah terhapus, bukan absen polos. */
+    val revision: Long = 1,
 )
 
 @Entity(
