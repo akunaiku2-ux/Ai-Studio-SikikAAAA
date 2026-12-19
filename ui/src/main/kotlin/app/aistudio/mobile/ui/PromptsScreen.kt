@@ -100,31 +100,28 @@ private fun AccountPrompts(deps: UiDependencies, accountId: String, appliedSessi
                     }
                 }
                 item(key = "mode-chat") {
-                    NavigationDrawerItem(label = { Text(stringResource(R.string.drawer_chat)) }, selected = true,
+                    DrawerModeItem(stringResource(R.string.drawer_chat), Sym.Chat, selected = true, first = true,
                         onClick = { scope.launch { drawer.close() } })
                 }
                 item(key = "mode-live") {
-                    NavigationDrawerItem(label = { Text(stringResource(R.string.live_title)) }, selected = false,
+                    DrawerModeItem(stringResource(R.string.live_title), Sym.Live, selected = false,
                         onClick = { scope.launch { drawer.close(); navigate(StudioDestination.LIVE) } })
                 }
                 item(key = "mode-media") {
-                    NavigationDrawerItem(label = { Text(stringResource(R.string.media_title)) }, selected = false,
+                    DrawerModeItem(stringResource(R.string.media_title), Sym.Media, selected = false,
                         onClick = { scope.launch { drawer.close(); navigate(StudioDestination.MEDIA) } })
                 }
                 item(key = "mode-templates") {
-                    NavigationDrawerItem(label = { Text(stringResource(R.string.templates_title)) }, selected = false,
+                    DrawerModeItem(stringResource(R.string.templates_title), Sym.Templates, selected = false,
                         onClick = { scope.launch { drawer.close(); navigate(StudioDestination.TEMPLATES) } })
                 }
                 item(key = "mode-artifacts") {
                     val id = activeSession?.id
-                    if (id == null) TextButton(onClick = {}, enabled = false,
-                        modifier = Modifier.fillMaxWidth().heightIn(min = 56.dp)) {
-                        Text(stringResource(R.string.artifacts_title), Modifier.fillMaxWidth().padding(start = 16.dp))
-                    } else NavigationDrawerItem(label = { Text(stringResource(R.string.artifacts_title)) }, selected = false,
-                        onClick = { scope.launch { drawer.close(); openArtifacts(id) } })
+                    DrawerModeItem(stringResource(R.string.artifacts_title), Sym.Code, selected = false, enabled = id != null,
+                        onClick = { if (id != null) scope.launch { drawer.close(); openArtifacts(id) } })
                 }
                 item(key = "mode-settings") {
-                    NavigationDrawerItem(label = { Text(stringResource(R.string.settings_account)) }, selected = false,
+                    DrawerModeItem(stringResource(R.string.settings_account), Sym.Tune, selected = false, last = true,
                         onClick = { scope.launch { drawer.close(); openSettings(activeSession?.id) } })
                 }
                 item(key = "history-search") {

@@ -71,3 +71,6 @@ Jika pembacaan draf gagal, composer dan lampiran tidak diaktifkan serta draf kos
 
 ### Giliran suara Live manual
 Sesudah Platform #202 dan Rust #206, setup menawarkan mode giliran suara manual secara opt-in. UI hanya menampilkan kontrol mulai/selesai pada channel yang mengaku mendukung, mengunci aksi selama permintaan berjalan, dan mencoba mengakhiri giliran terbuka sebelum menutup sesi (berbatas waktu). Katalog mensimulasikan batas giliran tanpa mikrofon/transport. Tes fake dan Compose bukan bukti interupsi server Gemini, resumption, audio fisik, TalkBack, atau perilaku perangkat; verifikasi end-to-end tetap terbuka pada #176.
+
+### Grup mode drawer
+Mode drawer menggunakan grup tonal bersegmen dengan ikon vektor kecil yang dekoratif; tiap tujuan tetap item lazy, minimal 48 dp, dan artefak tanpa sesi aktif dinonaktifkan. Tes Compose memeriksa label, status terpilih/nonaktif, jangkauan pada layar kecil/teks 2×, dan semantik tombol. Tampilan fisik, kontras dinamis, serta TalkBack belum dibuktikan dengan tes ini.
