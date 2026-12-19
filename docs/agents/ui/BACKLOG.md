@@ -1,5 +1,7 @@
 # Backlog UI — irisan berukuran PR
 
+Snapshot baseline terbaru dan status koreksi historis ada di [AUDIT_SNAPSHOT_TERKINI.md](AUDIT_SNAPSHOT_TERKINI.md); entri lama di bawah belum seluruhnya diperbarui.
+
 Kotak dicentang hanya bila kriteria butir terbukti. `Parsial` berarti kode/dokumen tersedia, bukan kelulusan. Pemetaan bukti dan batas audit baseline PR #134 ada di [AUDIT_MASTER_PROMPT_KODE.md](AUDIT_MASTER_PROMPT_KODE.md).
 
 - [ ] Audit: `SecurityException` saat peluncuran picker JSON ditangani dan helper diuji di PR #138; uji picker SAF dan pemulihan kontrol pada perangkat masih terbuka. Periksa pemetaan galat spesifik dan aman untuk operasi media, akun, template dan lampiran.
