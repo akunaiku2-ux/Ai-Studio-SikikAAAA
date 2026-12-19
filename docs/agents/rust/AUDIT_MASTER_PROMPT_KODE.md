@@ -1,5 +1,7 @@
 # Audit Menyeluruh Kode Agen 1 (RUST) vs `MASTER_PROMPT_1_AGEN_RUST.md`
 
+> **Arsip historis:** kesimpulan di bawah untuk baseline PR #186 dan tidak membuktikan kondisi terkini; lihat [evaluasi terbaru](EVALUASI_MASTER_PROMPT_TERKINI.md) untuk temuan terbuka dan batas bukti.
+
 Dokumen ini adalah pemetaan transparan klausul-demi-klausul antara `docs/agents/rust/MASTER_PROMPT_1_AGEN_RUST.md` dan seluruh artefak milik **Agen 1 — RUST** di repositori `akunaiku2-ux/Ai-Studio-SikikAAAA` (seluruh verifikasi dijalankan di GitHub Actions; lihat juga ADR-032 & ADR-033 di [`DECISIONS.md`](./DECISIONS.md)).
 
 ## Baseline & Cakupan

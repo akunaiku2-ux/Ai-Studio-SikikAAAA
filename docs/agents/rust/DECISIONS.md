@@ -416,3 +416,10 @@
 
 - **Keputusan**: siapkan tes jaringan `live_manual_resumption_smoke_optional`, diabaikan default dan hanya berjalan pada push `main` jika key, `GEMINI_LIVE_MODEL`, serta `GEMINI_LIVE_RESUME_TEST=true` tersedia. Fault injection ber-`cfg(test)` meminta reconnect hanya setelah handle diterima; tidak ada API produksi baru. Tes mengirim frasa tetap nonrahasia, memulai giliran manual baru, memaksa reconnect, lalu meminta model mengulangi frasa tersebut. Hanya transkrip yang mengandung kedua kata dalam urutan yang benar dihitung sebagai sukses. Tes tiruan memverifikasi handle pada setup dan urutan `activityStart → audio → text → activityEnd`; tanpa handle tidak terjadi reconnect dan hasilnya tidak sukses.
 - **Batasan**: ini reconnect yang dipicu secara terkendali, bukan reproduksi seluruh kegagalan jaringan. Handle, transkripsi, atau model dapat tidak tersedia/mematuhi permintaan sehingga uji tidak konklusif; output mentah dan handle tidak dicetak. Uji Gemini nyata belum dilakukan, memakai kuota, dan tidak membuktikan mikrofon/playback atau perangkat ARM64.
+
+
+## ADR-042: Jangan ulangi POST pembuatan Interactions dan media
+
+- **Konteks**: setelah timeout atau respons 5xx, server mungkin sudah menerima dan menjalankan operasi; pengiriman ulang tanpa jaminan idempotensi berisiko membuat pekerjaan atau tagihan ganda. Ini risiko, bukan bukti adanya duplikasi pada layanan.
+- **Keputusan**: PR #235 (`9ef5654`) mengirim sekali POST pembuatan Interactions JSON maupun SSE dan media. Poll GET tetap memakai retry; resume streaming Interactions menggunakan GET tetap tersedia. Kegagalan sementara pada POST diteruskan ke pemanggil tanpa pengulangan otomatis. Ini trade-off ketahanan terhadap 429/503 demi menghindari replay ambigu; panggilan ulang manual pun bisa menduplikasi.
+- **Bukti**: tes wiremock memverifikasi satu POST per operasi pada 503; CI PR [#50506466592](https://github.com/akunaiku2-ux/Ai-Studio-SikikAAAA/actions/runs/50506466592) lulus Rust dan Android arm64/rustbridge, PR 5/5. Ini tidak membuktikan perilaku API nyata. `generateContent` non-Interactions dan SSE-nya belum tercakup keputusan ini dan memerlukan audit terpisah.
