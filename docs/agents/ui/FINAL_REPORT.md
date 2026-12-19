@@ -2,6 +2,8 @@
 
 **Definition of Done belum terpenuhi; ini bukan laporan kelulusan akhir.** Daftar bukti historis di bawah terutama mencakup perubahan hingga PR #99, bukan semua commit selanjutnya. Untuk perbandingan terkini terhadap prompt dan baseline PR #134 lihat [AUDIT_MASTER_PROMPT_KODE.md](AUDIT_MASTER_PROMPT_KODE.md); pekerjaan terbuka juga dirinci di [BACKLOG.md](BACKLOG.md).
 
+Snapshot parsial terbaru: [AUDIT_SNAPSHOT_TERKINI.md](AUDIT_SNAPSHOT_TERKINI.md); status isu dalam daftar historis di bawah perlu dicek ulang.
+
 ## Hasil yang tersedia
 
 - Master prompt tersimpan di [MASTER_PROMPT_3_AGEN_UI.md](MASTER_PROMPT_3_AGEN_UI.md); salinannya telah dibandingkan byte-per-byte dengan lampiran awal. Implementasi awal dipulihkan dari PR #1 dan digabung melalui PR #20, kemudian dilanjutkan dalam PR UI terpisah.
