@@ -79,7 +79,8 @@ class TemplateLoadRecoveryTest {
         compose.setContent { PromptTemplatesScreen(deps, onBack = {}, openChat = {}) }
         compose.onNodeWithText(text(R.string.templates_edit)).performClick()
         val title = compose.onNodeWithText(text(R.string.templates_name))
-        title.performTextClearance().performTextInput("Unsubmitted edit")
+        title.performTextClearance()
+        title.performTextInput("Unsubmitted edit")
         compose.runOnIdle { failNow.complete(Unit) }
         val dialogError = hasText(text(R.string.templates_load_failure)) and hasAnyAncestor(isDialog())
         compose.onNode(dialogError).assertIsDisplayed()
