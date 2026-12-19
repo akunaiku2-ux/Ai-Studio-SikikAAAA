@@ -62,6 +62,8 @@ class ChatLateEventTest {
         compose.onNodeWithText(text(R.string.send_chat)).performClick()
         compose.onNodeWithText("Partial before stop").assertIsDisplayed()
         compose.onNodeWithText(text(R.string.stop_chat)).performClick()
+        // The stop request must not wait for a source that ignores cancellation.
+        compose.waitUntil(10_000) { stopCalls == 1 }
         compose.runOnIdle { gate.complete(Unit) }
         compose.waitUntil(10_000) { compose.onAllNodesWithText(text(R.string.send_chat)).fetchSemanticsNodes().isNotEmpty() }
         compose.onNodeWithText("Partial before stop").assertIsDisplayed()
