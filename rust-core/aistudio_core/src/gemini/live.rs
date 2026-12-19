@@ -2158,21 +2158,39 @@ mod tests {
             let (socket, _) = listener.accept().await.unwrap();
             let mut first = accept_async(socket).await.unwrap();
             let _ = first.next().await.unwrap().unwrap();
-            first.send(Message::Text(r#"{"setupComplete":{}}"#.into())).await.unwrap();
+            first
+                .send(Message::Text(r#"{"setupComplete":{}}"#.into()))
+                .await
+                .unwrap();
             let start = first.next().await.unwrap().unwrap();
             assert!(start.to_text().unwrap().contains("activityStart"));
-            first.send(Message::Text(r#"{"sessionResumptionUpdate":{"resumable":true,"newHandle":"resume-manual"}}"#.into())).await.unwrap();
-            first.send(Message::Text(r#"{"goAway":{}}"#.into())).await.unwrap();
+            first
+                .send(Message::Text(
+                    r#"{"sessionResumptionUpdate":{"resumable":true,"newHandle":"resume-manual"}}"#
+                        .into(),
+                ))
+                .await
+                .unwrap();
+            first
+                .send(Message::Text(r#"{"goAway":{}}"#.into()))
+                .await
+                .unwrap();
             let _ = first.close(None).await;
 
             let (socket, _) = listener.accept().await.unwrap();
             let mut second = accept_async(socket).await.unwrap();
             let setup = second.next().await.unwrap().unwrap();
             let setup: Value = serde_json::from_str(setup.to_text().unwrap()).unwrap();
-            assert_eq!(setup["setup"]["sessionResumption"]["handle"], "resume-manual");
+            assert_eq!(
+                setup["setup"]["sessionResumption"]["handle"],
+                "resume-manual"
+            );
             setup_received_server.notify_one();
             resume_setup_server.notified().await;
-            second.send(Message::Text(r#"{"setupComplete":{}}"#.into())).await.unwrap();
+            second
+                .send(Message::Text(r#"{"setupComplete":{}}"#.into()))
+                .await
+                .unwrap();
             let mut frames = Vec::new();
             for _ in 0..3 {
                 let frame = second.next().await.unwrap().unwrap();
@@ -2189,20 +2207,32 @@ mod tests {
             ws_max_reconnects: 2,
             ..Default::default()
         });
-        let auth = FfiAuthContext { api_key: Some("k".to_owned()), drive_access_token: None };
+        let auth = FfiAuthContext {
+            api_key: Some("k".to_owned()),
+            drive_access_token: None,
+        };
         let live = FfiLiveConfig {
-            model: "gemini-4-live".to_owned(), voice_name: "Puck".to_owned(),
-            response_audio: true, system_instruction: None, affective_dialog: false,
-            proactive_audio: false, with_video: false, manual_activity_detection: true,
+            model: "gemini-4-live".to_owned(),
+            voice_name: "Puck".to_owned(),
+            response_audio: true,
+            system_instruction: None,
+            affective_dialog: false,
+            proactive_audio: false,
+            with_video: false,
+            manual_activity_detection: true,
         };
         let handle = connect(cfg, &auth, live, |_| {}).await.unwrap();
         handle.begin_activity().await.unwrap();
-        tokio::time::timeout(Duration::from_secs(3), setup_received.notified()).await.unwrap();
+        tokio::time::timeout(Duration::from_secs(3), setup_received.notified())
+            .await
+            .unwrap();
         handle.send_audio(vec![3, 4]).await.unwrap();
         handle.end_activity().await.unwrap();
         resume_setup.notify_one();
-        tokio::time::timeout(Duration::from_secs(3), server).await.unwrap().unwrap();
+        tokio::time::timeout(Duration::from_secs(3), server)
+            .await
+            .unwrap()
+            .unwrap();
         handle.close().await.unwrap();
     }
-
 }
