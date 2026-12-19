@@ -1012,6 +1012,12 @@ class PlatformRepositoriesTest {
             registry.handleLifecycleEvent(Lifecycle.Event.ON_START)
             registry.handleLifecycleEvent(Lifecycle.Event.ON_STOP)
             shadowOf(Looper.getMainLooper()).idle()
+            // Penutupan transport berjalan di IO (D35): tunggu sebentar alih-alih
+            // assert seketika yang balapan dengan penjadwal IO (pola sama
+            // dengan tes liveSession_closesWhenCoreStreamCompletes di atas).
+            withTimeout(5_000) {
+                while (fake.lastLiveChannel?.closed != true) delay(10)
+            }
             assertEquals(true, fake.lastLiveChannel?.closed)
             channel.close()
         }
