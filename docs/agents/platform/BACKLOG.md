@@ -366,3 +366,11 @@ uji 7 hari), AGP 9.5 treaty (Issue #29), instrumentasi emulator (B-7).
       issue terbuka milik platform. BACKLOG platform kosong — semua
       butir DoD hijau; tersisa hanya blocker eksternal terdokumentasi
       (B-1, B-2, B-6, B-7).
+
+## Lanjutan — Issue #204: UPDATE kolom untuk penulisan sesi parsial (C.5.4)
+
+- [x] `saveDraft` berupa UPDATE kolom draft ter-scope akun aktif
+      (tanpa baca snapshot); `clearInteractionId` dan kolom hasil
+      generasi `finalizeSession` sekelas. 4 tes baru:
+      judul lestari, non-resureksi pasca-signOut pemilik, batal
+      pra-jalan, draf selamat melewati finalisasi (D44).
