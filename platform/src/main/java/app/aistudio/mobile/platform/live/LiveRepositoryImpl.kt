@@ -235,6 +235,59 @@ class LiveRepositoryImpl(
         private var track: AudioTrack? = null
         private var echoCanceler: AcousticEchoCanceler? = null
         private var noiseSuppressor: NoiseSuppressor? = null
+        private val playbackLock = Any()
+        private val playbackState = PlaybackInterruptionState()
+        private val activityGate = ManualActivityGate(
+            channel = coreChannel,
+            manual = config.manualActivityDetection,
+            isClosed = { closed },
+            onBegin = {
+                synchronized(playbackLock) {
+                    playbackState.onActivityBegin()
+                    flushPlayback()
+                }
+            },
+            onEnd = { synchronized(playbackLock) { playbackState.onActivityEnd() } },
+        )
+
+        // AudioTrack.flush() only discards streaming data while paused/stopped.
+        // Call under playbackLock so a queued write cannot race the flush.
+        private fun flushPlayback() {
+            val player = track ?: return
+            runCatching {
+                player.pause()
+                player.flush()
+                if (!closed) player.play()
+            }
+        }
+
+        // Never hold playbackLock across a blocking AudioTrack write: beginActivity
+        // and close must be able to pause/flush even when the output buffer is full.
+        private suspend fun playAudioChunk(pcm: ByteArray) {
+            var offset = 0
+            val version = synchronized(playbackLock) {
+                playbackState.shouldPlayAudio()
+                playbackState.currentVersion()
+            }
+            while (offset < pcm.size && !closed && currentCoroutineContext().isActive) {
+                val written = synchronized(playbackLock) {
+                    val shouldPlay = playbackState.shouldPlayAudio()
+                    val player = track
+                    if (version != playbackState.currentVersion() || !shouldPlay || player == null || closed) {
+                        -1
+                    } else {
+                        runCatching {
+                            player.write(pcm, offset, pcm.size - offset, AudioTrack.WRITE_NON_BLOCKING)
+                        }.getOrDefault(-1)
+                    }
+                }
+                when {
+                    written < 0 -> return
+                    written == 0 -> delay(5)
+                    else -> offset += written
+                }
+            }
+        }
 
         val lastVideoFrameMillis = AtomicLong(0L)
 
@@ -246,14 +299,22 @@ class LiveRepositoryImpl(
                 try {
                     coreChannel.events.collect { event ->
                         when (event) {
-                            is LiveEvent.AudioChunk -> {
-                                val player = track
-                                if (player != null && !closed) {
-                                    runCatching { player.write(event.pcm24k, 0, event.pcm24k.size) }
-                                }
+                            is LiveEvent.AudioChunk -> playAudioChunk(event.pcm24k)
+                            is LiveEvent.Transcript -> {
+                                if (!event.fromUser) synchronized(playbackLock) { playbackState.onModelTranscript() }
+                                downstream.emit(event)
                             }
                             is LiveEvent.Interrupted -> {
-                                runCatching { track?.flush() }
+                                synchronized(playbackLock) {
+                                    flushPlayback()
+                                    playbackState.onTurnBoundary()
+                                }
+                                downstream.emit(event)
+                            }
+                            is LiveEvent.TurnComplete -> {
+                                synchronized(playbackLock) {
+                                    playbackState.onTurnBoundary()
+                                }
                                 downstream.emit(event)
                             }
                             is LiveEvent.Failed -> {
@@ -337,12 +398,13 @@ class LiveRepositoryImpl(
                 val shorts = ShortArray(minBuffer / 2)
                 val bytes = ByteArray(minBuffer)
                 while (!closed && currentCoroutineContext().isActive) {
+                    val capturedEpoch = activityGate.recordingEpoch()
                     val read = runCatching { record.read(shorts, 0, shorts.size) }.getOrDefault(-1)
                     if (read > 0) {
                         levelFlow.value = rmsLevel(shorts, read)
                         val buffer = ByteBuffer.wrap(bytes).order(ByteOrder.LITTLE_ENDIAN)
                         for (i in 0 until read) buffer.putShort(shorts[i])
-                        runCatching { coreChannel.sendAudio(bytes.copyOf(read * 2)) }
+                        runCatching { activityGate.sendCaptured(bytes.copyOf(read * 2), capturedEpoch) }
                     }
                 }
             }
@@ -391,23 +453,17 @@ class LiveRepositoryImpl(
             return (sqrt(sum / count)).toFloat().coerceIn(0f, 1f)
         }
 
-        // Aktivitas manual treaty 0003 (#176): delegasi penuh ke kanal inti —
-        // tanpa override ini wrapper mewarisi default kontrak (false + lempar
-        // BadRequest) meski inti mendukungnya. Penjaga closed mengikuti pola
-        // send* lain: setelah sesi ditutup panggilan menjadi no-op.
+        // Treaty 0003: operasi aktivitas manual harus gagal cepat setelah
+        // penutupan, termasuk ketika close transport masih dalam proses.
         override val supportsManualActivity: Boolean
             get() = coreChannel.supportsManualActivity
 
-        override suspend fun beginActivity() {
-            if (!closed) coreChannel.beginActivity()
-        }
+        override suspend fun beginActivity() = activityGate.begin()
 
-        override suspend fun endActivity() {
-            if (!closed) coreChannel.endActivity()
-        }
+        override suspend fun endActivity() = activityGate.end()
 
         override suspend fun sendAudio(pcm16k: ByteArray) {
-            if (!closed) coreChannel.sendAudio(pcm16k)
+            if (!closed) activityGate.sendAudio(pcm16k)
         }
 
         override suspend fun sendVideoFrame(jpeg: ByteArray) {
@@ -427,10 +483,12 @@ class LiveRepositoryImpl(
             runCatching { recorder?.release() }
             runCatching { echoCanceler?.release() }
             runCatching { noiseSuppressor?.release() }
-            runCatching { track?.stop() }
-            runCatching { track?.release() }
+            synchronized(playbackLock) {
+                runCatching { track?.stop() }
+                runCatching { track?.release() }
+                track = null
+            }
             recorder = null
-            track = null
             levelFlow.value = 0f
             // Channel ditutup SEBELUM scope dibatalkan dan di dalam NonCancellable,
             // agar penutupan tetap terjadi walau coroutine pemanggil sudah batal
