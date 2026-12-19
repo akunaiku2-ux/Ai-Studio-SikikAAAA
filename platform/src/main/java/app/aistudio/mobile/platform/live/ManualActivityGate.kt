@@ -34,6 +34,7 @@ internal class ManualActivityGate(
             epoch++
             active = true
         }
+        Unit
     }
 
     suspend fun end() = mutex.withLock {
@@ -46,6 +47,7 @@ internal class ManualActivityGate(
             epoch++
             onEnd()
         }
+        Unit
     }
 
     suspend fun sendCaptured(pcm: ByteArray, capturedEpoch: Long?) = mutex.withLock {
@@ -53,6 +55,7 @@ internal class ManualActivityGate(
         if (!manual || (capturedEpoch != null && active && capturedEpoch == epoch)) {
             channel.sendAudio(pcm)
         }
+        Unit
     }
 
     suspend fun sendAudio(pcm: ByteArray) = mutex.withLock {
