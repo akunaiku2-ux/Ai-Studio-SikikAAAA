@@ -263,6 +263,8 @@ private fun ColumnScope.ActiveChat(
     val sendInteraction = remember { MutableInteractionSource() }
     val stopInteraction = remember { MutableInteractionSource() }
     var draft by rememberSaveable { mutableStateOf<String?>(null) }
+    var draftLoadError by remember { mutableStateOf<Int?>(null) }
+    var draftLoading by remember { mutableStateOf(false) }
     var timeline by remember { mutableStateOf(ChatTimeline()) }
     var thinking by remember { mutableStateOf<Map<String, ThinkingObservation>>(emptyMap()) }
     var observedNow by remember { mutableLongStateOf(0L) }
@@ -312,17 +314,26 @@ private fun ColumnScope.ActiveChat(
             historyReady = true
         }
     }
-    LaunchedEffect(chats, sessionId) {
-        if (draft == null) try {
+    suspend fun loadDraftSafely() {
+        if (draft != null || draftLoading) return
+        draftLoading = true
+        draftLoadError = null
+        try {
             val loaded = chats.loadDraft(sessionId)
             coroutineContext.ensureActive()
             draft = loaded
         } catch (e: CancellationException) {
             throw e
         } catch (e: Exception) {
-            fault = e.chatError()
-            draft = ""
+            coroutineContext.ensureActive()
+            // Never replace an unreadable saved draft with an empty one.
+            draftLoadError = e.chatError()
+        } finally {
+            draftLoading = false
         }
+    }
+    LaunchedEffect(chats, sessionId) {
+        loadDraftSafely()
         // Serialize writes; cancelling an in-flight write can otherwise leave an older draft persisted.
         snapshotFlow { draft }.collect { value ->
             if (value != null) try {
@@ -416,6 +427,12 @@ private fun ColumnScope.ActiveChat(
             Text(stringResource(R.string.chat_jump_latest))
         }
     }
+    draftLoadError?.let { message ->
+        Text(stringResource(message), Modifier.padding(horizontal = 16.dp).politeStatus(), color = MaterialTheme.colorScheme.error)
+        TextButton(enabled = !draftLoading, onClick = { scope.launch { loadDraftSafely() } }) {
+            Text(stringResource(R.string.chat_retry_draft))
+        }
+    }
     val errorCode = fault ?: timeline.error?.chatError()
     errorCode?.let { Text(stringResource(it), Modifier.padding(horizontal = 16.dp).politeStatus(), color = MaterialTheme.colorScheme.error) }
     tokens?.let { TabularText(stringResource(R.string.token_count, it), Modifier.padding(horizontal = 16.dp)) }
@@ -437,7 +454,7 @@ private fun ColumnScope.ActiveChat(
         }
     }
     Row(verticalAlignment = Alignment.CenterVertically) {
-        AttachmentPicker(chats, enabled = operation == null && !stopping,
+        AttachmentPicker(chats, enabled = draft != null && operation == null && !stopping,
             onUploaded = { attachments = attachments + it }, onBusy = { uploading = it })
         TextButton(enabled = operation == null && !uploading && !stopping, onClick = openLive) {
             Text(stringResource(R.string.live_title))
@@ -466,7 +483,7 @@ private fun ColumnScope.ActiveChat(
                 }
             }) { Text(stringResource(R.string.stop_chat), Modifier.studioPressFeedback(stopInteraction)) }
         } else {
-            Button(enabled = historyReady && !uploading && !modelChanging && (!draft.isNullOrBlank() || attachments.isNotEmpty()),
+            Button(enabled = draft != null && historyReady && !uploading && !modelChanging && (!draft.isNullOrBlank() || attachments.isNotEmpty()),
                 interactionSource = sendInteraction, onClick = {
                 val text = draft.orEmpty()
                 val files = attachments
