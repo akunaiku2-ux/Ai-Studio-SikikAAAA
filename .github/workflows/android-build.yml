@@ -666,7 +666,7 @@ jobs:
           grep -E "AndroidRuntime|FATAL EXCEPTION" emulator-evidence/logcat-full.txt | head -n 100 > emulator-evidence/logcat-fatal.txt || true
           grep -E "TotalTime|WaitTime" emulator-evidence/cold-start.txt | while IFS= read -r line; do echo "::notice::coldstart: $line"; done || true
           head -n 12 emulator-evidence/logcat-fatal.txt | while IFS= read -r line; do echo "::error::logcat: $line"; done || true
-          grep -E "FAILURE|FAILED|What went wrong|error:|AssertionError|INSTALL_|tests completed" emulator-evidence/connected-test.log | tail -n 15 | while IFS= read -r line; do echo "::error::connected: $line"; done || true
+          grep -E "^e: |FAILURE|FAILED|What went wrong|Unresolved|error:|AssertionError|INSTALL_|tests completed|> " emulator-evidence/connected-test.log | tail -n 20 | while IFS= read -r line; do echo "::error::connected: $line"; done || true
           python3 - <<'PYEOF'
           import glob, xml.etree.ElementTree as ET
           for f in glob.glob("app/build/outputs/androidTest-results/**/*.xml", recursive=True):
