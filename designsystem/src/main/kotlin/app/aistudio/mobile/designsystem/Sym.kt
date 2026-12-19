@@ -44,4 +44,45 @@ public object Sym {
             verticalLineTo(13f); horizontalLineTo(4f); verticalLineTo(11f); horizontalLineTo(11f); close()
         }
     }.build()
+    public val Chat: ImageVector = ImageVector.Builder("Chat", 24.dp, 24.dp, 24f, 24f).apply {
+        path(fill = SolidColor(Color.Black)) {
+            moveTo(4f, 4f); horizontalLineTo(20f); verticalLineTo(17f); horizontalLineTo(9f)
+            lineTo(4f, 21f); close()
+        }
+    }.build()
+
+    public val Live: ImageVector = ImageVector.Builder("Live", 24.dp, 24.dp, 24f, 24f).apply {
+        path(fill = SolidColor(Color.Black)) {
+            moveTo(9f, 3f); horizontalLineTo(15f); verticalLineTo(13f); horizontalLineTo(9f); close()
+            moveTo(5f, 11f); horizontalLineTo(7f); verticalLineTo(13f); curveTo(7f, 20f, 17f, 20f, 17f, 13f)
+            verticalLineTo(11f); horizontalLineTo(19f); verticalLineTo(13f); curveTo(19f, 17f, 16f, 20f, 13f, 20f)
+            verticalLineTo(22f); horizontalLineTo(11f); verticalLineTo(20f); curveTo(8f, 20f, 5f, 17f, 5f, 13f); close()
+        }
+    }.build()
+
+    public val Media: ImageVector = ImageVector.Builder("Media", 24.dp, 24.dp, 24f, 24f).apply {
+        path(fill = SolidColor(Color.Black)) {
+            moveTo(3f, 4f); horizontalLineTo(21f); verticalLineTo(6f); horizontalLineTo(3f); close()
+            moveTo(3f, 18f); horizontalLineTo(21f); verticalLineTo(20f); horizontalLineTo(3f); close()
+            moveTo(3f, 6f); horizontalLineTo(5f); verticalLineTo(18f); horizontalLineTo(3f); close()
+            moveTo(19f, 6f); horizontalLineTo(21f); verticalLineTo(18f); horizontalLineTo(19f); close()
+            moveTo(6f, 17f); horizontalLineTo(18f); lineTo(14f, 11f); lineTo(11f, 15f); lineTo(9f, 13f); close()
+        }
+    }.build()
+
+    public val Templates: ImageVector = ImageVector.Builder("Templates", 24.dp, 24.dp, 24f, 24f).apply {
+        path(fill = SolidColor(Color.Black)) {
+            moveTo(4f, 3f); horizontalLineTo(17f); verticalLineTo(6f); horizontalLineTo(7f); verticalLineTo(19f)
+            horizontalLineTo(4f); close()
+            moveTo(9f, 8f); horizontalLineTo(20f); verticalLineTo(22f); horizontalLineTo(9f); close()
+        }
+    }.build()
+
+    public val Code: ImageVector = ImageVector.Builder("Code", 24.dp, 24.dp, 24f, 24f).apply {
+        path(fill = SolidColor(Color.Black)) {
+            moveTo(8f, 5f); lineTo(10f, 7f); lineTo(5f, 12f); lineTo(10f, 17f); lineTo(8f, 19f); lineTo(1f, 12f); close()
+            moveTo(16f, 5f); lineTo(23f, 12f); lineTo(16f, 19f); lineTo(14f, 17f); lineTo(19f, 12f); lineTo(14f, 7f); close()
+        }
+    }.build()
+
 }

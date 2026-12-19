@@ -33,25 +33,27 @@ import kotlinx.coroutines.launch
 @Composable
 internal fun PromptsScreen(deps: UiDependencies, appliedSession: String?, onAppliedSession: () -> Unit,
     navigate: (StudioDestination) -> Unit, openArtifacts: (String) -> Unit, openSettings: (String?) -> Unit) {
-    val account by deps.accounts.active.collectAsState(null)
+    val account = deps.accounts.active.collectAsState(null).value
     val accountId = account?.id
     // Never reuse remembered session/composer state across accounts.
     key(accountId) {
-        if (accountId == null) {
+        if (account == null) {
             Column(Modifier.safeDrawingPadding().padding(24.dp)) {
                 Text(stringResource(R.string.no_active_account))
                 Button(onClick = { openSettings(null) }) { Text(stringResource(R.string.settings_sign_in)) }
             }
-        } else AccountPrompts(deps, accountId, appliedSession, onAppliedSession, navigate, openArtifacts, openSettings)
+        } else AccountPrompts(deps, account, appliedSession, onAppliedSession, navigate, openArtifacts, openSettings)
     }
 }
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
-private fun AccountPrompts(deps: UiDependencies, accountId: String, appliedSession: String?, onAppliedSession: () -> Unit,
+private fun AccountPrompts(deps: UiDependencies, currentAccount: Account, appliedSession: String?, onAppliedSession: () -> Unit,
     navigate: (StudioDestination) -> Unit, openArtifacts: (String) -> Unit, openSettings: (String?) -> Unit) {
+    val accountId = currentAccount.id
     val accounts by deps.accounts.accounts.collectAsState(emptyList())
-    val activeAccount = accounts.firstOrNull { it.id == accountId }
+    // The account list may emit after the active account; retain the identity in that interval.
+    val activeAccount = accounts.firstOrNull { it.id == accountId } ?: currentAccount
     var switching by remember { mutableStateOf(false) }
     val models by deps.models.models.collectAsState(emptyList())
     var selectedModel by rememberSaveable { mutableStateOf<String?>(null) }
@@ -94,37 +96,32 @@ private fun AccountPrompts(deps: UiDependencies, accountId: String, appliedSessi
                 Modifier.fillMaxSize().testTag("drawer_list"),
                 contentPadding = PaddingValues(bottom = 24.dp),
             ) {
-                activeAccount?.let { account ->
-                    item(key = "account-header") {
-                        DrawerAccountHeader(account) { scope.launch { drawer.close(); switching = true } }
-                    }
+                item(key = "account-header") {
+                    DrawerAccountHeader(activeAccount) { scope.launch { drawer.close(); switching = true } }
                 }
                 item(key = "mode-chat") {
-                    NavigationDrawerItem(label = { Text(stringResource(R.string.drawer_chat)) }, selected = true,
+                    DrawerModeItem(stringResource(R.string.drawer_chat), Sym.Chat, selected = true, first = true,
                         onClick = { scope.launch { drawer.close() } })
                 }
                 item(key = "mode-live") {
-                    NavigationDrawerItem(label = { Text(stringResource(R.string.live_title)) }, selected = false,
+                    DrawerModeItem(stringResource(R.string.live_title), Sym.Live, selected = false,
                         onClick = { scope.launch { drawer.close(); navigate(StudioDestination.LIVE) } })
                 }
                 item(key = "mode-media") {
-                    NavigationDrawerItem(label = { Text(stringResource(R.string.media_title)) }, selected = false,
+                    DrawerModeItem(stringResource(R.string.media_title), Sym.Media, selected = false,
                         onClick = { scope.launch { drawer.close(); navigate(StudioDestination.MEDIA) } })
                 }
                 item(key = "mode-templates") {
-                    NavigationDrawerItem(label = { Text(stringResource(R.string.templates_title)) }, selected = false,
+                    DrawerModeItem(stringResource(R.string.templates_title), Sym.Templates, selected = false,
                         onClick = { scope.launch { drawer.close(); navigate(StudioDestination.TEMPLATES) } })
                 }
                 item(key = "mode-artifacts") {
                     val id = activeSession?.id
-                    if (id == null) TextButton(onClick = {}, enabled = false,
-                        modifier = Modifier.fillMaxWidth().heightIn(min = 56.dp)) {
-                        Text(stringResource(R.string.artifacts_title), Modifier.fillMaxWidth().padding(start = 16.dp))
-                    } else NavigationDrawerItem(label = { Text(stringResource(R.string.artifacts_title)) }, selected = false,
-                        onClick = { scope.launch { drawer.close(); openArtifacts(id) } })
+                    DrawerModeItem(stringResource(R.string.artifacts_title), Sym.Code, selected = false, enabled = id != null,
+                        onClick = { if (id != null) scope.launch { drawer.close(); openArtifacts(id) } })
                 }
                 item(key = "mode-settings") {
-                    NavigationDrawerItem(label = { Text(stringResource(R.string.settings_account)) }, selected = false,
+                    DrawerModeItem(stringResource(R.string.settings_account), Sym.Tune, selected = false, last = true,
                         onClick = { scope.launch { drawer.close(); openSettings(activeSession?.id) } })
                 }
                 item(key = "history-search") {
