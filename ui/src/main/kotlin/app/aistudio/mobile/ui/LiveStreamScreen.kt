@@ -39,6 +39,7 @@ import kotlinx.coroutines.launch
 import kotlinx.coroutines.ensureActive
 import kotlin.coroutines.coroutineContext
 import kotlinx.coroutines.withContext
+import kotlinx.coroutines.withTimeoutOrNull
 
 @Composable
 internal fun LiveStreamScreen(deps: UiDependencies, onBack: () -> Unit) {
@@ -57,11 +58,15 @@ internal fun LiveStreamScreen(deps: UiDependencies, onBack: () -> Unit) {
     var video by rememberSaveable { mutableStateOf(false) }
     var affective by rememberSaveable { mutableStateOf(false) }
     var proactive by rememberSaveable { mutableStateOf(false) }
+    var manual by rememberSaveable { mutableStateOf(false) }
     var draft by rememberSaveable { mutableStateOf("") }
     var session by remember { mutableStateOf<LiveChannel?>(null) }
     var connection by remember { mutableStateOf<Job?>(null) }
     var requested by remember { mutableStateOf<LiveConfig?>(null) }
     var sending by remember { mutableStateOf<Job?>(null) }
+    var activityJob by remember { mutableStateOf<Job?>(null) }
+    var activityOpen by remember { mutableStateOf(false) }
+    var manualSession by remember { mutableStateOf(false) }
     var state by remember { mutableStateOf(LiveTranscript()) }
     var error by remember { mutableStateOf<Int?>(null) }
 
@@ -69,6 +74,8 @@ internal fun LiveStreamScreen(deps: UiDependencies, onBack: () -> Unit) {
         if (connection != null) return
         error = null
         state = LiveTranscript()
+        manualSession = config.manualActivityDetection
+        activityOpen = false
         connection = scope.launch(start = kotlinx.coroutines.CoroutineStart.LAZY) {
             var channel: LiveChannel? = null
             try {
@@ -90,10 +97,20 @@ internal fun LiveStreamScreen(deps: UiDependencies, onBack: () -> Unit) {
                 // A send belongs to this channel, not to the next session.
                 sending?.cancel()
                 sending = null
+                activityJob?.cancel()
+                activityJob = null
+                val shouldEnd = activityOpen
+                activityOpen = false
                 session = null
+                val openedChannel = channel
                 withContext(NonCancellable) {
-                    try { channel?.close() } catch (_: Exception) { error = R.string.live_connection_error }
+                    if (shouldEnd && openedChannel != null) {
+                        // Best effort: closing the session is still required if end stalls or fails.
+                        try { withTimeoutOrNull(1_500) { openedChannel.endActivity() } } catch (_: Exception) { }
+                    }
+                    try { openedChannel?.close() } catch (_: Exception) { error = R.string.live_connection_error }
                 }
+                manualSession = false
                 connection = null
             }
         }
@@ -134,6 +151,8 @@ internal fun LiveStreamScreen(deps: UiDependencies, onBack: () -> Unit) {
                 item { LiveOption(R.string.live_camera, video) { video = it } }
                 item { LiveOption(R.string.live_affective, affective) { affective = it } }
                 item { LiveOption(R.string.live_proactive, proactive) { proactive = it } }
+                item { LiveOption(R.string.live_manual_mode, manual) { manual = it } }
+                if (manual) item { Text(stringResource(R.string.live_manual_setup_note)) }
             }
         }
         if (active) {
@@ -145,6 +164,29 @@ internal fun LiveStreamScreen(deps: UiDependencies, onBack: () -> Unit) {
             Text(micLabel)
             LinearProgressIndicator(progress = { if (mic.isFinite()) mic.coerceIn(0f, 1f) else 0f },
                 modifier = Modifier.fillMaxWidth().semantics { contentDescription = micLabel })
+            val channel = session
+            if (manualSession && channel != null) {
+                if (!channel.supportsManualActivity) {
+                    Text(stringResource(R.string.live_manual_unsupported), Modifier.politeStatus(), color = MaterialTheme.colorScheme.error)
+                } else {
+                    Text(stringResource(R.string.live_manual_note))
+                    Button(enabled = activityJob == null, onClick = {
+                        error = null
+                        val ending = activityOpen
+                        activityJob = scope.launch(start = kotlinx.coroutines.CoroutineStart.LAZY) {
+                            val job = coroutineContext[Job]
+                            try {
+                                if (ending) channel.endActivity() else channel.beginActivity()
+                                coroutineContext.ensureActive()
+                                if (session === channel) activityOpen = !ending
+                            } catch (e: CancellationException) { throw e }
+                            catch (e: Exception) { if (session === channel) error = liveErrorMessage(e) }
+                            finally { if (activityJob === job) activityJob = null }
+                        }
+                        activityJob?.start()
+                    }) { Text(stringResource(if (activityOpen) R.string.live_manual_end else R.string.live_manual_begin)) }
+                }
+            }
         }
         if (active) LiveTranscriptFeed(state.lines, Modifier.weight(1f))
         if (state.interrupted) Text(stringResource(R.string.live_interrupted))
@@ -153,7 +195,8 @@ internal fun LiveStreamScreen(deps: UiDependencies, onBack: () -> Unit) {
         }
         if (!active) Button(enabled = chosen != null && requested == null, onClick = {
             val model = chosen ?: return@Button
-            val config = LiveConfig(model.id, voiceName = voice, affectiveDialog = affective, proactiveAudio = proactive, withVideo = video)
+            val config = LiveConfig(model.id, voiceName = voice, affectiveDialog = affective, proactiveAudio = proactive,
+                withVideo = video, manualActivityDetection = manual)
             val missing = livePermissions(video).filter { context.checkSelfPermission(it) != PackageManager.PERMISSION_GRANTED }
             if (missing.isEmpty()) connect(config) else { requested = config; permission.launch(missing.toTypedArray()) }
         }) { Text(stringResource(R.string.live_start)) }

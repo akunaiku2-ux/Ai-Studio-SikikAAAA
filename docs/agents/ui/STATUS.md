@@ -65,3 +65,15 @@ Layar chat memeriksa pembatalan sebelum menerapkan history, hasil pemuatan draf,
 
 ### Semantik status dan galat
 Galat chat, templat, artefak, pengaturan, dan status transfer JSON kini memakai live region polite; galat editor templat tidak lagi digandakan di belakang dialog. Tes Compose memeriksa semantik galat chat, editor templat dan artefak. Ini belum merupakan bukti pengumuman TalkBack pada perangkat, audit semua pesan, atau audit aksesibilitas lengkap.
+
+### Pemulihan kegagalan membaca draf
+Jika pembacaan draf gagal, composer dan lampiran tidak diaktifkan serta draf kosong tidak ditulis menimpa data yang belum terbaca. UI menyediakan aksi muat ulang dan mengumumkan galat; tes Compose mencakup gagal lalu berhasil. Ini tidak menjamin keberhasilan provider atau mengatasi risiko snapshot penuh pada penyimpanan Platform (#204).
+
+### Giliran suara Live manual
+Sesudah Platform #202 dan Rust #206, setup menawarkan mode giliran suara manual secara opt-in. UI hanya menampilkan kontrol mulai/selesai pada channel yang mengaku mendukung, mengunci aksi selama permintaan berjalan, dan mencoba mengakhiri giliran terbuka sebelum menutup sesi (berbatas waktu). Katalog mensimulasikan batas giliran tanpa mikrofon/transport. Tes fake dan Compose bukan bukti interupsi server Gemini, resumption, audio fisik, TalkBack, atau perilaku perangkat; verifikasi end-to-end tetap terbuka pada #176.
+
+### Grup mode drawer
+Mode drawer menggunakan grup tonal bersegmen dengan ikon vektor kecil yang dekoratif; tiap tujuan tetap item lazy, minimal 48 dp, dan artefak tanpa sesi aktif dinonaktifkan. Tes Compose memeriksa label, status terpilih/nonaktif, jangkauan pada layar kecil/teks 2×, dan semantik tombol. Tampilan fisik, kontras dinamis, serta TalkBack belum dibuktikan dengan tes ini.
+
+### Aksi ikon tonal
+`TonalCircleIcon` dipakai untuk menu, pengaturan sesi dan chat baru pada top bar. Tes memeriksa role, label, target 48 dp, status disabled, dan pasangan warna `onSecondaryContainer`/`secondaryContainer` palet statis. Ini belum membuktikan kontras dynamic color atau pengoperasian TalkBack perangkat.

@@ -12,9 +12,12 @@ import androidx.compose.ui.test.SemanticsMatcher
 import androidx.compose.ui.test.assert
 import androidx.compose.ui.test.assertHeightIsAtLeast
 import androidx.compose.ui.test.assertIsDisplayed
+import androidx.compose.ui.test.assertIsNotEnabled
+import androidx.compose.ui.test.assertIsSelected
 import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.junit4.createComposeRule
 import androidx.compose.ui.test.onNodeWithContentDescription
+import androidx.compose.ui.test.onAllNodesWithTag
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
@@ -78,10 +81,23 @@ class DrawerAccountHeaderTest {
         }
     }
 
+    @Test fun segmentedDestinationsExposeSelectionAndDisabledArtifacts() {
+        val deps = FakeUiDependencies(CatalogScenario.NORMAL)
+        compose.setContent { AiStudioAppRoot(deps) }
+        compose.onNodeWithContentDescription(text(R.string.history)).performClick()
+        val drawer = compose.onNodeWithTag("drawer_list")
+        drawer.performScrollToNode(hasText(text(R.string.drawer_chat)))
+        compose.onNodeWithText(text(R.string.drawer_chat)).assertIsSelected().assertHeightIsAtLeast(48.dp)
+            .assert(SemanticsMatcher.expectValue(SemanticsProperties.Role, Role.Button))
+        drawer.performScrollToNode(hasText(text(R.string.artifacts_title)))
+        compose.onNodeWithText(text(R.string.artifacts_title)).assertIsNotEnabled().assertHeightIsAtLeast(48.dp)
+    }
+
     @Test fun headerOpensSwitcherFromActualDrawer() {
         val deps = FakeUiDependencies(CatalogScenario.NORMAL)
         compose.setContent { AiStudioAppRoot(deps) }
         compose.onNodeWithContentDescription(text(R.string.history)).performClick()
+        compose.waitUntil(10_000) { compose.onAllNodesWithTag("drawer_account").fetchSemanticsNodes().isNotEmpty() }
         compose.onNodeWithTag("drawer_account").performClick()
         compose.onNodeWithText(text(R.string.account_isolation)).assertIsDisplayed()
         compose.onNodeWithText(RuntimeEnvironment.getApplication().getString(

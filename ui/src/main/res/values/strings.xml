@@ -20,6 +20,7 @@
     <string name="new_chat">Chat baru</string>
     <string name="live_no_models">Belum ada model Live yang terkonfirmasi. Perbarui daftar model atau periksa konfigurasi akun.</string>
     <string name="chat_no_models">Belum ada model chat. Periksa konfigurasi akun.</string>
+    <string name="chat_retry_draft">Coba muat ulang draf</string>
     <string name="chat_start">Buat chat baru atau buka riwayat.</string>
     <string name="regenerate">Buat ulang</string>
     <string name="token_count">%1$d token</string>
@@ -101,6 +102,12 @@
     <string name="live_camera">Gunakan kamera</string>
     <string name="live_affective">Audio afektif</string>
     <string name="live_proactive">Audio proaktif</string>
+    <string name="live_manual_mode">Giliran suara manual</string>
+    <string name="live_manual_setup_note">Dalam mode manual, mulai dan akhiri setiap giliran suara secara terpisah.</string>
+    <string name="live_manual_note">Mulai bicara dapat memotong respons model. Akhiri giliran setelah selesai berbicara.</string>
+    <string name="live_manual_unsupported">Sesi ini tidak mendukung giliran manual. Akhiri sesi dan nonaktifkan mode manual untuk mencoba lagi.</string>
+    <string name="live_manual_begin">Mulai bicara</string>
+    <string name="live_manual_end">Selesai bicara</string>
     <string name="live_start">Mulai siaran</string>
     <string name="live_end">Akhiri siaran</string>
     <string name="live_mic_level">Level mikrofon</string>

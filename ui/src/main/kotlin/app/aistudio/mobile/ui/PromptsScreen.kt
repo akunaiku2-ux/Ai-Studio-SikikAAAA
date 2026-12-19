@@ -18,6 +18,7 @@ import androidx.compose.ui.unit.dp
 import app.aistudio.mobile.contract.*
 import app.aistudio.mobile.designsystem.TabularText
 import app.aistudio.mobile.designsystem.Sym
+import app.aistudio.mobile.designsystem.TonalCircleIcon
 import app.aistudio.mobile.designsystem.studioPressFeedback
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Job
@@ -33,25 +34,27 @@ import kotlinx.coroutines.launch
 @Composable
 internal fun PromptsScreen(deps: UiDependencies, appliedSession: String?, onAppliedSession: () -> Unit,
     navigate: (StudioDestination) -> Unit, openArtifacts: (String) -> Unit, openSettings: (String?) -> Unit) {
-    val account by deps.accounts.active.collectAsState(null)
+    val account = deps.accounts.active.collectAsState(null).value
     val accountId = account?.id
     // Never reuse remembered session/composer state across accounts.
     key(accountId) {
-        if (accountId == null) {
+        if (account == null) {
             Column(Modifier.safeDrawingPadding().padding(24.dp)) {
                 Text(stringResource(R.string.no_active_account))
                 Button(onClick = { openSettings(null) }) { Text(stringResource(R.string.settings_sign_in)) }
             }
-        } else AccountPrompts(deps, accountId, appliedSession, onAppliedSession, navigate, openArtifacts, openSettings)
+        } else AccountPrompts(deps, account, appliedSession, onAppliedSession, navigate, openArtifacts, openSettings)
     }
 }
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
-private fun AccountPrompts(deps: UiDependencies, accountId: String, appliedSession: String?, onAppliedSession: () -> Unit,
+private fun AccountPrompts(deps: UiDependencies, currentAccount: Account, appliedSession: String?, onAppliedSession: () -> Unit,
     navigate: (StudioDestination) -> Unit, openArtifacts: (String) -> Unit, openSettings: (String?) -> Unit) {
+    val accountId = currentAccount.id
     val accounts by deps.accounts.accounts.collectAsState(emptyList())
-    val activeAccount = accounts.firstOrNull { it.id == accountId }
+    // The account list may emit after the active account; retain the identity in that interval.
+    val activeAccount = accounts.firstOrNull { it.id == accountId } ?: currentAccount
     var switching by remember { mutableStateOf(false) }
     val models by deps.models.models.collectAsState(emptyList())
     var selectedModel by rememberSaveable { mutableStateOf<String?>(null) }
@@ -94,37 +97,32 @@ private fun AccountPrompts(deps: UiDependencies, accountId: String, appliedSessi
                 Modifier.fillMaxSize().testTag("drawer_list"),
                 contentPadding = PaddingValues(bottom = 24.dp),
             ) {
-                activeAccount?.let { account ->
-                    item(key = "account-header") {
-                        DrawerAccountHeader(account) { scope.launch { drawer.close(); switching = true } }
-                    }
+                item(key = "account-header") {
+                    DrawerAccountHeader(activeAccount) { scope.launch { drawer.close(); switching = true } }
                 }
                 item(key = "mode-chat") {
-                    NavigationDrawerItem(label = { Text(stringResource(R.string.drawer_chat)) }, selected = true,
+                    DrawerModeItem(stringResource(R.string.drawer_chat), Sym.Chat, selected = true, first = true,
                         onClick = { scope.launch { drawer.close() } })
                 }
                 item(key = "mode-live") {
-                    NavigationDrawerItem(label = { Text(stringResource(R.string.live_title)) }, selected = false,
+                    DrawerModeItem(stringResource(R.string.live_title), Sym.Live, selected = false,
                         onClick = { scope.launch { drawer.close(); navigate(StudioDestination.LIVE) } })
                 }
                 item(key = "mode-media") {
-                    NavigationDrawerItem(label = { Text(stringResource(R.string.media_title)) }, selected = false,
+                    DrawerModeItem(stringResource(R.string.media_title), Sym.Media, selected = false,
                         onClick = { scope.launch { drawer.close(); navigate(StudioDestination.MEDIA) } })
                 }
                 item(key = "mode-templates") {
-                    NavigationDrawerItem(label = { Text(stringResource(R.string.templates_title)) }, selected = false,
+                    DrawerModeItem(stringResource(R.string.templates_title), Sym.Templates, selected = false,
                         onClick = { scope.launch { drawer.close(); navigate(StudioDestination.TEMPLATES) } })
                 }
                 item(key = "mode-artifacts") {
                     val id = activeSession?.id
-                    if (id == null) TextButton(onClick = {}, enabled = false,
-                        modifier = Modifier.fillMaxWidth().heightIn(min = 56.dp)) {
-                        Text(stringResource(R.string.artifacts_title), Modifier.fillMaxWidth().padding(start = 16.dp))
-                    } else NavigationDrawerItem(label = { Text(stringResource(R.string.artifacts_title)) }, selected = false,
-                        onClick = { scope.launch { drawer.close(); openArtifacts(id) } })
+                    DrawerModeItem(stringResource(R.string.artifacts_title), Sym.Code, selected = false, enabled = id != null,
+                        onClick = { if (id != null) scope.launch { drawer.close(); openArtifacts(id) } })
                 }
                 item(key = "mode-settings") {
-                    NavigationDrawerItem(label = { Text(stringResource(R.string.settings_account)) }, selected = false,
+                    DrawerModeItem(stringResource(R.string.settings_account), Sym.Tune, selected = false, last = true,
                         onClick = { scope.launch { drawer.close(); openSettings(activeSession?.id) } })
                 }
                 item(key = "history-search") {
@@ -155,16 +153,13 @@ private fun AccountPrompts(deps: UiDependencies, accountId: String, appliedSessi
                     }
                 },
                 navigationIcon = {
-                    IconButton(modifier = Modifier.size(48.dp), onClick = { scope.launch { drawer.open() } }) {
-                        Icon(Sym.Menu, contentDescription = stringResource(R.string.history))
-                    }
+                    TonalCircleIcon(Sym.Menu, stringResource(R.string.history), onClick = { scope.launch { drawer.open() } })
                 },
                 actions = {
-                    if (activeSession != null) IconButton(modifier = Modifier.size(48.dp), enabled = !changingModel && !chatBusy, onClick = { settingsOpen = true }) {
-                        Icon(Sym.Tune, contentDescription = stringResource(R.string.run_settings_short))
-                    }
-                    IconButton(modifier = Modifier.size(48.dp), enabled = model != null && !creating, onClick = {
-                        val chosen = model ?: return@IconButton
+                    if (activeSession != null) TonalCircleIcon(Sym.Tune, stringResource(R.string.run_settings_short),
+                        enabled = !changingModel && !chatBusy, onClick = { settingsOpen = true })
+                    TonalCircleIcon(Sym.Add, stringResource(R.string.new_chat), enabled = model != null && !creating, onClick = {
+                        val chosen = model ?: return@TonalCircleIcon
                         creating = true
                         val requestVersion = ++selectionVersion
                         scope.launch {
@@ -180,7 +175,7 @@ private fun AccountPrompts(deps: UiDependencies, accountId: String, appliedSessi
                                 creating = false
                             }
                         }
-                    }) { Icon(Sym.Add, contentDescription = stringResource(R.string.new_chat)) }
+                    })
                 },
             )
         }) { padding ->
@@ -263,6 +258,8 @@ private fun ColumnScope.ActiveChat(
     val sendInteraction = remember { MutableInteractionSource() }
     val stopInteraction = remember { MutableInteractionSource() }
     var draft by rememberSaveable { mutableStateOf<String?>(null) }
+    var draftLoadError by remember { mutableStateOf<Int?>(null) }
+    var draftLoading by remember { mutableStateOf(false) }
     var timeline by remember { mutableStateOf(ChatTimeline()) }
     var thinking by remember { mutableStateOf<Map<String, ThinkingObservation>>(emptyMap()) }
     var observedNow by remember { mutableLongStateOf(0L) }
@@ -312,17 +309,26 @@ private fun ColumnScope.ActiveChat(
             historyReady = true
         }
     }
-    LaunchedEffect(chats, sessionId) {
-        if (draft == null) try {
+    suspend fun loadDraftSafely() {
+        if (draft != null || draftLoading) return
+        draftLoading = true
+        draftLoadError = null
+        try {
             val loaded = chats.loadDraft(sessionId)
             coroutineContext.ensureActive()
             draft = loaded
         } catch (e: CancellationException) {
             throw e
         } catch (e: Exception) {
-            fault = e.chatError()
-            draft = ""
+            coroutineContext.ensureActive()
+            // Never replace an unreadable saved draft with an empty one.
+            draftLoadError = e.chatError()
+        } finally {
+            draftLoading = false
         }
+    }
+    LaunchedEffect(chats, sessionId) {
+        loadDraftSafely()
         // Serialize writes; cancelling an in-flight write can otherwise leave an older draft persisted.
         snapshotFlow { draft }.collect { value ->
             if (value != null) try {
@@ -416,6 +422,12 @@ private fun ColumnScope.ActiveChat(
             Text(stringResource(R.string.chat_jump_latest))
         }
     }
+    draftLoadError?.let { message ->
+        Text(stringResource(message), Modifier.padding(horizontal = 16.dp).politeStatus(), color = MaterialTheme.colorScheme.error)
+        TextButton(enabled = !draftLoading, onClick = { scope.launch { loadDraftSafely() } }) {
+            Text(stringResource(R.string.chat_retry_draft))
+        }
+    }
     val errorCode = fault ?: timeline.error?.chatError()
     errorCode?.let { Text(stringResource(it), Modifier.padding(horizontal = 16.dp).politeStatus(), color = MaterialTheme.colorScheme.error) }
     tokens?.let { TabularText(stringResource(R.string.token_count, it), Modifier.padding(horizontal = 16.dp)) }
@@ -437,7 +449,7 @@ private fun ColumnScope.ActiveChat(
         }
     }
     Row(verticalAlignment = Alignment.CenterVertically) {
-        AttachmentPicker(chats, enabled = operation == null && !stopping,
+        AttachmentPicker(chats, enabled = draft != null && operation == null && !stopping,
             onUploaded = { attachments = attachments + it }, onBusy = { uploading = it })
         TextButton(enabled = operation == null && !uploading && !stopping, onClick = openLive) {
             Text(stringResource(R.string.live_title))
@@ -466,7 +478,7 @@ private fun ColumnScope.ActiveChat(
                 }
             }) { Text(stringResource(R.string.stop_chat), Modifier.studioPressFeedback(stopInteraction)) }
         } else {
-            Button(enabled = historyReady && !uploading && !modelChanging && (!draft.isNullOrBlank() || attachments.isNotEmpty()),
+            Button(enabled = draft != null && historyReady && !uploading && !modelChanging && (!draft.isNullOrBlank() || attachments.isNotEmpty()),
                 interactionSource = sendInteraction, onClick = {
                 val text = draft.orEmpty()
                 val files = attachments
