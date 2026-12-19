@@ -134,9 +134,20 @@ private fun AccountTemplatesScreen(deps: UiDependencies, onBack: () -> Unit, ope
     val editId = editor
     val existing = templates.firstOrNull { it.id == editId }
     // Preserve the editor if a previously visible template disappears while it is being edited.
-    val editorSnapshot = remember(editId) { mutableStateOf(existing) }
+    val editorSnapshot = rememberSaveable(editId, stateSaver = TemplateSnapshotSaver) { mutableStateOf(existing) }
+    var snapshotCaptured by rememberSaveable(editId) { mutableStateOf(existing != null) }
     LaunchedEffect(editId, existing) {
-        if (editId != null && existing != null && editorSnapshot.value == null) editorSnapshot.value = existing
+        if (editId != null && existing != null && editorSnapshot.value == null && !snapshotCaptured) {
+            editorSnapshot.value = existing
+            snapshotCaptured = true
+        }
+    }
+    // If saved state could not be decoded, never silently accept the current version as the old one.
+    if (editId != null && editId.isNotEmpty() && snapshotCaptured && editorSnapshot.value == null) {
+        AlertDialog(onDismissRequest = { editor = null },
+            title = { Text(stringResource(R.string.templates_edit)) },
+            text = { Text(stringResource(R.string.templates_snapshot_unavailable)) },
+            confirmButton = { TextButton(onClick = { editor = null }) { Text(stringResource(R.string.close_view)) } })
     }
     val missing = editId != null && editId.isNotEmpty() && existing == null && !loading && !loadFailed
     val changed = editId != null && editId.isNotEmpty() && existing != null &&
