@@ -423,3 +423,9 @@
 - **Konteks**: setelah timeout atau respons 5xx, server mungkin sudah menerima dan menjalankan operasi; pengiriman ulang tanpa jaminan idempotensi berisiko membuat pekerjaan atau tagihan ganda. Ini risiko, bukan bukti adanya duplikasi pada layanan.
 - **Keputusan**: PR #235 (`9ef5654`) mengirim sekali POST pembuatan Interactions JSON maupun SSE dan media. Poll GET tetap memakai retry; resume streaming Interactions menggunakan GET tetap tersedia. Kegagalan sementara pada POST diteruskan ke pemanggil tanpa pengulangan otomatis. Ini trade-off ketahanan terhadap 429/503 demi menghindari replay ambigu; panggilan ulang manual pun bisa menduplikasi.
 - **Bukti**: tes wiremock memverifikasi satu POST per operasi pada 503; CI PR [#50506466592](https://github.com/akunaiku2-ux/Ai-Studio-SikikAAAA/actions/runs/50506466592) lulus Rust dan Android arm64/rustbridge, PR 5/5. Ini tidak membuktikan perilaku API nyata. `generateContent` non-Interactions dan SSE-nya belum tercakup keputusan ini dan memerlukan audit terpisah.
+
+
+## ADR-043: Jangan replay generateContent atau pembukaan stream
+
+- **Keputusan**: PR #240 (`7afbe42`) memperluas ADR-042 ke `generateContent` dan pembukaan SSE non-Interactions. Kesalahan sementara pada permintaan awal kini diteruskan; `countTokens` dan GET tetap memakai retry. Pemanggil yang mengulang manual tetap dapat memicu generasi atau biaya duplikat jika hasil sebelumnya ambigu.
+- **Bukti dan batas**: mock 503 memastikan satu POST JSON/stream; CI PR [#50507805957](https://github.com/akunaiku2-ux/Ai-Studio-SikikAAAA/actions/runs/50507805957) 116 lulus/3 ignored dan Android rustbridge lulus. Build APK awal gagal dengan penyebab belum diketahui karena log tidak tersedia, lalu lulus pada rerun [#50507805880](https://github.com/akunaiku2-ux/Ai-Studio-SikikAAAA/actions/runs/50507805880); ini tidak membuktikan perilaku Gemini nyata.
