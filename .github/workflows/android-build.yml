@@ -617,17 +617,25 @@ jobs:
           if ! "$CMDTOOLS/avdmanager" list avd | grep -q "aistudio-arm64"; then
             echo "::error::AVD gagal dibuat"; tail -n 40 emulator-evidence/avd-create.log; exit 1
           fi
+          echo "::notice::AVD aistudio-arm64 siap, meluncurkan emulator"
           nohup "$ANDROID_HOME/emulator/emulator" @aistudio-arm64 -port 5554 -no-window -gpu swiftshader_indirect -no-audio -no-boot-animation -no-snapshot -netdelay none -netspeed full > emulator-evidence/emulator-boot.log 2>&1 &
           EMU_PID=$!
           trap 'kill $EMU_PID 2>/dev/null || true' EXIT
           echo "emulator pid=$EMU_PID"
-          adb wait-for-device
+          echo "::notice::emulator pid=$EMU_PID"
+          adb start-server || true
+          for i in $(seq 1 36); do
+            kill -0 $EMU_PID 2>/dev/null || { echo "::error::Proses emulator mati sebelum perangkat muncul di adb"; break; }
+            if adb devices | grep -q "emulator-5554"; then break; fi
+            sleep 5
+          done
+          echo "::notice::adb devices: $(adb devices | tail -n +2 | tr '\n' ';')"
           boot=0
           iter=0
           for iter in $(seq 1 90); do
             boot=$(adb shell getprop sys.boot_completed 2>/dev/null | tr -d '\r\n')
             [ "$boot" = "1" ] && break
-            if [ $((iter % 12)) = 0 ]; then echo "... boot iterasi $iter (boot_completed=$boot)"; fi
+            if [ $((iter % 12)) = 0 ]; then echo "::notice::boot iterasi $iter (boot_completed=$boot)"; fi
             kill -0 $EMU_PID 2>/dev/null || { echo "::error::Proses emulator mati"; break; }
             sleep 10
           done
@@ -635,7 +643,11 @@ jobs:
           echo "::notice::boot_completed=$boot setelah $iter iterasi"
           echo "--- ekor log boot emulator ---"
           tail -n 40 emulator-evidence/emulator-boot.log
-          if [ "$boot" != "1" ]; then echo "::error::Emulator tidak boot dalam batas waktu"; exit 1; fi
+          if [ "$boot" != "1" ]; then
+            echo "::error::Emulator tidak boot dalam batas waktu"
+            tail -n 6 emulator-evidence/emulator-boot.log | while IFS= read -r line; do echo "::error::emu-boot: $line"; done || true
+            exit 1
+          fi
           sleep 5
           adb install -r app/build/outputs/apk/debug/app-debug.apk | tee emulator-evidence/install.txt
           adb shell am start -W -n app.aistudio.mobile/app.aistudio.mobile.MainActivity | tee emulator-evidence/cold-start.txt
