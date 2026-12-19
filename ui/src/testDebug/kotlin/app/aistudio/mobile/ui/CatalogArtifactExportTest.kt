@@ -6,6 +6,8 @@ import android.net.Uri
 import app.aistudio.mobile.contract.ArtifactFile
 import app.aistudio.mobile.contract.CoreError
 import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.CompletableDeferred
+import kotlinx.coroutines.cancelAndJoin
 import kotlinx.coroutines.CoroutineStart
 import kotlinx.coroutines.channels.Channel
 import kotlinx.coroutines.launch
@@ -120,4 +122,38 @@ class CatalogArtifactExportTest {
         }
         assertTrue((names() - before).isEmpty())
     }
+    @Test fun cancelledBeforeReturningZipRemovesUnsharedFile() = runBlocking {
+        val context = RuntimeEnvironment.getApplication()
+        val directory = File(context.cacheDir, "ui-catalog-artifacts")
+        fun names() = directory.listFiles()?.map { it.name }?.toSet().orEmpty()
+        val before = names()
+        val prepared = CompletableDeferred<Unit>()
+        val release = CompletableDeferred<Unit>()
+        val export = launch {
+            exportCatalogArtifacts(context, listOf(ArtifactFile("demo.txt", null, "private demo"))) {
+                prepared.complete(Unit)
+                release.await()
+            }
+        }
+        withTimeout(5_000) { prepared.await() }
+        assertEquals(1, (names() - before).size)
+        export.cancelAndJoin()
+        assertTrue((names() - before).isEmpty())
+    }
+
+    @Test fun failedFinalValidationRemovesUnsharedFile() = runBlocking {
+        val context = RuntimeEnvironment.getApplication()
+        val directory = File(context.cacheDir, "ui-catalog-artifacts")
+        fun names() = directory.listFiles()?.map { it.name }?.toSet().orEmpty()
+        val before = names()
+        assertThrows(CoreError.Unauthorized::class.java) {
+            runBlocking {
+                exportCatalogArtifacts(context, listOf(ArtifactFile("demo.txt", null, "private demo"))) {
+                    throw CoreError.Unauthorized("account changed")
+                }
+            }
+        }
+        assertTrue((names() - before).isEmpty())
+    }
+
 }

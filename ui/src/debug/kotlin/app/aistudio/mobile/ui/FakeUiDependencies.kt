@@ -110,11 +110,11 @@ internal class FakeUiDependencies(
             if (chats.sessions().first().none { it.id == sessionId }) throw CoreError.BadRequest("Unknown demo session")
             val app = context ?: unsupported()
             if (demoArtifacts.isEmpty()) throw CoreError.BadRequest("Tidak ada artefak demo")
-            val uri = exportCatalogArtifacts(app, demoArtifacts)
-            if (activeId.value != owner || chats.sessions().first().none { it.id == sessionId }) {
-                throw CancellationException("Demo account or session changed during export")
+            return exportCatalogArtifacts(app, demoArtifacts) {
+                if (activeId.value != owner || chats.sessions().first().none { it.id == sessionId }) {
+                    throw CancellationException("Demo account or session changed during export")
+                }
             }
-            return uri
         }
         override fun openInExternalBrowser(html: String): Unit = unsupported()
     }
