@@ -212,6 +212,7 @@ ditulis di `FINAL_REPORT.md` setelah CI memberi bukti.
   mengekspos keadaan setengah ke pengamat Flow. Penghapusan data akun
   saat `signOut` dan `activateAccount` sekelas ikut ditransaksikan.
   Delapan tes regresi baru (batal, observasi emisi, interleaving
+  lintas akun).
 
 ## Lanjutan — Audit B.8.4 putaran 1 (D39)
 
@@ -226,4 +227,12 @@ ditulis di `FINAL_REPORT.md` setelah CI memberi bukti.
   draf, hitung token, dan update mengabaikan sesi akun lain. 13 tes
   regresi baru; metode DAO mati `deleteFrom` dihapus.
 - Sapuan lain bersih (TODO/catch/loop Live/indeks/diagnostik).
-  lintas akun).
+
+## Lanjutan — Audit B.8.4 putaran 2 (D40)
+
+- Putaran Treaty/dokumen/CI atas `main` hasil D39: kontrak tak berubah
+  sejak treaty 0003, DECISIONS D1–D39 berurutan, versi RESEARCH cocok
+  katalog, workflow dan README lengkap per C.8/C.9. Dua temuan minor
+  diperbaiki: langkah diagnostik CI yang kembali `always()` (melawan
+  keputusan D24) dibatasi `failure()` lagi, dan dua entri katalog mati
+  (`androidx-compose-ui`, `androidx-junit` + versinya) dihapus.

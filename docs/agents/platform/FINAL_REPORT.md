@@ -661,3 +661,18 @@ pra-jalan dan di tengah untuk semua operasi di atas serta keseluruhan
 isolasi kepemilikan sesi. Sapuan lain putaran ini bersih: tanpa
 TODO/stub/WebView, semua catch generik dan runCatching terverifikasi
 aman terhadap CancellationException, indeks Room dan diagnostik lengkap.
+
+## Addendum-19 — Audit B.8.4 putaran 2: higiene workflow & katalog (D40)
+
+Putaran audit kedua (Treaty/dokumen/CI) atas `main` hasil D39 bersih
+pada hal-hal substantif: kontrak tak berubah sejak treaty 0003,
+DECISIONS berurutan D1–D39, versi riset cocok katalog aktual, workflow
+CI memenuhi C.8.1/B.7, kepemilikan path cocok Treaty B.2, dan kedua
+README lengkap per C.9. Dua temuan higiene minor diperbaiki: langkah
+diagnostik `always()` di workflow dikembalikan ke `failure()` sesuai
+maksud D24 (menghemat dua invokasi Gradle per run), dan dua entri
+katalog tak terpakai (`androidx-compose-ui`, `androidx-junit`) dihapus
+setelah pemindaian seluruh skrip build membuktikan tak ada pemakainya.
+Putaran 1 dan 2 masing-masing menghasilkan temuan yang kini sudah
+dikerjakan; sesuai protokol B.8.4, dua putaran bersih berturut-turut
+tetap wajib sebelum penutupan — dihitung ulang dari putaran berikutnya.

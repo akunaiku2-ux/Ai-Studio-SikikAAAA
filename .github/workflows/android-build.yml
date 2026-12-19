@@ -166,7 +166,7 @@ jobs:
         run: set -o pipefail; ./gradlew clean assembleRelease -PrustBuildType=release -PGOOGLE_WEB_CLIENT_ID="$GOOGLE_WEB_CLIENT_ID" --stacktrace 2>&1 | tee /tmp/gradle-assemble.log
 
       - name: Diagnose assemble output
-        if: always()
+        if: failure()
         env:
           GOOGLE_WEB_CLIENT_ID: ${{ secrets.GOOGLE_WEB_CLIENT_ID }}
         run: |
