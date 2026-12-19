@@ -21,8 +21,8 @@ import app.aistudio.mobile.contract.UiDependencies
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.ensureActive
 import kotlin.coroutines.coroutineContext
-import kotlinx.coroutines.flow.catch
-import kotlinx.coroutines.flow.onEach
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.CoroutineStart
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.NonCancellable
 import kotlinx.coroutines.withContext
@@ -53,14 +53,31 @@ private fun AccountTemplatesScreen(deps: UiDependencies, onBack: () -> Unit, ope
     var busy by remember { mutableStateOf(false) }
     var loadFailed by remember { mutableStateOf(false) }
     var loading by remember { mutableStateOf(true) }
-    var loadAttempt by remember { mutableIntStateOf(0) }
-    val templateFlow = remember(deps.templates, loadAttempt) {
-        deps.templates.templates.onEach { loading = false }.catch {
-            loading = false
-            loadFailed = true
+    var templates by remember { mutableStateOf(emptyList<PromptTemplate>()) }
+    var loadJob by remember { mutableStateOf<Job?>(null) }
+    fun loadTemplates() {
+        loadJob?.cancel()
+        loading = true
+        loadFailed = false
+        loadJob = scope.launch(start = CoroutineStart.LAZY) {
+            try {
+                deps.templates.templates.collect { items ->
+                    coroutineContext.ensureActive()
+                    templates = items
+                    loading = false
+                }
+                coroutineContext.ensureActive()
+                loading = false
+            } catch (e: CancellationException) { throw e }
+            catch (_: Exception) {
+                coroutineContext.ensureActive()
+                loading = false
+                loadFailed = true
+            }
         }
+        loadJob?.start()
     }
-    val templates by templateFlow.collectAsState(emptyList())
+    LaunchedEffect(deps.templates) { loadTemplates() }
     val models by deps.models.models.collectAsState(emptyList())
     val model = models.firstOrNull { !it.isMedia }
     val matches = templates.filter { it.title.contains(search, true) || it.category.contains(search, true) }
@@ -84,7 +101,7 @@ private fun AccountTemplatesScreen(deps: UiDependencies, onBack: () -> Unit, ope
         if (loading) app.aistudio.mobile.designsystem.StudioProgress(Modifier.fillMaxWidth())
         if (loadFailed) {
             Text(stringResource(R.string.templates_load_failure), Modifier.politeStatus(), color = MaterialTheme.colorScheme.error)
-            TextButton(onClick = { loadFailed = false; loading = true; loadAttempt++ }) {
+            TextButton(onClick = { loadTemplates() }) {
                 Text(stringResource(R.string.templates_retry_load))
             }
         }
