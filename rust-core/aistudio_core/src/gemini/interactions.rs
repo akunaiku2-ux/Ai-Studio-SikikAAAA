@@ -206,7 +206,7 @@ where
     let url = format!("{}/v1beta/interactions", client.cfg.gemini_base_url);
     let body = build_interaction_body(req, true)?;
     let mut resp = client
-        .open_sse_stream(&url, api_key, &body, cancel, false)
+        .open_sse_stream(&url, api_key, &body, cancel)
         .await?;
 
     let mut parser = SseParser::new();
