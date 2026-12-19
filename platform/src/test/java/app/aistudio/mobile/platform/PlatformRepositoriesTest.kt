@@ -802,9 +802,8 @@ class PlatformRepositoriesTest {
         assertTrue("close() harus berbatas, elapsed=${elapsedMs}ms", elapsedMs < 10_000)
     }
 
-    // Treaty 0003 (#176): wrapper LiveSession mendelegasikan sinyal aktivitas
-    // manual ke kanal inti; setelah sesi ditutup panggilan menjadi no-op
-    // (penjaga closed yang sama dengan send*).
+    // Treaty 0003 (#176): wrapper mendelegasikan sinyal aktivitas manual
+    // dan mengembalikan Network setelah sesi ditutup.
     @Test
     fun liveManualActivity_delegatesToCoreChannel() = runBlocking {
         seedActiveAccount()
@@ -815,14 +814,31 @@ class PlatformRepositoriesTest {
         )
 
         assertEquals(true, channel.supportsManualActivity)
+        try {
+            channel.sendAudio(byteArrayOf(1))
+            fail("audio manual di luar aktivitas harus ditolak")
+        } catch (_: CoreError.BadRequest) { }
         channel.beginActivity()
+        channel.sendAudio(byteArrayOf(2))
         channel.endActivity()
         assertEquals(1, fake.lastLiveChannel?.beginActivityCount)
         assertEquals(1, fake.lastLiveChannel?.endActivityCount)
 
         channel.close()
-        channel.beginActivity()
+        try {
+            channel.beginActivity()
+            fail("beginActivity setelah close harus gagal")
+        } catch (_: CoreError.Network) {
+            // Dilarang mengirim ke transport setelah sesi ditutup.
+        }
+        try {
+            channel.endActivity()
+            fail("endActivity setelah close harus gagal")
+        } catch (_: CoreError.Network) {
+            // Sama untuk akhir aktivitas.
+        }
         assertEquals(1, fake.lastLiveChannel?.beginActivityCount)
+        assertEquals(1, fake.lastLiveChannel?.endActivityCount)
     }
 
     // Treaty 0003 (#176): tanpa opt-in config, BadRequest inti terpropagasi
@@ -840,6 +856,12 @@ class PlatformRepositoriesTest {
             assertTrue(e.detail.contains("manualActivityDetection"))
         }
         channel.close()
+        try {
+            channel.beginActivity()
+            fail("Network harus diprioritaskan setelah close")
+        } catch (_: CoreError.Network) {
+            // Penutupan lebih dulu daripada pemeriksaan konfigurasi manual.
+        }
     }
 
     // Issue #107: startup yang dibatalkan setelah kanal inti diperoleh tidak
