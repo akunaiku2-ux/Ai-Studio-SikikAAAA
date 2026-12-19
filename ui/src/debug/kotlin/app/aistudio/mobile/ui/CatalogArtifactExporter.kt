@@ -25,7 +25,7 @@ internal suspend fun exportCatalogArtifacts(
     val directory = File(context.cacheDir, "ui-catalog-artifacts")
     val zipFile = File(directory, "catalog-${UUID.randomUUID()}.zip")
     try {
-        val uri = withContext(Dispatchers.IO) {
+        withContext(Dispatchers.IO) {
             check(directory.isDirectory || directory.mkdirs())
             val cutoff = System.currentTimeMillis() - 24 * 60 * 60 * 1000L
             directory.listFiles()?.filter { it.isFile && it.lastModified() < cutoff }?.forEach { it.delete() }
@@ -42,9 +42,12 @@ internal suspend fun exportCatalogArtifacts(
                 }
             }
             coroutineContext.ensureActive()
-            FileProvider.getUriForFile(context, "${context.packageName}.ui-catalog", zipFile).toString()
         }
         validateBeforeReturn()
+        coroutineContext.ensureActive()
+        val uri = withContext(Dispatchers.IO) {
+            FileProvider.getUriForFile(context, "${context.packageName}.ui-catalog", zipFile).toString()
+        }
         coroutineContext.ensureActive()
         return uri
     } catch (error: Throwable) {
