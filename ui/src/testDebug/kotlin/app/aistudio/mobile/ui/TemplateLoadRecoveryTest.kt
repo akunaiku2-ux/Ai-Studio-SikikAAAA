@@ -115,7 +115,7 @@ class TemplateLoadRecoveryTest {
         compose.runOnIdle { failNow.complete(Unit) }
         val confirm = hasText(text(R.string.attachment_remove)) and hasClickAction() and hasAnyAncestor(isDialog())
         compose.onNode(confirm).assertIsNotEnabled()
-        compose.onNode(hasText(text(R.string.templates_retry_load)) and hasAnyAncestor(isDialog())).performScrollTo().performClick()
+        compose.onNode(hasText(text(R.string.templates_retry_load)) and hasAnyAncestor(isDialog())).performClick()
         compose.waitUntil(10_000) { attempts.get() == 2 }
         compose.onNode(confirm).assertIsEnabled()
     }
