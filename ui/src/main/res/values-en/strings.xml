@@ -94,6 +94,10 @@
     <string name="templates_empty">No matching templates.</string>
     <string name="templates_apply">Apply</string>
     <string name="templates_edit">Edit</string>
+    <string name="templates_apply_named">Apply template %1$s</string>
+    <string name="templates_edit_named">Edit template %1$s</string>
+    <string name="templates_delete_named">Delete template %1$s</string>
+    <string name="templates_delete_target">Template: %1$s</string>
     <string name="templates_confirm_delete">Delete this template?</string>
     <string name="templates_name">Template name</string>
     <string name="templates_category">Category</string>

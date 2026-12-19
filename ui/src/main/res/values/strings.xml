@@ -94,6 +94,10 @@
     <string name="templates_empty">Tidak ada templat yang sesuai.</string>
     <string name="templates_apply">Terapkan</string>
     <string name="templates_edit">Edit</string>
+    <string name="templates_apply_named">Terapkan templat %1$s</string>
+    <string name="templates_edit_named">Edit templat %1$s</string>
+    <string name="templates_delete_named">Hapus templat %1$s</string>
+    <string name="templates_delete_target">Templat: %1$s</string>
     <string name="templates_confirm_delete">Hapus templat ini?</string>
     <string name="templates_name">Nama templat</string>
     <string name="templates_category">Kategori</string>
