@@ -51,11 +51,17 @@ impl MarkdownLexer {
     pub fn append(&mut self, chunk: &str) -> Vec<FfiMdBlock> {
         if !chunk.is_empty() {
             if self.pending.is_empty()
-                && !chunk.as_bytes().first().is_some_and(u8::is_ascii_alphabetic)
+                && !chunk
+                    .as_bytes()
+                    .first()
+                    .is_some_and(u8::is_ascii_alphabetic)
             {
                 self.plain_ineligible = true;
             }
-            if !chunk.bytes().all(|b| b.is_ascii_alphanumeric() || b == b' ') {
+            if !chunk
+                .bytes()
+                .all(|b| b.is_ascii_alphanumeric() || b == b' ')
+            {
                 self.plain_ineligible = true;
             }
             self.pending.push_str(chunk);
@@ -954,7 +960,15 @@ mod tests {
     fn plain_paragraph_fast_path_matches_every_snapshot_and_falls_back() {
         let mut lexer = MarkdownLexer::new();
         let mut doc = String::new();
-        for chunk in ["Hello", "  ", "world", " ", "123", "**bold**", "\n\n# title"] {
+        for chunk in [
+            "Hello",
+            "  ",
+            "world",
+            " ",
+            "123",
+            "**bold**",
+            "\n\n# title",
+        ] {
             doc.push_str(chunk);
             assert_eq!(lexer.append(chunk), parse_markdown(&doc));
         }
