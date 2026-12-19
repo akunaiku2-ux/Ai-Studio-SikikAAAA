@@ -69,7 +69,7 @@ private fun AccountTemplatesScreen(deps: UiDependencies, onBack: () -> Unit, ope
         Text(stringResource(R.string.templates_title), style = MaterialTheme.typography.headlineMedium)
         OutlinedTextField(search, { search = it }, Modifier.fillMaxWidth(), label = { Text(stringResource(R.string.templates_search)) }, singleLine = true)
         Button(enabled = !busy, onClick = { editor = "" }) { Text(stringResource(R.string.templates_new)) }
-        if (failed) Text(stringResource(R.string.templates_failure), color = MaterialTheme.colorScheme.error)
+        if (failed && editor == null) Text(stringResource(R.string.templates_failure), Modifier.politeStatus(), color = MaterialTheme.colorScheme.error)
         if (model == null) Text(stringResource(R.string.chat_no_models))
         LazyColumn(verticalArrangement = Arrangement.spacedBy(8.dp)) {
             if (matches.isEmpty()) item { Text(stringResource(R.string.templates_empty)) }
@@ -124,7 +124,7 @@ private fun TemplateEditor(template: PromptTemplate?, busy: Boolean, failed: Boo
                 OutlinedTextField(system, { system = it }, enabled = !busy, label = { Text(stringResource(R.string.run_system_instruction)) }, maxLines = 4)
                 OutlinedTextField(prompt, { prompt = it }, enabled = !busy, label = { Text(stringResource(R.string.composer_hint)) }, maxLines = 5)
                 if (busy) app.aistudio.mobile.designsystem.StudioProgress(Modifier.fillMaxWidth())
-                if (failed) Text(stringResource(R.string.templates_failure), color = MaterialTheme.colorScheme.error)
+                if (failed) Text(stringResource(R.string.templates_failure), Modifier.politeStatus(), color = MaterialTheme.colorScheme.error)
             }
         },
         confirmButton = { TextButton(enabled = !busy && title.isNotBlank() && prompt.isNotBlank(), onClick = {

@@ -92,7 +92,7 @@ internal fun DriveJsonTransfers(library: LibraryRepository, activeSession: Strin
     }
     if (activeSession == null) Text(stringResource(R.string.settings_json_no_session))
     if (busy) LinearProgressIndicator(Modifier.fillMaxWidth().padding(vertical = 4.dp))
-    message?.let { Text(stringResource(it), color = if (failed) MaterialTheme.colorScheme.error else MaterialTheme.colorScheme.onSurface) }
+    message?.let { Text(stringResource(it), Modifier.politeStatus(), color = if (failed) MaterialTheme.colorScheme.error else MaterialTheme.colorScheme.onSurface) }
 }
 
 /** Only expected picker-availability errors become user-facing failures. */
