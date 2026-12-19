@@ -21,6 +21,9 @@ pub struct MarkdownLexer {
     committed_text: String,
     committed_has_bracket: bool,
     pending: String,
+    // A conservative fast path for the initial plain ASCII paragraph only. Once any
+    // Markdown syntax or newline arrives, permanently fall back to the full parser.
+    plain_ineligible: bool,
     scan_pos: usize,
     // Start searching here on the next append; scan_pos still marks the start of the
     // incomplete line so it can be interpreted in full once a newline arrives.
@@ -47,16 +50,33 @@ impl MarkdownLexer {
 
     pub fn append(&mut self, chunk: &str) -> Vec<FfiMdBlock> {
         if !chunk.is_empty() {
+            if self.pending.is_empty()
+                && !chunk.as_bytes().first().is_some_and(u8::is_ascii_alphabetic)
+            {
+                self.plain_ineligible = true;
+            }
+            if !chunk.bytes().all(|b| b.is_ascii_alphanumeric() || b == b' ') {
+                self.plain_ineligible = true;
+            }
             self.pending.push_str(chunk);
             self.advance_scanner(false);
         }
         let mut snapshot = self.committed_blocks.clone();
         if !self.pending.is_empty() {
-            #[cfg(test)]
-            {
-                self.total_bytes_parsed += self.pending.len();
+            if !self.plain_ineligible {
+                let text = self.pending.trim_end_matches(' ');
+                snapshot.push(FfiMdBlock::Paragraph {
+                    inlines: vec![FfiMdInline::Text {
+                        text: text.to_owned(),
+                    }],
+                });
+            } else {
+                #[cfg(test)]
+                {
+                    self.total_bytes_parsed += self.pending.len();
+                }
+                snapshot.extend(parse_markdown(&self.pending));
             }
-            snapshot.extend(parse_markdown(&self.pending));
         }
         snapshot
     }
@@ -928,6 +948,30 @@ mod tests {
             matches!(&final_blocks[6], FfiMdBlock::MathBlock { latex } if latex == "x^2 + y^2 = z^2")
         );
         assert!(matches!(final_blocks[7], FfiMdBlock::Rule));
+    }
+
+    #[test]
+    fn plain_paragraph_fast_path_matches_every_snapshot_and_falls_back() {
+        let mut lexer = MarkdownLexer::new();
+        let mut doc = String::new();
+        for chunk in ["Hello", "  ", "world", " ", "123", "**bold**", "\n\n# title"] {
+            doc.push_str(chunk);
+            assert_eq!(lexer.append(chunk), parse_markdown(&doc));
+        }
+        assert_eq!(lexer.finish(), parse_markdown(&doc));
+    }
+
+    #[test]
+    fn plain_paragraph_does_not_reparse_each_new_character() {
+        let mut lexer = MarkdownLexer::new();
+        let mut doc = String::new();
+        for _ in 0..1_024 {
+            doc.push('a');
+            let snapshot = lexer.append("a");
+            assert_eq!(snapshot, parse_markdown(&doc));
+        }
+        assert_eq!(lexer.total_bytes_parsed, 0);
+        assert_eq!(lexer.finish(), parse_markdown(&doc));
     }
 
     #[test]
