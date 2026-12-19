@@ -19,7 +19,8 @@ import app.aistudio.mobile.contract.ArtifactFile
 import app.aistudio.mobile.contract.ArtifactRepository
 import app.aistudio.mobile.contract.UiDependencies
 import kotlinx.coroutines.CancellationException
-import kotlinx.coroutines.flow.catch
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.CoroutineStart
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.ensureActive
 import kotlin.coroutines.coroutineContext
@@ -35,20 +36,52 @@ internal fun ArtifactsScreen(deps: UiDependencies, sessionId: String, onBack: ()
     var confirmPreview by rememberSaveable(sessionId) { mutableStateOf(false) }
     var selectedPath by rememberSaveable(sessionId) { mutableStateOf<String?>(null) }
     var closedFolders by rememberSaveable(sessionId) { mutableStateOf(arrayListOf<String>()) }
-    val fileFlow = remember(deps.artifacts, sessionId) {
-        deps.artifacts.artifactsOf(sessionId).catch { failed = true }
+    var files by remember(deps.artifacts, sessionId) { mutableStateOf(emptyList<ArtifactFile>()) }
+    var loading by remember(deps.artifacts, sessionId) { mutableStateOf(true) }
+    var loadFailed by remember(deps.artifacts, sessionId) { mutableStateOf(false) }
+    var loadJob by remember(deps.artifacts, sessionId) { mutableStateOf<Job?>(null) }
+    fun loadFiles() {
+        loadJob?.cancel()
+        loadFailed = false
+        loading = true
+        loadJob = scope.launch(start = CoroutineStart.LAZY) {
+            try {
+                deps.artifacts.artifactsOf(sessionId).collect { value ->
+                    coroutineContext.ensureActive()
+                    files = value
+                    loading = false
+                }
+                coroutineContext.ensureActive()
+                loading = false
+            } catch (e: CancellationException) { throw e }
+            catch (_: Exception) {
+                coroutineContext.ensureActive()
+                loading = false
+                loadFailed = true
+                confirmPreview = false
+            }
+        }
+        loadJob?.start()
     }
-    val files by fileFlow.collectAsState(emptyList())
+    LaunchedEffect(deps.artifacts, sessionId) { loadFiles() }
+    DisposableEffect(deps.artifacts, sessionId) { onDispose { loadJob?.cancel() } }
     val entries = remember(files, closedFolders) { artifactTree(files, closedFolders.toSet()) }
     val selected = files.firstOrNull { it.path == selectedPath }
+    // A confirmation is for the exact file version shown when it was opened.
+    LaunchedEffect(selected) { confirmPreview = false }
 
     Column(Modifier.fillMaxSize().safeDrawingPadding().padding(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
         TextButton(onClick = onBack) { Text(stringResource(R.string.back_to_chat)) }
         Text(stringResource(R.string.artifacts_title), style = MaterialTheme.typography.headlineMedium)
         if (failed) Text(stringResource(R.string.artifacts_failure), Modifier.politeStatus(), color = MaterialTheme.colorScheme.error)
-        if (files.isEmpty() && !failed) Text(stringResource(R.string.artifacts_empty))
+        if (loadFailed) {
+            Text(stringResource(R.string.artifacts_load_failure), Modifier.politeStatus(), color = MaterialTheme.colorScheme.error)
+            TextButton(onClick = { loadFiles() }) { Text(stringResource(R.string.artifacts_retry_load)) }
+        }
+        if (loading) LinearProgressIndicator(Modifier.fillMaxWidth())
+        if (files.isEmpty() && !loading && !loadFailed) Text(stringResource(R.string.artifacts_empty))
         Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-            TextButton(enabled = files.isNotEmpty() && !exporting, onClick = {
+            TextButton(enabled = files.isNotEmpty() && !exporting && !loading && !loadFailed, onClick = {
                 exporting = true
                 failed = false
                 scope.launch {
@@ -70,7 +103,7 @@ internal fun ArtifactsScreen(deps: UiDependencies, sessionId: String, onBack: ()
                 }
             }) { Text(shareTitle) }
             if (selected?.path?.endsWith(".html", ignoreCase = true) == true) {
-                TextButton(onClick = { confirmPreview = true }) { Text(stringResource(R.string.artifacts_browser)) }
+                TextButton(enabled = !loading && !loadFailed, onClick = { confirmPreview = true }) { Text(stringResource(R.string.artifacts_browser)) }
             }
         }
         if (exporting) LinearProgressIndicator(Modifier.fillMaxWidth())
@@ -97,7 +130,7 @@ internal fun ArtifactsScreen(deps: UiDependencies, sessionId: String, onBack: ()
             }
         }
     }
-    if (confirmPreview && selected != null) AlertDialog(
+    if (confirmPreview && selected != null && !loading && !loadFailed) AlertDialog(
         onDismissRequest = { confirmPreview = false },
         title = { Text(stringResource(R.string.artifacts_browser)) },
         text = { Text(stringResource(R.string.artifacts_browser_warning)) },

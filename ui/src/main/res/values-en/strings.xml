@@ -20,6 +20,8 @@
     <string name="new_chat">New chat</string>
     <string name="live_no_models">No confirmed Live models. Refresh the model list or check your account configuration.</string>
     <string name="chat_no_models">No chat models. Check your account configuration.</string>
+    <string name="chat_sessions_failure">Could not load chats. Try reloading the list.</string>
+    <string name="chat_retry_sessions">Reload chats</string>
     <string name="chat_history_failure">Could not load chat history. Reload it before sending or changing messages.</string>
     <string name="chat_retry_history">Reload history</string>
     <string name="chat_retry_draft">Retry loading draft</string>
@@ -151,6 +153,8 @@
     <string name="media_save_failure">Could not save media.</string>
     <string name="artifacts_title">Code and artifacts</string>
     <string name="artifacts_share">Share ZIP</string>
+    <string name="artifacts_load_failure">Could not load artifacts.</string>
+    <string name="artifacts_retry_load">Reload artifacts</string>
     <string name="artifacts_failure">Could not load, share, or open the artifact. Try again.</string>
     <string name="artifacts_empty">This session has no artifacts yet.</string>
     <string name="artifacts_browser">Open in external browser</string>
