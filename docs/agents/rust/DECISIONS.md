@@ -441,3 +441,10 @@
 
 - **Keputusan**: #257 (`db362bd`) melewati parse berulang hanya untuk paragraf awal dengan huruf ASCII awal, lalu alfanumerik/spasi; karakter lain menyebabkan fallback permanen. Uji property mengecek semua prefix dan transisi ke sintaks/Unicode.
 - **Batas**: pengembalian snapshot penuh menyalin teks dan tetap berpotensi kuadratik; input Markdown/Unicode juga tetap memakai parser. Optimasi ini tidak menutup C.4.3 secara menyeluruh. CI PR 5/5 dengan 122 tes lulus/3 ignored.
+
+
+## ADR-046: Jangan ulangi start sesi unggah
+
+- **Konteks**: permintaan start membuat state sesi di server, sedangkan timeout atau 5xx tidak menjamin operasi belum dilakukan. Retry tanpa session URL dapat meninggalkan sesi yang tidak dapat dipulihkan; belum ada bukti bahwa sesi yatim selalu muncul.
+- **Keputusan**: #260 (`7eeb4ab`) meneruskan kegagalan start tanpa retry otomatis; query dan pemulihan offset untuk chunk dalam sesi yang diketahui tetap berlaku. Ini mengorbankan retry otomatis saat gangguan sementara demi membatasi sesi duplikat.
+- **Bukti dan batas**: mock server 503 membuktikan satu start; CI PR 5/5 dengan 123 lulus/3 ignored. Tidak membuktikan perilaku API nyata atau mengatasi semua retry di endpoint lain.
