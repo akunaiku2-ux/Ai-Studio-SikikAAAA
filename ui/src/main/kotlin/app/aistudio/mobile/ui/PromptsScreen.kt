@@ -18,6 +18,7 @@ import androidx.compose.ui.unit.dp
 import app.aistudio.mobile.contract.*
 import app.aistudio.mobile.designsystem.TabularText
 import app.aistudio.mobile.designsystem.Sym
+import app.aistudio.mobile.designsystem.TonalCircleIcon
 import app.aistudio.mobile.designsystem.studioPressFeedback
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Job
@@ -152,16 +153,13 @@ private fun AccountPrompts(deps: UiDependencies, currentAccount: Account, applie
                     }
                 },
                 navigationIcon = {
-                    IconButton(modifier = Modifier.size(48.dp), onClick = { scope.launch { drawer.open() } }) {
-                        Icon(Sym.Menu, contentDescription = stringResource(R.string.history))
-                    }
+                    TonalCircleIcon(Sym.Menu, stringResource(R.string.history), onClick = { scope.launch { drawer.open() } })
                 },
                 actions = {
-                    if (activeSession != null) IconButton(modifier = Modifier.size(48.dp), enabled = !changingModel && !chatBusy, onClick = { settingsOpen = true }) {
-                        Icon(Sym.Tune, contentDescription = stringResource(R.string.run_settings_short))
-                    }
-                    IconButton(modifier = Modifier.size(48.dp), enabled = model != null && !creating, onClick = {
-                        val chosen = model ?: return@IconButton
+                    if (activeSession != null) TonalCircleIcon(Sym.Tune, stringResource(R.string.run_settings_short),
+                        enabled = !changingModel && !chatBusy, onClick = { settingsOpen = true })
+                    TonalCircleIcon(Sym.Add, stringResource(R.string.new_chat), enabled = model != null && !creating, onClick = {
+                        val chosen = model ?: return@TonalCircleIcon
                         creating = true
                         val requestVersion = ++selectionVersion
                         scope.launch {
@@ -177,7 +175,7 @@ private fun AccountPrompts(deps: UiDependencies, currentAccount: Account, applie
                                 creating = false
                             }
                         }
-                    }) { Icon(Sym.Add, contentDescription = stringResource(R.string.new_chat)) }
+                    })
                 },
             )
         }) { padding ->

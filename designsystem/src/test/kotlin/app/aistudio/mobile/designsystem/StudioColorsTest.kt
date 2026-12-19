@@ -32,6 +32,7 @@ class StudioColorsTest {
                 s.onBackground to s.background,
                 s.onPrimary to s.primary,
                 s.onPrimaryContainer to s.primaryContainer,
+                s.onSecondaryContainer to s.secondaryContainer,
             )) {
                 val a = foreground.luminance()
                 val b = background.luminance()
