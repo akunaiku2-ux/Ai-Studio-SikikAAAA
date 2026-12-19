@@ -77,6 +77,7 @@ class CatalogArtifactExportTest {
         assertThrows(CoreError.BadRequest::class.java) {
             runBlocking { fake.artifacts.export(other.id) }
         }
+        Unit
     }
 
     @Test fun observingArtifactsTracksSwitchAndDeletionWithoutResubscribing() = runBlocking {
@@ -103,6 +104,7 @@ class CatalogArtifactExportTest {
         assertThrows(CoreError.Unauthorized::class.java) {
             runBlocking { fake.artifacts.export("missing") }
         }
+        Unit
     }
 
     @Test fun unsafeOrDuplicatePathsDoNotLeaveAnExport() = runBlocking {
