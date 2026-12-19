@@ -12,6 +12,10 @@ import app.aistudio.mobile.contract.ArtifactRepository
 import app.aistudio.mobile.contract.CoreError
 import app.aistudio.mobile.contract.UiDependencies
 import kotlinx.coroutines.CompletableDeferred
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.NonCancellable
+import kotlinx.coroutines.currentCoroutineContext
+import kotlinx.coroutines.withContext
 import kotlinx.coroutines.flow.flow
 import org.junit.Assert.assertEquals
 import org.junit.Rule
@@ -73,4 +77,34 @@ class ArtifactLoadRecoveryTest {
         compose.onNodeWithText(text(R.string.artifacts_share)).assertIsNotEnabled()
         compose.onNodeWithText(text(R.string.artifacts_browser)).assertIsNotEnabled()
     }
+    @Test fun observationFailureCancelsAnExportBeforeItCanLaunchAChooser() {
+        val base = FakeUiDependencies(CatalogScenario.NORMAL)
+        val failNow = CompletableDeferred<Unit>()
+        val release = CompletableDeferred<Unit>()
+        val entered = CompletableDeferred<Job>()
+        val deps = object : UiDependencies by base {
+            override val artifacts = object : ArtifactRepository by base.artifacts {
+                override fun artifactsOf(sessionId: String) = flow {
+                    emit(listOf(ArtifactFile("demo.txt", "text", "hello")))
+                    failNow.await()
+                    throw CoreError.Network("synthetic")
+                }
+                override suspend fun export(sessionId: String): String {
+                    entered.complete(currentCoroutineContext()[Job]!!)
+                    withContext(NonCancellable) { release.await() }
+                    return "content://demo/artifact.zip"
+                }
+            }
+        }
+        compose.setContent { ArtifactsScreen(deps, "session", onBack = {}) }
+        compose.onNodeWithText(text(R.string.artifacts_share)).performClick()
+        compose.waitUntil(10_000) { entered.isCompleted }
+        val job = kotlinx.coroutines.runBlocking { entered.await() }
+        compose.runOnIdle { failNow.complete(Unit) }
+        compose.onNodeWithText(text(R.string.artifacts_load_failure)).assertIsDisplayed()
+        compose.waitUntil(10_000) { job.isCancelled }
+        compose.runOnIdle { release.complete(Unit) }
+        compose.onNodeWithText(text(R.string.artifacts_share)).assertIsNotEnabled()
+    }
+
 }
