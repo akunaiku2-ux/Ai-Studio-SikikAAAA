@@ -1229,6 +1229,23 @@ mod tests {
 
     proptest! {
         #[test]
+        fn plain_fast_path_matches_single_pass_for_all_prefixes(
+            tail in "[A-Za-z0-9 ]{0,60}",
+            suffix in prop_oneof![Just("**bold**"), Just("_em_"), Just("\n# heading"), Just("é"), Just("!")],
+        ) {
+            let mut lexer = MarkdownLexer::new();
+            let mut doc = String::new();
+            for c in format!("A{tail}").chars() {
+                doc.push(c);
+                prop_assert_eq!(lexer.append(&c.to_string()), parse_markdown(&doc));
+            }
+            prop_assert_eq!(lexer.total_bytes_parsed, 0);
+            doc.push_str(suffix);
+            prop_assert_eq!(lexer.append(suffix), parse_markdown(&doc));
+            prop_assert_eq!(lexer.finish(), parse_markdown(&doc));
+        }
+
+        #[test]
         fn incremental_matches_single_pass_across_random_splits(
             parts in prop::collection::vec(markdown_block_strategy(), 1..15),
             raw_cuts in prop::collection::vec(any::<usize>(), 0..30),
