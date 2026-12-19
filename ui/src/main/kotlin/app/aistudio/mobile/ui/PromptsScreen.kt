@@ -21,7 +21,6 @@ import app.aistudio.mobile.designsystem.Sym
 import app.aistudio.mobile.designsystem.studioPressFeedback
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Job
-import kotlinx.coroutines.cancelAndJoin
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.ensureActive
 import kotlin.coroutines.coroutineContext
@@ -445,8 +444,10 @@ private fun ColumnScope.ActiveChat(
                 stopping = true
                 scope.launch {
                     try {
-                        running.cancelAndJoin()
-                        chats.stop(sessionId)
+                        // Signal both the collector and repository before waiting for cleanup.
+                        // A non-cooperative collector must not prevent the provider stop request.
+                        running.cancel()
+                        try { chats.stop(sessionId) } finally { running.join() }
                     } catch (e: CancellationException) {
                         throw e
                     } catch (e: Exception) {
