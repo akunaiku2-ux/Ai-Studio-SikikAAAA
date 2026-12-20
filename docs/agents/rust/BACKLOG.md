@@ -13,7 +13,8 @@
 - [x] Hapus URL dari galat transport reqwest untuk mencegah kebocoran query sesi pada pesan (#251).
 - [x] Redaksi URL HTTP(S) utuh di pesan error server termasuk path/query (#270).
 - [ ] Audit URL sesi unggah lintas origin dan rahasia pada body error di luar URL/pola dikenal; aturan same-origin yang tidak terverifikasi tidak digabung.
-- [x] Hindari retry otomatis start sesi upload resumable dan uji request tunggal (#260); recovery chunk hanya dilanjutkan bila query mengonfirmasi offset/status final, dengan pembatalan query (#275).
+- [x] Hindari retry otomatis start sesi upload resumable (#260); jangan replay bila query offset ambigu dan dukung pembatalan query (#275).
+- [x] Validasi offset respons dan status query, tolak offset melebihi chunk atau finalisasi dengan offset eksplisit yang tidak sesuai (#305); respons final tanpa header offset masih diterima berdasarkan status final.
 - [x] Hindari cursor resume dari ID SSE pada frame belum lengkap dan uji pemulihan Interactions (#291).
 - [x] Jaga urutan frame ID SSE/JSON dan reset SSE ID kosong; uji variasi urutan dan batas potong (#299).
 - [ ] Audit seluruh perilaku resume/retry endpoint lain dan batas `last_resumed_event_id`; verifikasi layanan nyata tetap belum dilakukan.
