@@ -121,7 +121,13 @@ class TemplateDraftPersistenceTest {
     }
 
     @Test fun retryReacquiresLeaseAfterFailedSignOutInvalidation() {
-        val store = TemplateDraftStore(RuntimeEnvironment.getApplication())
+        val attempts = java.util.concurrent.atomic.AtomicInteger()
+        val successes = java.util.concurrent.atomic.AtomicInteger()
+        val store = TemplateDraftStore(RuntimeEnvironment.getApplication(), writeFile = { file, bytes ->
+            attempts.incrementAndGet()
+            writeDraftAtomically(file, bytes)
+            successes.incrementAndGet()
+        })
         val discard = mutableStateOf(false)
         val showEditor = mutableStateOf(true)
         compose.setContent {
@@ -162,12 +168,22 @@ class TemplateDraftPersistenceTest {
         // tanpa bergantung pada jadwal debounce/IO lingkungan tes.
         // Pada kode sebelum perbaikan, flush memakai lease basi dan
         // draf tidak pernah tersimpan.
+        attempts.set(0)
+        successes.set(0)
         compose.onNodeWithText(text(R.string.templates_draft_retry)).performClick()
         compose.onNodeWithText(text(R.string.close_view)).performClick()
         compose.waitUntil(10_000) {
             compose.onAllNodesWithText(text(R.string.templates_name)).fetchSemanticsNodes().isEmpty()
         }
-        assertEquals("Draft sebelum gagal revisi", store.load("retry-lease-injected", "tpl-1", 3)?.title)
+        val files = File(RuntimeEnvironment.getApplication().filesDir, "template-drafts")
+            .walkTopDown().filter { it.isFile }.joinToString(",") { "${it.name}:${it.length()}" }
+        val leaseNow = store.acquireWriteLease("retry-lease-injected")
+        val manual = store.save("retry-lease-injected", "tpl-1", 3, TemplateDraftData("probe", "", "", ""), lease = leaseNow)
+        assertEquals(
+            "attempts=${attempts.get()} successes=${successes.get()} files=[$files] leaseNow=$leaseNow manual=$manual afterManual=${attempts.get()}/${successes.get()}",
+            "Draft sebelum gagal revisi",
+            store.load("retry-lease-injected", "tpl-1", 3)?.title,
+        )
     }
 
     @Test fun successfulNewTemplateDoesNotResurrectSavedDraftOnReopen() {
