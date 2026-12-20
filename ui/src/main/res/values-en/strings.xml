@@ -261,4 +261,5 @@
     <string name="settings_json_permission">File access was denied. Choose the file again and check its permissions.</string>
     <string name="message_edit_label">Message text</string>
     <string name="message_edit_changed">The original message has changed. Close and reopen the editor to review the latest version.</string>
+    <string name="live_setup_changed">Live settings or model changed while requesting permissions. Review your choices and try again.</string>
 </resources>
