@@ -268,4 +268,5 @@
     <string name="templates_draft_write_failure">Draft was not saved on this device. Save the template or try again.</string>
     <string name="templates_draft_retry">Retry saving draft</string>
     <string name="templates_draft_revision_conflict">A draft from another revision was retained and not overwritten. Autosave for this revision is unavailable; you can still save the template.</string>
+    <string name="attachment_picker_waiting_old">The previous picker is still awaiting a result. That picker type is unavailable until the old result arrives; you can still send a message.</string>
 </resources>

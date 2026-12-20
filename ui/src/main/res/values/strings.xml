@@ -268,4 +268,5 @@
     <string name="templates_draft_write_failure">Draf belum tersimpan di perangkat. Simpan templat atau coba lagi.</string>
     <string name="templates_draft_retry">Coba simpan draf lagi</string>
     <string name="templates_draft_revision_conflict">Draf dari revisi lain dipertahankan dan tidak ditimpa. Penyimpanan otomatis untuk revisi ini tidak tersedia; Anda masih dapat menyimpan templat.</string>
+    <string name="attachment_picker_waiting_old">Pemilih sebelumnya masih menunggu hasil. Jenis pemilih tersebut dinonaktifkan sampai hasil lama tiba; Anda tetap dapat mengirim pesan.</string>
 </resources>
