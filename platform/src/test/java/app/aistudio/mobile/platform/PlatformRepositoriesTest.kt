@@ -2424,6 +2424,82 @@ class PlatformRepositoriesTest {
         fileDb.close()
     }
 
+
+    // Amandemen 0006/D50: token submisi terpersist pada pesan pengguna dan
+    // ter-echo di riwayat; pesan model tetap null.
+    @Test
+    fun chatSendWithToken_persistsTokenOnUserMessage() = runBlocking {
+        seedActiveAccount()
+        val deps = deps()
+        val session = deps.chats.createSession("fake-fast")
+        deps.chats.send(session.id, "Halo token", emptyList(), "tok-1").toList()
+        val history = deps.chats.messages(session.id).first()
+        val userMessages = history.filter { it.role == "user" }
+        assertEquals(1, userMessages.size)
+        assertEquals("tok-1", userMessages.single().clientSubmissionId)
+        assertTrue(history.filter { it.role == "model" }.all { it.clientSubmissionId == null })
+    }
+
+    // Amandemen 0006/D50: dua kirim identik ber-token berbeda tetap dua
+    // pesan pengguna terpisah dengan token masing-masing (korelasi eksak
+    // menggantikan heuristik konten #282).
+    @Test
+    fun chatSendWithToken_overlappingIdenticalSends_keepDistinctTokens() = runBlocking {
+        seedActiveAccount()
+        val deps = deps()
+        val session = deps.chats.createSession("fake-fast")
+        deps.chats.send(session.id, "Sama persis", emptyList(), "tok-a").toList()
+        deps.chats.send(session.id, "Sama persis", emptyList(), "tok-b").toList()
+        val tokens = deps.chats.messages(session.id).first()
+            .filter { it.role == "user" }
+            .map { it.clientSubmissionId }
+        assertEquals(listOf("tok-a", "tok-b"), tokens)
+    }
+
+    // Amandemen 0006/D50: kirim ulang token yang sama idempoten — tanpa
+    // pesan pengguna duplikat, generasi tetap berjalan.
+    @Test
+    fun chatSendWithToken_retrySameToken_noDuplicateUserMessage() = runBlocking {
+        seedActiveAccount()
+        val deps = deps()
+        val session = deps.chats.createSession("fake-fast")
+        deps.chats.send(session.id, "Sekali saja", emptyList(), "tok-retry").toList()
+        deps.chats.send(session.id, "Sekali saja", emptyList(), "tok-retry").toList()
+        val history = deps.chats.messages(session.id).first()
+        assertEquals(1, history.count { it.role == "user" && it.clientSubmissionId == "tok-retry" })
+        assertEquals(2, history.count { it.role == "model" })
+    }
+
+    // Amandemen 0006/D50: pembatalan generasi tidak menghapus token —
+    // pesan pengguna terlanjur terpersist sebelum streaming dimulai.
+    @Test
+    fun chatSendWithToken_cancelledGeneration_tokenSurvivesInHistory() = runBlocking {
+        seedActiveAccount()
+        val deps = deps()
+        val session = deps.chats.createSession("fake-slow")
+        val sendJob = async { deps.chats.send(session.id, "Halo lambat", emptyList(), "tok-batal").toList() }
+        withTimeout(5_000) {
+            while (db.messageDao().listForSession(session.id).none { it.isStreaming }) delay(10)
+        }
+        deps.chats.stop(session.id)
+        runCatching { withTimeout(5_000) { sendJob.await() } }
+        assertTrue(sendJob.isCancelled)
+        val history = deps.chats.messages(session.id).first()
+        assertEquals("tok-batal", history.single { it.role == "user" }.clientSubmissionId)
+    }
+
+    // Amandemen 0006/D50: token terisolasi per sesi.
+    @Test
+    fun chatSendWithToken_scopedToSession() = runBlocking {
+        seedActiveAccount()
+        val deps = deps()
+        val first = deps.chats.createSession("fake-fast")
+        val second = deps.chats.createSession("fake-fast")
+        deps.chats.send(first.id, "Milik sesi satu", emptyList(), "tok-sesi-1").toList()
+        assertTrue(deps.chats.messages(first.id).first().any { it.clientSubmissionId == "tok-sesi-1" })
+        assertTrue(deps.chats.messages(second.id).first().none { it.clientSubmissionId == "tok-sesi-1" })
+    }
+
     private fun app.aistudio.mobile.platform.data.db.ChatSessionEntity.toDomain() =
         app.aistudio.mobile.contract.ChatSession(
             id = id,

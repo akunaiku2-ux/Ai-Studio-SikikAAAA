@@ -70,6 +70,8 @@ data class ChatMessageEntity(
     val citations: List<Citation>,
     val createdAtMillis: Long,
     val isStreaming: Boolean = false,
+    // Token submisi klien (amandemen 0006/D50): hanya pada pesan pengguna hasil kirim bertoken.
+    val clientSubmissionId: String? = null,
 )
 
 /**
