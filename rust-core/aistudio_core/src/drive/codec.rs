@@ -421,6 +421,7 @@ fn parse_thinking_from_run_settings(rs: &mut Map<String, Value>) -> Option<FfiTh
         }
     };
 
+    let level_is_nested = nested_level.is_some();
     let raw_level = nested_level.or(flat_level);
     let budget_is_nested = nested_budget.is_some();
     let raw_budget = nested_budget.or(flat_budget);
@@ -435,8 +436,17 @@ fn parse_thinking_from_run_settings(rs: &mut Map<String, Value>) -> Option<FfiTh
         .and_then(Value::as_str)
         .and_then(parse_thinking_level);
     if parsed_level.is_none() {
-        if let Some(unrecognized) = raw_level.filter(|v| !v.is_null()) {
-            rs.insert("thinkingLevel".to_owned(), unrecognized);
+        if let Some(raw) = raw_level {
+            if level_is_nested {
+                if let Value::Object(tc) = rs
+                    .entry("thinkingConfig".to_owned())
+                    .or_insert_with(|| Value::Object(Map::new()))
+                {
+                    tc.insert("thinkingLevel".to_owned(), raw);
+                }
+            } else {
+                rs.insert("thinkingLevel".to_owned(), raw);
+            }
         }
     }
 
@@ -554,6 +564,10 @@ fn serialize_run_settings(
     }
     if let Some(ref tc) = settings.thinking {
         if let Some(lvl) = tc.level {
+            // A preserved nested value would otherwise shadow the typed edit.
+            if let Some(Value::Object(nested)) = obj.get_mut("thinkingConfig") {
+                nested.remove("thinkingLevel");
+            }
             obj.insert(
                 "thinkingLevel".to_owned(),
                 Value::String(thinking_level_to_upper(lvl).to_owned()),
@@ -1231,6 +1245,58 @@ mod tests {
             assert_eq!(value["systemInstruction"]["text"], "edited");
             let reparsed = parse_prompt_json(&output).unwrap();
             assert_eq!(reparsed.system_instruction.as_deref(), Some("edited"));
+        }
+    }
+
+    #[test]
+    fn preserves_unrecognized_thinking_levels_and_allows_typed_edits() {
+        for raw_level in [
+            json!(null),
+            json!("FUTURE_MAX"),
+            json!({"future": true}),
+            json!(7),
+        ] {
+            for nested in [false, true] {
+                let settings = if nested {
+                    json!({"thinkingConfig": {"thinkingLevel": raw_level, "future": 1}})
+                } else {
+                    json!({"thinkingLevel": raw_level})
+                };
+                let raw = json!({"runSettings": settings});
+                let mut parsed = parse_prompt_json(&raw.to_string()).unwrap();
+                assert_eq!(parsed.settings.thinking.as_ref().unwrap().level, None);
+                let output = serialize_prompt_json(&parsed).unwrap();
+                let value: Value = serde_json::from_str(&output).unwrap();
+                if nested {
+                    assert_eq!(
+                        value["runSettings"]["thinkingConfig"]["thinkingLevel"],
+                        raw_level
+                    );
+                    assert_eq!(value["runSettings"]["thinkingConfig"]["future"], 1);
+                } else {
+                    assert_eq!(value["runSettings"]["thinkingLevel"], raw_level);
+                }
+                assert_eq!(parse_prompt_json(&output).unwrap(), parsed);
+                parsed.settings.thinking.as_mut().unwrap().level = Some(FfiThinkingLevel::High);
+                let output = serialize_prompt_json(&parsed).unwrap();
+                let value: Value = serde_json::from_str(&output).unwrap();
+                assert_eq!(value["runSettings"]["thinkingLevel"], "HIGH");
+                if nested {
+                    assert!(value["runSettings"]["thinkingConfig"]
+                        .get("thinkingLevel")
+                        .is_none());
+                    assert_eq!(value["runSettings"]["thinkingConfig"]["future"], 1);
+                }
+                assert_eq!(
+                    parse_prompt_json(&output)
+                        .unwrap()
+                        .settings
+                        .thinking
+                        .unwrap()
+                        .level,
+                    Some(FfiThinkingLevel::High)
+                );
+            }
         }
     }
 
