@@ -1390,11 +1390,23 @@ mod tests {
         assert_eq!(value["runSettings"]["thinkingLevel"], "LOW");
         assert_eq!(value["runSettings"]["thinkingBudget"], 99);
         assert_eq!(value["runSettings"]["includeThoughts"], true);
-        assert_eq!(value["runSettings"]["thinkingConfig"]["thinkingLevel"], "MEDIUM");
-        assert_eq!(value["runSettings"]["thinkingConfig"]["thinkingBudget"], Value::Null);
-        assert_eq!(value["runSettings"]["thinkingConfig"]["includeThoughts"], true);
+        assert_eq!(
+            value["runSettings"]["thinkingConfig"]["thinkingLevel"],
+            "MEDIUM"
+        );
+        assert_eq!(
+            value["runSettings"]["thinkingConfig"]["thinkingBudget"],
+            Value::Null
+        );
+        assert_eq!(
+            value["runSettings"]["thinkingConfig"]["includeThoughts"],
+            true
+        );
         assert_eq!(value["runSettings"]["thinkingConfig"]["future"], "keep");
-        assert_eq!(parse_prompt_json(&output).unwrap().settings.thinking, parsed.settings.thinking);
+        assert_eq!(
+            parse_prompt_json(&output).unwrap().settings.thinking,
+            parsed.settings.thinking
+        );
     }
 
     #[test]
