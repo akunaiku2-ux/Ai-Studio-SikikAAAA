@@ -422,6 +422,7 @@ fn parse_thinking_from_run_settings(rs: &mut Map<String, Value>) -> Option<FfiTh
     };
 
     let raw_level = nested_level.or(flat_level);
+    let budget_is_nested = nested_budget.is_some();
     let raw_budget = nested_budget.or(flat_budget);
     let raw_include = nested_include.or(flat_include);
 
@@ -439,12 +440,28 @@ fn parse_thinking_from_run_settings(rs: &mut Map<String, Value>) -> Option<FfiTh
         }
     }
 
+    let budget_tokens = raw_budget
+        .as_ref()
+        .and_then(Value::as_i64)
+        .and_then(|n| i32::try_from(n).ok());
+    if budget_tokens.is_none() {
+        if let Some(raw) = raw_budget {
+            if budget_is_nested {
+                if let Value::Object(tc) = rs
+                    .entry("thinkingConfig".to_owned())
+                    .or_insert_with(|| Value::Object(Map::new()))
+                {
+                    tc.insert("thinkingBudget".to_owned(), raw);
+                }
+            } else {
+                rs.insert("thinkingBudget".to_owned(), raw);
+            }
+        }
+    }
+
     Some(FfiThinkingConfig {
         level: parsed_level,
-        budget_tokens: raw_budget
-            .as_ref()
-            .and_then(Value::as_i64)
-            .and_then(|n| i32::try_from(n).ok()),
+        budget_tokens,
         include_thoughts: raw_include
             .as_ref()
             .and_then(Value::as_bool)
@@ -543,6 +560,11 @@ fn serialize_run_settings(
             );
         }
         if let Some(budget) = tc.budget_tokens {
+            // Nested values take precedence when parsing, so a typed edit must
+            // remove any preserved unrecognized nested budget first.
+            if let Some(Value::Object(nested)) = obj.get_mut("thinkingConfig") {
+                nested.remove("thinkingBudget");
+            }
             obj.insert("thinkingBudget".to_owned(), Value::from(budget));
         }
         obj.insert(
@@ -1209,6 +1231,40 @@ mod tests {
             assert_eq!(value["systemInstruction"]["text"], "edited");
             let reparsed = parse_prompt_json(&output).unwrap();
             assert_eq!(reparsed.system_instruction.as_deref(), Some("edited"));
+        }
+    }
+
+    #[test]
+    fn preserves_unrecognized_thinking_budgets_and_allows_typed_edits() {
+        for raw_budget in [json!(null), json!("auto"), json!({"future": true}), json!(2147483648_u64)] {
+            for nested in [false, true] {
+                let settings = if nested {
+                    json!({"thinkingConfig": {"thinkingBudget": raw_budget, "future": 1}})
+                } else {
+                    json!({"thinkingBudget": raw_budget})
+                };
+                let raw = json!({"runSettings": settings});
+                let mut parsed = parse_prompt_json(&raw.to_string()).unwrap();
+                assert_eq!(parsed.settings.thinking.as_ref().unwrap().budget_tokens, None);
+                let output = serialize_prompt_json(&parsed).unwrap();
+                let value: Value = serde_json::from_str(&output).unwrap();
+                if nested {
+                    assert_eq!(value["runSettings"]["thinkingConfig"]["thinkingBudget"], raw_budget);
+                    assert_eq!(value["runSettings"]["thinkingConfig"]["future"], 1);
+                } else {
+                    assert_eq!(value["runSettings"]["thinkingBudget"], raw_budget);
+                }
+                assert_eq!(parse_prompt_json(&output).unwrap(), parsed);
+                parsed.settings.thinking.as_mut().unwrap().budget_tokens = Some(42);
+                let output = serialize_prompt_json(&parsed).unwrap();
+                let value: Value = serde_json::from_str(&output).unwrap();
+                assert_eq!(value["runSettings"]["thinkingBudget"], 42);
+                if nested {
+                    assert!(value["runSettings"]["thinkingConfig"].get("thinkingBudget").is_none());
+                    assert_eq!(value["runSettings"]["thinkingConfig"]["future"], 1);
+                }
+                assert_eq!(parse_prompt_json(&output).unwrap().settings.thinking.unwrap().budget_tokens, Some(42));
+            }
         }
     }
 
