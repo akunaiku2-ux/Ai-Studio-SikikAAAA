@@ -2,7 +2,7 @@ import org.jetbrains.kotlin.gradle.dsl.JvmTarget
 
 plugins {
     alias(libs.plugins.android.library)
-    alias(libs.plugins.kotlin.android)
+    alias(libs.plugins.android.builtin.kotlin)
 }
 
 val uniffiBindingsDir = layout.buildDirectory.dir("generated/source/uniffi/main/kotlin")
@@ -17,12 +17,6 @@ android {
 
         ndk {
             abiFilters += "arm64-v8a"
-        }
-    }
-
-    sourceSets {
-        getByName("main") {
-            kotlin.srcDir(uniffiBindingsDir)
         }
     }
 
@@ -81,6 +75,20 @@ val buildRust by tasks.registering(Exec::class) {
 
 tasks.named("preBuild") {
     dependsOn(buildRust)
+}
+
+// Binding UniFFI adalah output task buildRust: daftarkan lewat Variant API
+// AGP 9 (addGeneratedSourceDirectory) menggantikan pola Provider pada
+// SourceSet API lama (kotlin.srcDir(uniffiBindingsDir)) yang ditolak new DSL
+// (android.sourceset.disallowProvider). DirectoryProperty diisi lokasi tetap
+// yang sama dengan outputs.dir(buildRust) karena Exec tidak memiliki
+// properti output bertipe; scripts/build-rust.sh menulis ke path ini.
+androidComponents {
+    onVariants { variant ->
+        variant.sources.kotlin?.addGeneratedSourceDirectory(buildRust) {
+            objects.directoryProperty().apply { set(uniffiBindingsDir) }
+        }
+    }
 }
 
 dependencies {
