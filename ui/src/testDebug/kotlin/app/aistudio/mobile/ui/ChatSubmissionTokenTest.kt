@@ -16,6 +16,9 @@ import app.aistudio.mobile.contract.UiDependencies
 import java.util.concurrent.CopyOnWriteArrayList
 import kotlinx.coroutines.channels.Channel
 import kotlinx.coroutines.flow.receiveAsFlow
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.flow
+import kotlinx.coroutines.awaitCancellation
 import kotlinx.coroutines.runBlocking
 import org.junit.Assert.assertNotEquals
 import org.junit.Rule
@@ -63,5 +66,33 @@ class ChatSubmissionTokenTest {
         runBlocking { events[1].send(ack("new", tokens[1])) }
         compose.waitUntil(10_000) { input.fetchSemanticsNode().config[SemanticsProperties.EditableText].text.isEmpty() }
         events[1].close()
+    }
+    @Test fun persistedAckAfterStopStillClearsMatchingUnchangedDraft() {
+        val base = FakeUiDependencies(CatalogScenario.NORMAL)
+        val history = MutableStateFlow<List<ChatMessage>>(emptyList())
+        var session = ""
+        var token = ""
+        val deps = object : UiDependencies by base {
+            override val chats = object : ChatRepository by base.chats {
+                override fun messages(sessionId: String) = history
+                override fun send(sessionId: String, text: String, attachments: List<Part>, clientSubmissionId: String) = flow<ChatUiEvent> {
+                    session = sessionId
+                    token = clientSubmissionId
+                    awaitCancellation()
+                }
+                override suspend fun stop(sessionId: String) = Unit
+            }
+        }
+        compose.setContent { AiStudioAppRoot(deps) }
+        compose.onNodeWithContentDescription(label(R.string.new_chat)).performClick()
+        val input = compose.onNodeWithText(label(R.string.composer_hint))
+        input.performTextInput("Pending confirmation")
+        compose.onNodeWithText(label(R.string.send_chat)).performClick()
+        compose.waitUntil(10_000) { token.isNotEmpty() }
+        compose.onNodeWithText(label(R.string.stop_chat)).performClick()
+        compose.waitUntil(10_000) { compose.onAllNodesWithText(label(R.string.send_chat)).fetchSemanticsNodes().isNotEmpty() }
+        input.assertTextContains("Pending confirmation")
+        compose.runOnIdle { history.value = listOf(ChatMessage("user", session, "user", listOf(Part.Text("Pending confirmation")), null, emptyList(), 1, clientSubmissionId = token)) }
+        compose.waitUntil(10_000) { input.fetchSemanticsNode().config[SemanticsProperties.EditableText].text.isEmpty() }
     }
 }
