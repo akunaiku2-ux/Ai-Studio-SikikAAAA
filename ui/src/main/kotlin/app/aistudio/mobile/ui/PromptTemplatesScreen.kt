@@ -156,13 +156,28 @@ private fun AccountTemplatesScreen(deps: UiDependencies, onBack: () -> Unit, ope
     // if the observed list has not caught up (or returns to an identical value).
     var editorConflict by rememberSaveable(editId) { mutableStateOf(false) }
     val missing = editId != null && editId.isNotEmpty() && existing == null && !loading && !loadFailed
+    // Baseline ringan (Issue #252) hanya membawa id+revision: perubahan
+    // dideteksi dari revision yang tidak sama (revision selalu naik pada
+    // setiap simpan, treaty 0004), bukan dari kesetaraan konten penuh.
+    val editorSnapshotValue = editorSnapshot.value
+    val baselineChanged = editorSnapshotValue != null && existing != null &&
+        if (editorSnapshotValue.isLightBaseline()) existing.revision != editorSnapshotValue.revision
+        else existing != editorSnapshotValue
     val changed = editId != null && editId.isNotEmpty() && existing != null &&
-        editorSnapshot.value != null && existing != editorSnapshot.value && !loading && !loadFailed
-    if (editId != null && (editId.isEmpty() || editorSnapshot.value != null)) key(editId) {
-        TemplateEditor(editorSnapshot.value, busy, failed, loading, loadFailed, missing, changed || editorConflict,
+        editorSnapshotValue != null && baselineChanged && !loading && !loadFailed
+    if (editId != null && (editId.isEmpty() || editorSnapshotValue != null)) key(editId) {
+        // Untuk baseline ringan, field editor dan settings pada simpan
+        // diambil dari data tersimpan terkini; simpan tetap terkunci
+        // oleh `changed` (revision) dan penjaga CAS di bawah sehingga
+        // settings versi lama tidak pernah menimpa perubahan lain.
+        val editorTemplate = if (editorSnapshotValue?.isLightBaseline() == true) existing else editorSnapshotValue
+        TemplateEditor(editorTemplate, busy, failed, loading, loadFailed, missing, changed || editorConflict,
             onRetry = { loadTemplates() }, onClose = { editor = null }) { updated ->
             val current = templates.firstOrNull { it.id == editId }
-            if (!busy && !loading && !loadFailed && (editId.isEmpty() || current == editorSnapshot.value)) {
+            val unchanged = if (editorSnapshotValue?.isLightBaseline() == true) {
+                current?.revision == editorSnapshotValue.revision
+            } else current == editorSnapshotValue
+            if (!busy && !loading && !loadFailed && (editId.isEmpty() || unchanged)) {
                 perform {
                     val result = deps.templates.saveIfUnchanged(updated)
                     coroutineContext.ensureActive()
