@@ -103,12 +103,18 @@ class TemplateDraftPersistenceTest {
         }
         compose.onNodeWithText(text(R.string.templates_new)).performClick()
         compose.onNodeWithText(text(R.string.templates_name)).performTextInput("Draft")
-        compose.waitUntil(10_000) {
+        // Kegagalan penulisan terdeteksi lewat debounce + IO sungguhan; pada
+        // run suite penuh batas 10 dtk wall-clock pernah terlampaui
+        // (ComposeTimeoutException di run main e124c21, rerun hijau).
+        // Assertion tidak berubah, hanya anggaran tunggunya (pola PR #324).
+        compose.waitForIdle()
+        compose.waitUntil(60_000) {
             compose.onAllNodesWithText(text(R.string.templates_draft_write_failure)).fetchSemanticsNodes().isNotEmpty()
         }
         compose.runOnIdle { check(root.delete()) }
         compose.onNodeWithText(text(R.string.templates_draft_retry)).performClick()
-        compose.waitUntil(10_000) {
+        compose.waitForIdle()
+        compose.waitUntil(60_000) {
             compose.onAllNodesWithText(text(R.string.templates_draft_write_failure)).fetchSemanticsNodes().isEmpty()
         }
     }
@@ -140,7 +146,7 @@ class TemplateDraftPersistenceTest {
         compose.onNodeWithText(text(R.string.close_view)).performClick()
         compose.runOnIdle { stored.value = listOf(template.copy(title = "Current revision", revision = 4)) }
         openEditorAndWaitForTitle()
-        compose.waitUntil(10_000) {
+        compose.waitUntil(60_000) {
             compose.onAllNodesWithText(text(R.string.templates_draft_revision_conflict)).fetchSemanticsNodes().isNotEmpty()
         }
         compose.onNodeWithText(text(R.string.run_save)).performClick()
