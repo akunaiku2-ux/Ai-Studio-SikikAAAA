@@ -264,7 +264,14 @@ where
                     let delay = compute_retry_delay(&client.cfg, attempt, &err);
                     attempt += 1;
                     sleep_or_cancel(delay, cancel).await?;
-                    match query_upload_offset(client, &upload_url, total_bytes).await {
+                    let query_result = tokio::select! {
+                        biased;
+                        () = cancel.cancelled() => {
+                            return Err(CoreError::Cancelled { partial_text: String::new() });
+                        }
+                        result = query_upload_offset(client, &upload_url, total_bytes) => result,
+                    };
+                    match query_result {
                         Ok(QueryUploadState::Cancelled) => {
                             return Err(CoreError::Network {
                                 detail: "upload session was cancelled by server".to_owned(),
@@ -303,7 +310,9 @@ where
                                 break (server_offset, String::new(), false);
                             }
                         }
-                        Ok(QueryUploadState::Unknown) | Err(_) => {}
+                        // An ambiguous query cannot establish whether the server accepted the
+                        // previous chunk. Never replay it without a confirmed active offset.
+                        Ok(QueryUploadState::Unknown) | Err(_) => return Err(err),
                     }
                 }
                 Err(err) => return Err(err),
@@ -523,6 +532,113 @@ mod tests {
         .await;
         assert!(matches!(result, Err(CoreError::Network { .. })));
         assert_eq!(server.received_requests().await.unwrap().len(), 1);
+    }
+
+    #[tokio::test]
+    async fn upload_does_not_replay_when_offset_query_is_unknown() {
+        for query_response in [ResponseTemplate::new(503), ResponseTemplate::new(200)] {
+            let server = MockServer::start().await;
+            let mut tmp = NamedTempFile::new().unwrap();
+            tmp.write_all(b"hello").unwrap();
+            tmp.flush().unwrap();
+            Mock::given(method("POST"))
+                .and(path("/upload/v1beta/files"))
+                .respond_with(
+                    ResponseTemplate::new(200)
+                        .insert_header("x-goog-upload-url", "/upload-session/unknown"),
+                )
+                .expect(1)
+                .mount(&server)
+                .await;
+            Mock::given(method("POST"))
+                .and(path("/upload-session/unknown"))
+                .and(headers("x-goog-upload-command", vec!["upload", "finalize"]))
+                .respond_with(ResponseTemplate::new(503))
+                .expect(1)
+                .mount(&server)
+                .await;
+            Mock::given(method("POST"))
+                .and(path("/upload-session/unknown"))
+                .and(header("x-goog-upload-command", "query"))
+                .respond_with(query_response)
+                .expect(1)
+                .mount(&server)
+                .await;
+            let result = upload_file(
+                &mock_gemini(&server.uri()),
+                &auth(),
+                tmp.path().to_str().unwrap(),
+                "text/plain",
+                "demo.txt",
+                &CancelToken::new(),
+                |_| {},
+            )
+            .await;
+            assert!(matches!(result, Err(CoreError::Network { .. })));
+            assert_eq!(server.received_requests().await.unwrap().len(), 3);
+        }
+    }
+
+    #[tokio::test]
+    async fn cancellation_interrupts_pending_upload_offset_query() {
+        let server = MockServer::start().await;
+        let mut tmp = NamedTempFile::new().unwrap();
+        tmp.write_all(b"hello").unwrap();
+        tmp.flush().unwrap();
+        Mock::given(method("POST"))
+            .and(path("/upload/v1beta/files"))
+            .respond_with(
+                ResponseTemplate::new(200)
+                    .insert_header("x-goog-upload-url", "/upload-session/slow-query"),
+            )
+            .mount(&server)
+            .await;
+        Mock::given(method("POST"))
+            .and(path("/upload-session/slow-query"))
+            .and(headers("x-goog-upload-command", vec!["upload", "finalize"]))
+            .respond_with(ResponseTemplate::new(503))
+            .expect(1)
+            .mount(&server)
+            .await;
+        Mock::given(method("POST"))
+            .and(path("/upload-session/slow-query"))
+            .and(header("x-goog-upload-command", "query"))
+            .respond_with(ResponseTemplate::new(200).set_delay(std::time::Duration::from_secs(10)))
+            .mount(&server)
+            .await;
+        let cancel = CancelToken::new();
+        let cancel_clone = Arc::clone(&cancel);
+        let server_uri = server.uri();
+        let path = tmp.path().to_str().unwrap().to_owned();
+        let task = tokio::spawn(async move {
+            upload_file(
+                &mock_gemini(&server_uri),
+                &auth(),
+                &path,
+                "text/plain",
+                "demo.txt",
+                &cancel_clone,
+                |_| {},
+            )
+            .await
+        });
+        // Wait for the query itself, rather than racing its scheduling with cancellation.
+        tokio::time::timeout(std::time::Duration::from_secs(2), async {
+            loop {
+                if server.received_requests().await.unwrap().len() >= 3 {
+                    break;
+                }
+                tokio::time::sleep(std::time::Duration::from_millis(5)).await;
+            }
+        })
+        .await
+        .unwrap();
+        cancel.cancel();
+        let result = tokio::time::timeout(std::time::Duration::from_secs(1), task)
+            .await
+            .unwrap()
+            .unwrap();
+        assert!(matches!(result, Err(CoreError::Cancelled { .. })));
     }
 
     #[tokio::test]

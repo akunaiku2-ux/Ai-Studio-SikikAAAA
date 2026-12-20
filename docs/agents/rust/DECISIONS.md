@@ -460,3 +460,10 @@
 - **Konteks**: sekalipun URL transport dihapus pada #251, body error dapat menggemakan URL sesi dengan token dalam path atau query bernama tak terduga.
 - **Keputusan**: #270 (`6c7dc24`) meredaksi seluruh URL HTTP(S) eksplisit dari pesan error server sebelum dipetakan/ditampilkan. Tautan bantuan yang sah juga hilang sebagai trade-off; status tetap dipertahankan.
 - **Batas**: pola selain URL eksplisit/credential yang dikenal tidak terjamin terdeteksi. Tidak mengubah atau membuktikan kepercayaan origin URL unggah. CI PR: 127 lulus/3 ignored, lima check berjalan lulus, emulator smoke dilewati.
+
+
+## ADR-049: Jangan replay chunk jika offset upload ambigu
+
+- **Konteks**: setelah chunk/finalize gagal, server mungkin telah menerima data meski respons tidak diterima. Sebelumnya kegagalan query atau respons tanpa offset tetap mengulang chunk.
+- **Keputusan**: #275 (`2a88f82`) menghentikan operasi dengan error chunk semula ketika query gagal atau status offset tidak diketahui; hanya melanjutkan recovery saat query mengonfirmasi offset atau finalisasi. Query dapat dibatalkan dengan token yang sama.
+- **Trade-off dan bukti**: gangguan query dapat menghentikan operasi; memulai ulang manual bisa meninggalkan sesi lama. Test mock pada CI #50574136474 lulus (129 lulus/3 ignored); build Android dan APK lulus, emulator dilewati. Belum menguji server Gemini nyata atau memvalidasi origin URL upload.

@@ -12,7 +12,7 @@
 - [x] Hapus URL dari galat transport reqwest untuk mencegah kebocoran query sesi pada pesan (#251).
 - [x] Redaksi URL HTTP(S) utuh di pesan error server termasuk path/query (#270).
 - [ ] Audit URL sesi unggah lintas origin dan rahasia pada body error di luar URL/pola dikenal; aturan same-origin yang tidak terverifikasi tidak digabung.
-- [x] Hindari retry otomatis start sesi upload resumable dan uji request tunggal (#260); recovery chunk tetap ada.
+- [x] Hindari retry otomatis start sesi upload resumable dan uji request tunggal (#260); recovery chunk hanya dilanjutkan bila query mengonfirmasi offset/status final, dengan pembatalan query (#275).
 - [ ] Audit keamanan retry endpoint lain secara menyeluruh; verifikasi layanan nyata tetap belum dilakukan.
 - [x] Catat hasil CI release main dan ukuran/ABI `.so` pada baseline kode Rust `6c7dc24`, termasuk kegagalan awal dan rerun (lihat `SIZE.md`).
 - [ ] Periksa ulang CI/ukuran pada baseline final, ukuran ZIP/AAR/APK terkini dan semua butir C.5; pembuktian pada `6c7dc24` belum mencakup perangkat nyata.
