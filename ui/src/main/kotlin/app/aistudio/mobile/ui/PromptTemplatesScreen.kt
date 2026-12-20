@@ -314,7 +314,7 @@ internal fun TemplateEditor(
         if (store == null || ownerAccount == null) return@LaunchedEffect
         snapshotFlow { arrayOf(title, category, system, prompt) }.collectLatest { values ->
             if (discardDraftOnDispose.value) return@collectLatest
-            val stamp = System.nanoTime()
+            val stamp = store.newWriteStamp()
             delay(250)
             if (discardDraftOnDispose.value) return@collectLatest
             val result = withContext(Dispatchers.IO) {
@@ -341,7 +341,7 @@ internal fun TemplateEditor(
                     store.save(
                         ownerAccount, templateId, baselineRevision,
                         TemplateDraftData(title, category, system, prompt),
-                        writeStamp = System.nanoTime(), lease = latestDraftLease,
+                        writeStamp = store.newWriteStamp(), lease = latestDraftLease,
                     )
                 }
             }
@@ -373,7 +373,7 @@ internal fun TemplateEditor(
                             draftLease = store.acquireWriteLease(ownerAccount)
                             val retryLease = draftLease
                             val retryDraft = TemplateDraftData(title, category, system, prompt)
-                            val retryStamp = System.nanoTime()
+                            val retryStamp = store.newWriteStamp()
                             editorScope.launch {
                                 val result = withContext(Dispatchers.IO) {
                                     store.save(
