@@ -42,7 +42,12 @@ internal fun PromptTemplate.isLightBaseline(): Boolean =
 
 /** Preserve the observed editor baseline across recreation, not just the editable text. */
 internal val TemplateSnapshotSaver = Saver<PromptTemplate?, Bundle>(
-    save = { template -> Bundle().apply {
+    save = { templateToBundle(it) },
+    restore = { bundleToTemplate(it) },
+)
+
+/** Serialisasi baseline ke Bundle (paruh murni yang dapat dites langsung). */
+internal fun templateToBundle(template: PromptTemplate?): Bundle = Bundle().apply {
         if (template != null) {
             putString("id", template.id)
             putLong("revision", template.revision)
@@ -72,8 +77,10 @@ internal val TemplateSnapshotSaver = Saver<PromptTemplate?, Bundle>(
             putStringArrayList("safetyCategories", ArrayList(settings.safety.map { it.category }))
             putStringArrayList("safetyThresholds", ArrayList(settings.safety.map { it.threshold }))
         }
-    } },
-    restore = { saved ->
+}
+
+/** Deserialisasi Bundle baseline (paruh murni yang dapat dites langsung). */
+internal fun bundleToTemplate(saved: Bundle): PromptTemplate? =
         // Fail closed if a future/invalid bundle cannot be reconstructed exactly.
         runCatching {
             val id = saved.getString("id") ?: return@runCatching null
@@ -107,5 +114,3 @@ internal val TemplateSnapshotSaver = Saver<PromptTemplate?, Bundle>(
                 revision = if (saved.containsKey("revision")) saved.getLong("revision") else 0L,
             )
         }.getOrNull()
-    },
-)

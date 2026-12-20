@@ -41,7 +41,7 @@ class TemplateSnapshotSaverTest {
 
     @Test fun smallTemplateRoundTripsExactly() {
         val template = smallTemplate()
-        val restored = TemplateSnapshotSaver.restore(TemplateSnapshotSaver.save(template)!!)
+        val restored = bundleToTemplate(templateToBundle(template)!!)
         assertEquals(template, restored)
         assertTrue(restored != null && !restored.isLightBaseline())
     }
@@ -51,13 +51,13 @@ class TemplateSnapshotSaverTest {
             userPrompt = "x".repeat(TEMPLATE_SNAPSHOT_MAX_CHARS + 1),
             revision = 9,
         )
-        val bundle = TemplateSnapshotSaver.save(large)!!
+        val bundle = templateToBundle(large)!!
         // Konten besar tidak boleh ikut masuk Bundle sama sekali.
         assertNull(bundle.getString("prompt"))
         assertNull(bundle.getString("system"))
         assertNull(bundle.getString("schema"))
         assertTrue(bundle.getBoolean("light"))
-        val restored = TemplateSnapshotSaver.restore(bundle)!!
+        val restored = bundleToTemplate(bundle)!!
         assertEquals(large.id, restored.id)
         assertEquals(9L, restored.revision)
         assertTrue(restored.isLightBaseline())
@@ -69,7 +69,7 @@ class TemplateSnapshotSaverTest {
                 stopSequences = listOf("s".repeat(TEMPLATE_SNAPSHOT_MAX_CHARS + 1)),
             ),
         )
-        val bundle = TemplateSnapshotSaver.save(large)!!
+        val bundle = templateToBundle(large)!!
         assertTrue(bundle.getBoolean("light"))
         assertNull(bundle.getStringArrayList("stops"))
     }
@@ -79,16 +79,16 @@ class TemplateSnapshotSaverTest {
             putString("id", "tpl-1")
             putBoolean("light", true)
         }
-        assertNull(TemplateSnapshotSaver.restore(noRevision))
+        assertNull(bundleToTemplate(noRevision))
         val noId = Bundle().apply {
             putLong("revision", 3)
             putBoolean("light", true)
         }
-        assertNull(TemplateSnapshotSaver.restore(noId))
+        assertNull(bundleToTemplate(noId))
     }
 
     @Test fun nullTemplateRoundTripsToNull() {
-        val bundle = TemplateSnapshotSaver.save(null)!!
-        assertNull(TemplateSnapshotSaver.restore(bundle))
+        val bundle = templateToBundle(null)!!
+        assertNull(bundleToTemplate(bundle))
     }
 }
