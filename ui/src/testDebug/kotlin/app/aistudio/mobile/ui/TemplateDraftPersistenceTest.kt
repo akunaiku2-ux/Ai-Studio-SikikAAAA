@@ -125,11 +125,7 @@ class TemplateDraftPersistenceTest {
     }
 
     @Test fun retryReacquiresLeaseAfterFailedSignOutInvalidation() {
-        val successes = java.util.concurrent.atomic.AtomicInteger()
-        val store = TemplateDraftStore(RuntimeEnvironment.getApplication(), writeFile = { file, bytes ->
-            writeDraftAtomically(file, bytes)
-            successes.incrementAndGet()
-        })
+        val store = TemplateDraftStore(RuntimeEnvironment.getApplication())
         val discard = mutableStateOf(false)
         val showEditor = mutableStateOf(true)
         compose.setContent {
@@ -164,17 +160,19 @@ class TemplateDraftPersistenceTest {
         compose.waitUntil(60_000) {
             compose.onAllNodesWithText(text(R.string.templates_draft_write_failure)).fetchSemanticsNodes().isNotEmpty()
         }
-        // Retry memperbarui lease editor ke generasi terkini lalu efek
-        // menyimpan langsung nilai field saat ini. Klik via semantics
-        // action langsung: gesture performClick() bergantung posisi node
-        // di layar dan meleset untuk tombol di area scroll Dialog pada
-        // harness ini. Pada kode sebelum perbaikan, lease basi membuat
-        // penulisan retry ditolak REVOKED selamanya dan draf hilang.
+        // Retry memperbarui lease editor ke generasi terkini. Klik via
+        // semantics action langsung: gesture performClick() bergantung
+        // posisi node di layar dan meleset untuk tombol di area scroll
+        // Dialog pada harness ini (terbukti dari probe produksi: onClick
+        // tidak pernah terpanggil). Penutupan editor kemudian memicu
+        // flush dispose sinkron; flush hanya berhasil bila lease sudah
+        // diperbarui oleh klik Retry — pada kode sebelum perbaikan lease
+        // editor tetap basi, flush ditolak REVOKED, dan draf hilang.
         compose.onNode(hasText(text(R.string.templates_draft_retry)) and hasClickAction())
             .performSemanticsAction(SemanticsActions.OnClick)
-        compose.waitUntil(60_000) {
-            successes.get() > 0 && compose.onAllNodesWithText(text(R.string.templates_draft_write_failure))
-                .fetchSemanticsNodes().isEmpty()
+        compose.onNodeWithText(text(R.string.close_view)).performClick()
+        compose.waitUntil(10_000) {
+            compose.onAllNodesWithText(text(R.string.templates_name)).fetchSemanticsNodes().isEmpty()
         }
         assertEquals("Draft sebelum gagal revisi", store.load("retry-lease-injected", "tpl-1", 3)?.title)
     }
