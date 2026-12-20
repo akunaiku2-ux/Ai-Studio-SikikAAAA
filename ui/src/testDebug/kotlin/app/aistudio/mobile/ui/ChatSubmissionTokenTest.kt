@@ -262,11 +262,20 @@ class ChatSubmissionTokenTest {
         val staleToken = token
         // Sign-out kedua akun lalu sign-in kembali: daftar akun demo pulih,
         // tetapi state prompts akun lama sudah dilupakan registry.
+        // Choreography mengikuti ChatAccountRestorationTest: setelah
+        // sign-out composer akun aktif hilang; setelah sign-in belum ada
+        // sesi terpilih sehingga composer baru muncul sesudah new_chat.
         compose.runOnIdle { runBlocking { base.accounts.signOut("primary") } }
+        compose.waitUntil(10_000) { compose.onAllNodesWithText(label(R.string.composer_hint)).fetchSemanticsNodes().isEmpty() }
         compose.runOnIdle { runBlocking { base.accounts.signOut("secondary") } }
-        compose.runOnIdle { runBlocking { base.accounts.signIn(Robolectric.buildActivity(Activity::class.java).setup().get()) } }
-        compose.waitUntil(10_000) { compose.onAllNodesWithText(label(R.string.composer_hint)).fetchSemanticsNodes().isNotEmpty() }
+        compose.waitUntil(10_000) { compose.onAllNodesWithText(label(R.string.no_active_account)).fetchSemanticsNodes().isNotEmpty() }
+        compose.runOnIdle { runBlocking { base.accounts.signIn(Robolectric.buildActivity(Activity::class.java).setup().get()).getOrThrow() } }
+        compose.waitUntil(10_000) {
+            compose.onAllNodesWithText(label(R.string.new_chat)).fetchSemanticsNodes().isNotEmpty() ||
+                compose.onAllNodesWithText(label(R.string.chat_start)).fetchSemanticsNodes().isNotEmpty()
+        }
         compose.onNodeWithContentDescription(label(R.string.new_chat)).performClick()
+        compose.waitUntil(10_000) { compose.onAllNodesWithText(label(R.string.composer_hint)).fetchSemanticsNodes().isNotEmpty() }
         val freshInput = compose.onNodeWithText(label(R.string.composer_hint))
         freshInput.performTextInput("Signed out draft")
         // Ack basi (sesi+token lama) tiba di sesi baru: draf baru tetap utuh.
