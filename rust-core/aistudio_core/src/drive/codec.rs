@@ -16,6 +16,7 @@ const ENV_RUN_SETTINGS: &str = "_runSettings";
 const ENV_RAW_RUN_SETTINGS: &str = "_rawRunSettings";
 const ENV_THINKING_SHADOW: &str = "_thinkingShadow";
 const ENV_SYSTEM_INSTRUCTION: &str = "_systemInstruction";
+const ENV_RAW_SYSTEM_INSTRUCTION: &str = "_rawSystemInstruction";
 const ENV_SYSTEM_PARTS: &str = "_systemParts";
 const ENV_CHUNKED_PROMPT: &str = "_chunkedPrompt";
 const ENV_RAW_CHUNKED_PROMPT: &str = "_rawChunkedPrompt";
@@ -94,6 +95,9 @@ pub fn parse_prompt_json(json: &str) -> CoreResult<FfiStudioPrompt> {
 
             let (system_instruction, sys_extra) = match obj.remove("systemInstruction") {
                 Some(v) => {
+                    if !v.is_object() {
+                        env.insert(ENV_RAW_SYSTEM_INSTRUCTION.to_owned(), v.clone());
+                    }
                     if let Some(parts) = noncanonical_system_parts(&v) {
                         env.insert(ENV_SYSTEM_PARTS.to_owned(), Value::Array(parts));
                     }
@@ -204,7 +208,21 @@ pub fn serialize_prompt_json(prompt: &FfiStudioPrompt) -> CoreResult<String> {
         sys_extra,
         original_parts,
     );
-    root.insert("systemInstruction".to_owned(), Value::Object(sys_obj));
+    if let Some(raw) = env.remove(ENV_RAW_SYSTEM_INSTRUCTION) {
+        let value = match raw {
+            Value::String(_) => Value::String(prompt.system_instruction.clone().unwrap_or_default()),
+            other if prompt.system_instruction.is_none() => other,
+            _ => {
+                return Err(CoreError::BadRequest {
+                    detail: "cannot edit a non-text systemInstruction while preserving its original value"
+                        .to_owned(),
+                });
+            }
+        };
+        root.insert("systemInstruction".to_owned(), value);
+    } else {
+        root.insert("systemInstruction".to_owned(), Value::Object(sys_obj));
+    }
 
     let mut cp_obj = match env.remove(ENV_CHUNKED_PROMPT) {
         Some(Value::Object(m)) => m,
@@ -2317,6 +2335,31 @@ mod tests {
         );
         let p2 = parse_prompt_json(&out).unwrap();
         assert_eq!(p1, p2);
+
+        // Non-object system instructions retain their type and original path.
+        for raw in [json!(null), json!(42), json!([1, 2]), json!(false)] {
+            let input = json!({"systemInstruction": raw});
+            let mut parsed = parse_prompt_json(&input.to_string()).unwrap();
+            let output: Value =
+                serde_json::from_str(&serialize_prompt_json(&parsed).unwrap()).unwrap();
+            assert_eq!(output["systemInstruction"], input["systemInstruction"]);
+            assert_eq!(parsed, parse_prompt_json(&output.to_string()).unwrap());
+            parsed.system_instruction = Some("new instruction".to_owned());
+            assert!(matches!(
+                serialize_prompt_json(&parsed),
+                Err(CoreError::BadRequest { .. })
+            ));
+        }
+        for text in ["", "hello"] {
+            let mut parsed = parse_prompt_json(&json!({"systemInstruction": text}).to_string()).unwrap();
+            let output: Value =
+                serde_json::from_str(&serialize_prompt_json(&parsed).unwrap()).unwrap();
+            assert_eq!(output["systemInstruction"], text);
+            parsed.system_instruction = Some("edited".to_owned());
+            let edited: Value =
+                serde_json::from_str(&serialize_prompt_json(&parsed).unwrap()).unwrap();
+            assert_eq!(edited["systemInstruction"], "edited");
+        }
 
         // A non-object chunkedPrompt must remain at its original path and shape.
         for raw in [json!(null), json!("future"), json!(42), json!([1, 2])] {
