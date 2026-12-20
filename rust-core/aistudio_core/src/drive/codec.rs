@@ -104,7 +104,8 @@ pub fn parse_prompt_json(json: &str) -> CoreResult<FfiStudioPrompt> {
                 env.insert(ENV_SYSTEM_INSTRUCTION.to_owned(), Value::Object(sys_extra));
             }
 
-            let (chunks, cp_extra, chunk_extras, raw_chunks) = if let Some(cp_val) = obj.remove("chunkedPrompt")
+            let (chunks, cp_extra, chunk_extras, raw_chunks) = if let Some(cp_val) =
+                obj.remove("chunkedPrompt")
             {
                 match cp_val {
                     Value::Object(mut cp) => {
@@ -208,7 +209,10 @@ pub fn serialize_prompt_json(prompt: &FfiStudioPrompt) -> CoreResult<String> {
     };
     let mut out_chunks = Vec::with_capacity(prompt.chunks.len());
     for (idx, chunk) in prompt.chunks.iter().enumerate() {
-        let raw = raw_chunks.get(idx).and_then(Value::as_object).and_then(|m| m.get("raw"));
+        let raw = raw_chunks
+            .get(idx)
+            .and_then(Value::as_object)
+            .and_then(|m| m.get("raw"));
         if let Some(raw) = raw {
             let original_text = raw.as_str();
             if chunk.role == "user"
@@ -1431,15 +1435,24 @@ mod tests {
         assert_eq!(parsed.chunks[0].text.as_deref(), Some("hello"));
         let output = serialize_prompt_json(&parsed).unwrap();
         let value: Value = serde_json::from_str(&output).unwrap();
-        assert_eq!(value["chunkedPrompt"]["chunks"], raw["chunkedPrompt"]["chunks"]);
+        assert_eq!(
+            value["chunkedPrompt"]["chunks"],
+            raw["chunkedPrompt"]["chunks"]
+        );
         assert_eq!(parse_prompt_json(&output).unwrap(), parsed);
 
         parsed.chunks[0].text = Some("edited".to_owned());
         parsed.chunks[1].role = "model".to_owned();
         let output = serialize_prompt_json(&parsed).unwrap();
         let value: Value = serde_json::from_str(&output).unwrap();
-        assert_eq!(value["chunkedPrompt"]["chunks"][0], json!({"role": "user", "text": "edited"}));
-        assert_eq!(value["chunkedPrompt"]["chunks"][1], json!({"role": "model"}));
+        assert_eq!(
+            value["chunkedPrompt"]["chunks"][0],
+            json!({"role": "user", "text": "edited"})
+        );
+        assert_eq!(
+            value["chunkedPrompt"]["chunks"][1],
+            json!({"role": "model"})
+        );
         assert_eq!(value["chunkedPrompt"]["chunks"][2], 7);
         let reparsed = parse_prompt_json(&output).unwrap();
         assert_eq!(reparsed.chunks, parsed.chunks);
