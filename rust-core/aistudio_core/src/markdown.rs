@@ -21,8 +21,8 @@ pub struct MarkdownLexer {
     committed_text: String,
     committed_has_bracket: bool,
     pending: String,
-    // A conservative fast path for the initial plain ASCII paragraph only. Once any
-    // Markdown syntax or newline arrives, permanently fall back to the full parser.
+    // A conservative fast path for an initial plain alphanumeric paragraph only. Once
+    // Markdown syntax or a newline arrives, permanently fall back to the full parser.
     plain_ineligible: bool,
     scan_pos: usize,
     // Start searching here on the next append; scan_pos still marks the start of the
@@ -50,18 +50,10 @@ impl MarkdownLexer {
 
     pub fn append(&mut self, chunk: &str) -> Vec<FfiMdBlock> {
         if !chunk.is_empty() {
-            if self.pending.is_empty()
-                && !chunk
-                    .as_bytes()
-                    .first()
-                    .is_some_and(u8::is_ascii_alphabetic)
-            {
+            if self.pending.is_empty() && !chunk.chars().next().is_some_and(char::is_alphabetic) {
                 self.plain_ineligible = true;
             }
-            if !chunk
-                .bytes()
-                .all(|b| b.is_ascii_alphanumeric() || b == b' ')
-            {
+            if !chunk.chars().all(|c| c.is_alphanumeric() || c == ' ') {
                 self.plain_ineligible = true;
             }
             self.pending.push_str(chunk);
@@ -1236,6 +1228,27 @@ mod tests {
             let mut lexer = MarkdownLexer::new();
             let mut doc = String::new();
             for c in format!("A{tail}").chars() {
+                doc.push(c);
+                prop_assert_eq!(lexer.append(&c.to_string()), parse_markdown(&doc));
+            }
+            prop_assert_eq!(lexer.total_bytes_parsed, 0);
+            doc.push_str(suffix);
+            prop_assert_eq!(lexer.append(suffix), parse_markdown(&doc));
+            prop_assert_eq!(lexer.finish(), parse_markdown(&doc));
+        }
+
+        #[test]
+        fn unicode_plain_fast_path_matches_every_snapshot(
+            chars in prop::collection::vec(
+                prop::sample::select(vec!['a', 'é', '中', '文', 'ह', 'م', '١', 'ẞ', '𐐷', ' ']),
+                0..60,
+            ),
+            suffix in prop_oneof![Just("!"), Just("_em_"), Just("\n# heading"), Just("🌍")],
+        ) {
+            let mut lexer = MarkdownLexer::new();
+            let mut doc = String::from("文");
+            prop_assert_eq!(lexer.append(&doc), parse_markdown(&doc));
+            for c in chars {
                 doc.push(c);
                 prop_assert_eq!(lexer.append(&c.to_string()), parse_markdown(&doc));
             }
