@@ -310,23 +310,8 @@ internal fun TemplateEditor(
     var draftWriteError by remember(templateId, accountId) { mutableStateOf<DraftWriteResult?>(null) }
     var draftWriteRetry by remember(templateId, accountId) { mutableIntStateOf(0) }
     // Tulis terdebounce saat mengetik (menutup process-death di tengah edit)…
-    LaunchedEffect(templateId, ownerAccount, draftWriteRetry, draftLease) {
+    LaunchedEffect(templateId, ownerAccount, draftWriteRetry) {
         if (store == null || ownerAccount == null) return@LaunchedEffect
-        // Retry menyimpan langsung nilai field terkini di sini, di dalam
-        // efek yang di-restart oleh klik Retry. Jalur ini tidak bergantung
-        // pada emisi awal snapshotFlow pasca-restart.
-        if (draftWriteRetry > 0 && !discardDraftOnDispose.value) {
-            val result = withContext(Dispatchers.IO) {
-                store.save(
-                    ownerAccount, templateId, baselineRevision,
-                    TemplateDraftData(title, category, system, prompt),
-                    writeStamp = store.newWriteStamp(), lease = draftLeaseState.value,
-                )
-            }
-            if (result != DraftWriteResult.SUPERSEDED) {
-                draftWriteError = result.takeUnless { it == DraftWriteResult.SAVED }
-            }
-        }
         snapshotFlow { arrayOf(title, category, system, prompt) }.collectLatest { values ->
             if (discardDraftOnDispose.value) return@collectLatest
             val stamp = store.newWriteStamp()
