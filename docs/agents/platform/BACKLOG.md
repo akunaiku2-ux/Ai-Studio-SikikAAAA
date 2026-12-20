@@ -432,8 +432,13 @@ uji 7 hari), AGP 9.5 treaty (Issue #29), instrumentasi emulator (B-7).
       ini mencabut deklarasi root `apply false` + alias katalog
       `android-builtin-kotlin` (tidak ada lagi aplikasi plugin
       penanda di seluruh modul — Kotlin bawaan AGP 9 default).
-- [ ] Gerbang final #29: dispatch Emulator Smoke hijau pada main
-      pasca-merge (syarat penutupan issue).
+- [x] Gerbang final #29: dispatch Emulator Smoke hijau — run
+      `50594378727` success pada tree `9b558d30` (persis SHA
+      `origin/main` saat dispatch; dispatch dari branch sesi yang
+      dipin ke SHA main karena grup concurrency workflow-main
+      membatalkan dispatch yang berjalan bersamaan dengan push
+      paralel — dua attempt dispatch di ref main terverifikasi
+      `cancelled` oleh pola itu, bukan kegagalan job).
 
 ## Lanjutan — Issue #276: anti-ABA CAS templat (D49)
 
