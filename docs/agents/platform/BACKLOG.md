@@ -393,3 +393,13 @@ uji 7 hari), AGP 9.5 treaty (Issue #29), instrumentasi emulator (B-7).
       hijau. Sisa treaty (semua agen): migrasikan built-in Kotlin
       modul-per-modul lalu cabut opt-out — dirinci di
       docs/agents/platform/TREATY_REQUEST_AGP95.md.
+
+## Lanjutan — Issue #245: CAS revisi templat atomik (D47)
+
+- [x] Amandemen treaty 0004 (PR #264): `PromptTemplate.revision` +
+      `TemplateSaveResult`/`TemplateDeleteResult` + metode CAS
+      ber-badan-default (aditif murni).
+- [x] Implementasi produksi PLATFORM (PR #265): Room v5 kolom
+      revisi, CAS SQL atomik simpan/hapus, revisi monoton termasuk
+      jalur lama, 15 tes baru hijau. Adopsi di layar templat adalah
+      tindak lanjut agen UI.
