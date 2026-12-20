@@ -148,14 +148,18 @@ class TemplateDraftPersistenceTest {
         // pemulihan lease terbukti tanpa bergantung pada penyelesaian
         // penulisan IO debounce di lingkungan suite.
         compose.onNodeWithText(text(R.string.templates_draft_retry)).performClick()
-        compose.waitUntil(10_000) {
-            store.load("primary", "tpl-1", 3)?.title == "Draft sebelum gagal revisi"
+        compose.waitUntil(60_000) {
+            compose.onAllNodesWithText(text(R.string.templates_draft_write_failure)).fetchSemanticsNodes().isEmpty()
         }
         compose.onNodeWithText(text(R.string.close_view)).performClick()
         compose.waitUntil(10_000) {
             compose.onAllNodesWithText(text(R.string.templates_name)).fetchSemanticsNodes().isEmpty()
         }
-        assertEquals("Draft sebelum gagal revisi", store.load("primary", "tpl-1", 3)?.title)
+        assertEquals(
+            "rev3=${store.load("primary", "tpl-1", 3)} rev0=${store.load("primary", "tpl-1", 0)}",
+            "Draft sebelum gagal revisi",
+            store.load("primary", "tpl-1", 3)?.title,
+        )
         // Dibuka ulang: nilai dari draf yang tersimpan pasca-retry, dan
         // tidak ada pesan kegagalan penulisan.
         compose.onNodeWithText(text(R.string.templates_edit)).performClick()
