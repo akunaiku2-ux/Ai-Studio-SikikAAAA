@@ -1038,7 +1038,11 @@ mod tests {
             let mut prefix = String::new();
             for ch in doc.chars() {
                 prefix.push(ch);
-                assert_eq!(lexer.append(&ch.to_string()), parse_markdown(&prefix), "{prefix:?}");
+                assert_eq!(
+                    lexer.append(&ch.to_string()),
+                    parse_markdown(&prefix),
+                    "{prefix:?}"
+                );
             }
             assert_eq!(lexer.finish(), parse_markdown(doc));
         }
@@ -1357,6 +1361,27 @@ mod tests {
             for c in chars {
                 doc.push(c);
                 prop_assert_eq!(lexer.append(&c.to_string()), parse_markdown(&doc));
+            }
+            prop_assert_eq!(lexer.total_bytes_parsed, 0);
+            doc.push_str(suffix);
+            prop_assert_eq!(lexer.append(suffix), parse_markdown(&doc));
+            prop_assert_eq!(lexer.finish(), parse_markdown(&doc));
+        }
+
+        #[test]
+        fn simple_fence_matches_full_parser_for_random_unicode_prefixes(
+            chars in prop::collection::vec(
+                any::<char>().prop_filter("excluded fence, carriage return and NUL", |c| !matches!(c, '`' | '\r' | '\0')),
+                0..60,
+            ),
+            suffix in prop_oneof![Just("```"), Just("\n```\nAfter"), Just("\r\ntext")],
+        ) {
+            let mut lexer = MarkdownLexer::new();
+            let mut doc = String::from("```\n");
+            prop_assert_eq!(lexer.append(&doc), parse_markdown(&doc));
+            for ch in chars {
+                doc.push(ch);
+                prop_assert_eq!(lexer.append(&ch.to_string()), parse_markdown(&doc));
             }
             prop_assert_eq!(lexer.total_bytes_parsed, 0);
             doc.push_str(suffix);
