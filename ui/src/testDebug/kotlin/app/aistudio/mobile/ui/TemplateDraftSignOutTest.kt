@@ -128,4 +128,26 @@ class TemplateDraftSignOutTest {
             assertNotNull(store.acquireWriteLease("primary"))
         }
     }
+    @Test fun acquiringLeaseDoesNotWaitForBlockedDiskWrite() {
+        val entered = java.util.concurrent.CountDownLatch(1)
+        val release = java.util.concurrent.CountDownLatch(1)
+        val pool = java.util.concurrent.Executors.newFixedThreadPool(2)
+        val blocking = TemplateDraftStore(context, writeFile = { file, bytes ->
+            entered.countDown()
+            check(release.await(10, java.util.concurrent.TimeUnit.SECONDS))
+            writeDraftAtomically(file, bytes)
+        })
+        try {
+            val write = pool.submit<DraftWriteResult> { blocking.save("lease-io", "x", 1, draft) }
+            assertTrue(entered.await(5, java.util.concurrent.TimeUnit.SECONDS))
+            val lease = pool.submit<Long?> { blocking.acquireWriteLease("lease-io") }
+            assertNotNull(lease.get(2, java.util.concurrent.TimeUnit.SECONDS))
+            release.countDown()
+            assertEquals(DraftWriteResult.SAVED, write.get(5, java.util.concurrent.TimeUnit.SECONDS))
+        } finally {
+            release.countDown()
+            pool.shutdownNow()
+        }
+    }
+
 }
