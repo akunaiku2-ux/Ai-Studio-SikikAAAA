@@ -1,0 +1,75 @@
+package app.aistudio.mobile.ui
+
+import java.io.File
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertNull
+import org.junit.Before
+import org.junit.Test
+import org.junit.runner.RunWith
+import org.robolectric.RobolectricTestRunner
+import org.robolectric.RuntimeEnvironment
+import org.robolectric.annotation.Config
+
+@RunWith(RobolectricTestRunner::class)
+@Config(sdk = [34])
+class TemplateDraftStoreTest {
+    private val context = RuntimeEnvironment.getApplication()
+    private val store = TemplateDraftStore(context)
+    private val draft = TemplateDraftData(
+        title = "Judul",
+        category = "Kat",
+        system = "Sistem",
+        prompt = "p".repeat(200_000),
+    )
+
+    @Before fun clean() {
+        File(context.filesDir, "template-drafts").deleteRecursively()
+    }
+
+    @Test fun largeDraftRoundTripsOnlyForOwningAccountAndRevision() {
+        store.save("acc-a", "tpl-1", 7, draft)
+        assertEquals(draft, store.load("acc-a", "tpl-1", 7))
+        assertNull(store.load("acc-b", "tpl-1", 7))
+        assertNull(store.load("acc-a", "tpl-2", 7))
+    }
+
+    @Test fun revisionMismatchDiscardsDraftFile() {
+        store.save("acc-a", "tpl-1", 7, draft)
+        assertNull(store.load("acc-a", "tpl-1", 8))
+        // Berkas basi sudah dibuang: memuat dengan revision lama pun kosong.
+        assertNull(store.load("acc-a", "tpl-1", 7))
+    }
+
+    @Test fun staleStampedWriteDoesNotOverwriteNewerWrite() {
+        store.save("acc-a", "tpl-1", 7, draft.copy(title = "new"), writeStamp = 200)
+        store.save("acc-a", "tpl-1", 7, draft.copy(title = "stale"), writeStamp = 100)
+        assertEquals("new", store.load("acc-a", "tpl-1", 7)?.title)
+    }
+
+    @Test fun deleteAccountAndOrphanCleanupRemoveOnlyTheirFiles() {
+        store.save("acc-a", "tpl-1", 7, draft)
+        store.save("acc-b", "tpl-1", 7, draft)
+        store.cleanupOrphanAccounts(setOf("acc-a"))
+        assertEquals(draft, store.load("acc-a", "tpl-1", 7))
+        assertNull(store.load("acc-b", "tpl-1", 7))
+
+        store.save("acc-b", "tpl-1", 7, draft)
+        store.deleteAccount("acc-b")
+        assertNull(store.load("acc-b", "tpl-1", 7))
+        assertEquals(draft, store.load("acc-a", "tpl-1", 7))
+    }
+
+    @Test fun corruptedFileFailsClosed() {
+        store.save("acc-a", "tpl-1", 7, draft)
+        val file = File(context.filesDir, "template-drafts").walkTopDown()
+            .first { it.isFile && it.name.endsWith(".draft") }
+        file.writeText("bukan json")
+        assertNull(store.load("acc-a", "tpl-1", 7))
+    }
+
+    @Test fun missingDraftLoadsNullAndDeleteIsIdempotent() {
+        assertNull(store.load("acc-a", "tpl-1", 0))
+        store.delete("acc-a", "tpl-1")
+        assertNull(store.load("acc-a", "tpl-1", 0))
+    }
+}
