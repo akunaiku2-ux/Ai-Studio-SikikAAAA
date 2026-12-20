@@ -2353,6 +2353,63 @@ mod tests {
     }
 
     #[tokio::test]
+    async fn resume_ignores_id_from_unfinished_sse_event() {
+        let server = MockServer::start().await;
+        let initial = concat!(
+            "id: e1\ndata: {\"event_type\":\"interaction.created\",",
+            "\"interaction\":{\"id\":\"int-partial\"}}\n\n",
+            "id: e2\ndata: {\"event_type\":\"step.delta\",\"delta\":",
+        );
+        let resumed = concat!(
+            "id: e2\ndata: {\"event_type\":\"step.delta\",\"index\":0,",
+            "\"delta\":{\"type\":\"text\",\"text\":\"recovered\"}}\n\n",
+            "data: {\"event_type\":\"interaction.completed\",",
+            "\"interaction\":{\"id\":\"int-partial\",\"status\":\"completed\"}}\n\n",
+        );
+        Mock::given(method("POST"))
+            .and(path("/v1beta/interactions"))
+            .respond_with(
+                ResponseTemplate::new(200)
+                    .insert_header("content-type", "text/event-stream")
+                    .set_body_string(initial),
+            )
+            .expect(1)
+            .mount(&server)
+            .await;
+        Mock::given(method("GET"))
+            .and(path("/v1beta/interactions/int-partial"))
+            .and(query_param("last_event_id", "e1"))
+            .respond_with(
+                ResponseTemplate::new(200)
+                    .insert_header("content-type", "text/event-stream")
+                    .set_body_string(resumed),
+            )
+            .expect(1)
+            .mount(&server)
+            .await;
+        let request = FfiGenerateRequest {
+            model: "gemini-4-carbon".to_owned(),
+            use_interactions_api: true,
+            ..FfiGenerateRequest::default()
+        };
+        let mut text = String::new();
+        stream_generate(
+            &mock_gemini(&server.uri()),
+            &auth(),
+            &request,
+            &CancelToken::new(),
+            |event| {
+                if let FfiStreamEvent::TextDelta { text: delta } = event {
+                    text.push_str(&delta);
+                }
+            },
+        )
+        .await
+        .unwrap();
+        assert_eq!(text, "recovered");
+    }
+
+    #[tokio::test]
     async fn stream_resumes_on_clean_eof_and_idle_timeout() {
         let sse_ok = |b: &str| {
             ResponseTemplate::new(200)
