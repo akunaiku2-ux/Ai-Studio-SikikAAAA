@@ -319,3 +319,11 @@ PR [#286](https://github.com/akunaiku2-ux/Ai-Studio-SikikAAAA/pull/286) (`911261
   meninggalkan tombstone berrevisi, sehingga snapshot basi tidak
   dapat menyentuh templat pengganti ber-id sama. Issue #276 selesai
   di sisi platform.
+
+## Lanjutan — Token submisi klien chat (D50)
+
+- Kirim chat kini dapat dikorelasikan eksak: token klien terpersist
+  pada pesan pengguna (Room v6) dan ter-echo di riwayat; kirim ulang
+  bertoken sama tidak menduplikasi pesan pengguna. Issue #283
+  selesai di sisi platform; adopsi pemanggilan oleh UI adalah
+  langkah pemilik UI berikutnya.
