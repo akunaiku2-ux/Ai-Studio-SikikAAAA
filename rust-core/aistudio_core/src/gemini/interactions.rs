@@ -2422,8 +2422,18 @@ mod tests {
             )
             .await
             .unwrap();
-            assert_eq!(reason, if expected_cursor.is_some() { "COMPLETED" } else { "INCOMPLETE" });
-            assert_eq!(server.received_requests().await.unwrap().len(), if expected_cursor.is_some() { 2 } else { 1 });
+            assert_eq!(
+                reason,
+                if expected_cursor.is_some() {
+                    "COMPLETED"
+                } else {
+                    "INCOMPLETE"
+                }
+            );
+            assert_eq!(
+                server.received_requests().await.unwrap().len(),
+                if expected_cursor.is_some() { 2 } else { 1 }
+            );
         }
     }
 
