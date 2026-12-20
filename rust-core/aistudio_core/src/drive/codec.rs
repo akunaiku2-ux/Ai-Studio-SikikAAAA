@@ -574,6 +574,12 @@ fn parse_system_instruction(val: Value) -> (Option<String>, Map<String, Value>) 
                     }
                 }
                 if joined.is_empty() {
+                    // No represented text parts: retain the original array as
+                    // parts instead of moving it behind a generated text part.
+                    obj.insert(
+                        "parts".to_owned(),
+                        Value::Array(std::mem::take(&mut extra_parts)),
+                    );
                     None
                 } else {
                     Some(joined.join("\n"))
@@ -1115,6 +1121,32 @@ mod tests {
             let reparsed = parse_prompt_json(&output).unwrap();
             assert_eq!(reparsed.system_instruction.as_deref(), Some("edited"));
         }
+    }
+
+    #[test]
+    fn preserves_nontext_only_system_parts_and_direct_text() {
+        let raw = json!({"systemInstruction": {
+            "parts": [{"fileData": {"uri": "future"}}, {"text": "extended", "extra": 1}, 17],
+            "text": "direct"
+        }});
+        let mut parsed = parse_prompt_json(&raw.to_string()).unwrap();
+        assert_eq!(parsed.system_instruction.as_deref(), Some("direct"));
+        let output = serialize_prompt_json(&parsed).unwrap();
+        let value: Value = serde_json::from_str(&output).unwrap();
+        assert_eq!(value["systemInstruction"], raw["systemInstruction"]);
+        assert_eq!(parse_prompt_json(&output).unwrap(), parsed);
+        parsed.system_instruction = Some("changed".to_owned());
+        let output = serialize_prompt_json(&parsed).unwrap();
+        let value: Value = serde_json::from_str(&output).unwrap();
+        assert_eq!(
+            value["systemInstruction"]["parts"],
+            raw["systemInstruction"]["parts"]
+        );
+        assert_eq!(value["systemInstruction"]["text"], "changed");
+        assert_eq!(
+            parse_prompt_json(&output).unwrap().system_instruction,
+            parsed.system_instruction
+        );
     }
 
     #[test]
