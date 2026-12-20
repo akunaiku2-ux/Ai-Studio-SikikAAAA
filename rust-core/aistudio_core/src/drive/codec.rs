@@ -425,6 +425,7 @@ fn parse_thinking_from_run_settings(rs: &mut Map<String, Value>) -> Option<FfiTh
     let raw_level = nested_level.or(flat_level);
     let budget_is_nested = nested_budget.is_some();
     let raw_budget = nested_budget.or(flat_budget);
+    let include_is_nested = nested_include.is_some();
     let raw_include = nested_include.or(flat_include);
 
     if raw_level.is_none() && raw_budget.is_none() && raw_include.is_none() {
@@ -469,13 +470,26 @@ fn parse_thinking_from_run_settings(rs: &mut Map<String, Value>) -> Option<FfiTh
         }
     }
 
+    let parsed_include = raw_include.as_ref().and_then(Value::as_bool);
+    if parsed_include.is_none() {
+        if let Some(raw) = raw_include {
+            if include_is_nested {
+                if let Value::Object(tc) = rs
+                    .entry("thinkingConfig".to_owned())
+                    .or_insert_with(|| Value::Object(Map::new()))
+                {
+                    tc.insert("includeThoughts".to_owned(), raw);
+                }
+            } else {
+                rs.insert("includeThoughts".to_owned(), raw);
+            }
+        }
+    }
+
     Some(FfiThinkingConfig {
         level: parsed_level,
         budget_tokens,
-        include_thoughts: raw_include
-            .as_ref()
-            .and_then(Value::as_bool)
-            .unwrap_or(true),
+        include_thoughts: parsed_include.unwrap_or(true),
     })
 }
 
@@ -581,10 +595,23 @@ fn serialize_run_settings(
             }
             obj.insert("thinkingBudget".to_owned(), Value::from(budget));
         }
-        obj.insert(
-            "includeThoughts".to_owned(),
-            Value::Bool(tc.include_thoughts),
-        );
+        let unknown_include = obj
+            .get("thinkingConfig")
+            .and_then(Value::as_object)
+            .and_then(|nested| nested.get("includeThoughts"))
+            .or_else(|| obj.get("includeThoughts"))
+            .is_some_and(|raw| !raw.is_boolean());
+        // The typed default is true, so we cannot distinguish unchanged true
+        // from an explicit edit to true. Preserve the raw value in that case.
+        if !unknown_include || !tc.include_thoughts {
+            if let Some(Value::Object(nested)) = obj.get_mut("thinkingConfig") {
+                nested.remove("includeThoughts");
+            }
+            obj.insert(
+                "includeThoughts".to_owned(),
+                Value::Bool(tc.include_thoughts),
+            );
+        }
     }
     obj
 }
@@ -1245,6 +1272,40 @@ mod tests {
             assert_eq!(value["systemInstruction"]["text"], "edited");
             let reparsed = parse_prompt_json(&output).unwrap();
             assert_eq!(reparsed.system_instruction.as_deref(), Some("edited"));
+        }
+    }
+
+    #[test]
+    fn preserves_unrecognized_include_thoughts_and_allows_false_override() {
+        for raw_include in [json!(null), json!("auto"), json!({"future": true}), json!(7)] {
+            for nested in [false, true] {
+                let settings = if nested {
+                    json!({"thinkingConfig": {"includeThoughts": raw_include, "future": 1}})
+                } else {
+                    json!({"includeThoughts": raw_include})
+                };
+                let raw = json!({"runSettings": settings});
+                let mut parsed = parse_prompt_json(&raw.to_string()).unwrap();
+                assert!(parsed.settings.thinking.as_ref().unwrap().include_thoughts);
+                let output = serialize_prompt_json(&parsed).unwrap();
+                let value: Value = serde_json::from_str(&output).unwrap();
+                if nested {
+                    assert_eq!(value["runSettings"]["thinkingConfig"]["includeThoughts"], raw_include);
+                    assert_eq!(value["runSettings"]["thinkingConfig"]["future"], 1);
+                } else {
+                    assert_eq!(value["runSettings"]["includeThoughts"], raw_include);
+                }
+                assert_eq!(parse_prompt_json(&output).unwrap(), parsed);
+                parsed.settings.thinking.as_mut().unwrap().include_thoughts = false;
+                let output = serialize_prompt_json(&parsed).unwrap();
+                let value: Value = serde_json::from_str(&output).unwrap();
+                assert_eq!(value["runSettings"]["includeThoughts"], false);
+                if nested {
+                    assert!(value["runSettings"]["thinkingConfig"].get("includeThoughts").is_none());
+                    assert_eq!(value["runSettings"]["thinkingConfig"]["future"], 1);
+                }
+                assert!(!parse_prompt_json(&output).unwrap().settings.thinking.unwrap().include_thoughts);
+            }
         }
     }
 
