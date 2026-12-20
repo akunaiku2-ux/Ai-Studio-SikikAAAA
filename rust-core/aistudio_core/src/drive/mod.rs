@@ -756,6 +756,46 @@ mod tests {
     }
 
     #[tokio::test]
+    async fn drive_write_preserves_part_extensions_and_rejects_unsafe_edits_before_io() {
+        let server = MockServer::start().await;
+        let client = test_client(&server.uri());
+        let raw = json!({"chunkedPrompt": {"chunks": [{"role": "user", "parts": [
+            {"futurePart": {"version": 1}},
+            {"text": "hello", "futureText": true}
+        ]}]}});
+        let prompt = codec::parse_prompt_json(&raw.to_string()).unwrap();
+        let mut edited = prompt.clone();
+        edited.chunks[0].text = Some("changed".to_owned());
+        for id in [None, Some("existing")] {
+            let result = client.write_prompt(&auth(), id, "folder", "test.json", &edited).await;
+            assert!(matches!(result, Err(CoreError::BadRequest { .. })));
+        }
+        assert!(server.received_requests().await.unwrap().is_empty());
+
+        for (verb, route) in [("POST", "/upload/drive/v3/files"), ("PATCH", "/upload/drive/v3/files/existing")] {
+            Mock::given(method(verb))
+                .and(path(route))
+                .respond_with(ResponseTemplate::new(200).set_body_json(json!({
+                    "id": "existing", "name": "test.json", "mimeType": "application/json"
+                })))
+                .expect(1)
+                .mount(&server)
+                .await;
+        }
+        client.write_prompt(&auth(), None, "folder", "test.json", &prompt).await.unwrap();
+        client.write_prompt(&auth(), Some("existing"), "folder", "test.json", &prompt).await.unwrap();
+        let requests = server.received_requests().await.unwrap();
+        assert_eq!(requests.len(), 2);
+        for req in requests {
+            let body = String::from_utf8(req.body).unwrap();
+            let future = body.find("futurePart").unwrap();
+            let text = body.find("futureText").unwrap();
+            assert!(future < text);
+            assert!(!body.contains("_rawChunks"));
+        }
+    }
+
+    #[tokio::test]
     async fn drive_write_prompt_retries_patch_only_not_post_create() {
         let server = MockServer::start().await;
         let client = test_client(&server.uri());
