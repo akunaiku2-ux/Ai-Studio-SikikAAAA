@@ -253,13 +253,11 @@ fn restore_thinking_shadow(
             continue;
         };
         let Some(tc) = settings.thinking.as_ref() else {
-            // Keep original unknown fields even if the optional typed config is absent.
-            rs.insert(key.to_owned(), flat.clone());
-            if let Value::Object(nested) = rs
-                .entry("thinkingConfig".to_owned())
-                .or_insert_with(|| Value::Object(Map::new()))
-            {
-                nested.insert(key.to_owned(), original.clone());
+            // The caller explicitly removed the typed thinking config. Avoid
+            // resurrecting shadowed values while keeping unrelated extras.
+            rs.remove(key);
+            if let Some(Value::Object(nested)) = rs.get_mut("thinkingConfig") {
+                nested.remove(key);
             }
             continue;
         };
@@ -1407,6 +1405,22 @@ mod tests {
             parse_prompt_json(&output).unwrap().settings.thinking,
             parsed.settings.thinking
         );
+    }
+
+    #[test]
+    fn clearing_thinking_config_removes_both_nested_and_flat_duplicates() {
+        let raw = json!({"runSettings": {
+            "thinkingLevel": "LOW", "thinkingBudget": 5, "includeThoughts": false,
+            "thinkingConfig": {"thinkingLevel": "FUTURE", "thinkingBudget": {"auto": true},
+                "includeThoughts": "auto", "future": "keep"}
+        }});
+        let mut parsed = parse_prompt_json(&raw.to_string()).unwrap();
+        assert!(parsed.settings.thinking.is_some());
+        parsed.settings.thinking = None;
+        let output = serialize_prompt_json(&parsed).unwrap();
+        let value: Value = serde_json::from_str(&output).unwrap();
+        assert_eq!(value["runSettings"], json!({"thinkingConfig": {"future": "keep"}}));
+        assert_eq!(parse_prompt_json(&output).unwrap().settings.thinking, None);
     }
 
     #[test]
