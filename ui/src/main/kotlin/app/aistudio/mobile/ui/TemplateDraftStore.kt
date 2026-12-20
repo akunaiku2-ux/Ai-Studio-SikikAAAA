@@ -263,6 +263,7 @@ internal class TemplateDraftStore(
     private fun recoverAtomicBackup(file: File) {
         val backup = File(file.path + ".bak")
         if (!backup.exists()) return
+        if (!backup.isFile) throw java.io.IOException("Draft backup is not a file")
         AtomicFile(file).openRead().use { }
         // AtomicFile can log a failed rename without propagating it. Never
         // treat an unrecovered backup as absence or overwrite it silently.

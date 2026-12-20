@@ -197,6 +197,20 @@ class TemplateDraftStoreTest {
         assertEquals(draft, store.load("backup-account", "x", 7))
     }
 
+    @Test fun invalidBackupEntryDoesNotDestroyBaseDraft() {
+        assertEquals(DraftWriteResult.SAVED, store.save("backup-account", "x", 7, draft))
+        val file = File(context.filesDir, "template-drafts").walkTopDown()
+            .first { it.isFile && it.name.endsWith(".draft") }
+        val original = file.readText()
+        val invalidBackup = File(file.path + ".bak")
+        check(invalidBackup.mkdir())
+        assertTrue(store.loadForEditor("backup-account", "x", 7).isFailure)
+        assertEquals(DraftWriteResult.FAILED, store.save("backup-account", "x", 7, draft))
+        store.delete("backup-account", "x", baselineRevision = 7)
+        assertEquals(original, file.readText())
+        assertTrue(invalidBackup.isDirectory)
+    }
+
     @Test fun deletingDraftAlsoRemovesAtomicSidecars() {
         assertEquals(DraftWriteResult.SAVED, store.save("backup-account", "x", 7, draft))
         val file = File(context.filesDir, "template-drafts").walkTopDown()
