@@ -1419,7 +1419,10 @@ mod tests {
         parsed.settings.thinking = None;
         let output = serialize_prompt_json(&parsed).unwrap();
         let value: Value = serde_json::from_str(&output).unwrap();
-        assert_eq!(value["runSettings"], json!({"thinkingConfig": {"future": "keep"}}));
+        assert_eq!(
+            value["runSettings"],
+            json!({"thinkingConfig": {"future": "keep"}})
+        );
         assert_eq!(parse_prompt_json(&output).unwrap().settings.thinking, None);
     }
 
