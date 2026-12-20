@@ -343,8 +343,14 @@ fn merge_safety_settings(raw: Vec<Value>, settings: &[FfiSafetySetting]) -> Vec<
     for (index, setting) in settings.iter().enumerate() {
         if !used[index] {
             let mut obj = Map::new();
-            obj.insert("category".to_owned(), Value::String(setting.category.clone()));
-            obj.insert("threshold".to_owned(), Value::String(setting.threshold.clone()));
+            obj.insert(
+                "category".to_owned(),
+                Value::String(setting.category.clone()),
+            );
+            obj.insert(
+                "threshold".to_owned(),
+                Value::String(setting.threshold.clone()),
+            );
             output.push(Value::Object(obj));
         }
     }
@@ -1047,7 +1053,10 @@ mod tests {
         assert_eq!(parsed.settings.safety.len(), 2);
         let output = serialize_prompt_json(&parsed).unwrap();
         let value: Value = serde_json::from_str(&output).unwrap();
-        assert_eq!(value["runSettings"]["safetySettings"], raw["runSettings"]["safetySettings"]);
+        assert_eq!(
+            value["runSettings"]["safetySettings"],
+            raw["runSettings"]["safetySettings"]
+        );
         assert_eq!(parse_prompt_json(&output).unwrap(), parsed);
 
         parsed.settings.safety[0].threshold = "HIGH".to_owned();
@@ -1057,12 +1066,15 @@ mod tests {
             threshold: "LOW".to_owned(),
         });
         let edited: Value = serde_json::from_str(&serialize_prompt_json(&parsed).unwrap()).unwrap();
-        assert_eq!(edited["runSettings"]["safetySettings"], json!([
-            {"category": "A", "threshold": "HIGH", "future": {"v": 7}},
-            {"category": "FUTURE", "newShape": true},
-            "unknown-entry",
-            {"category": "C", "threshold": "LOW"}
-        ]));
+        assert_eq!(
+            edited["runSettings"]["safetySettings"],
+            json!([
+                {"category": "A", "threshold": "HIGH", "future": {"v": 7}},
+                {"category": "FUTURE", "newShape": true},
+                "unknown-entry",
+                {"category": "C", "threshold": "LOW"}
+            ])
+        );
         let reparsed = parse_prompt_json(&edited.to_string()).unwrap();
         assert_eq!(reparsed.settings.safety, parsed.settings.safety);
     }
@@ -1073,13 +1085,19 @@ mod tests {
         let mut parsed = parse_prompt_json(&raw.to_string()).unwrap();
         assert!(parsed.settings.safety.is_empty());
         let output: Value = serde_json::from_str(&serialize_prompt_json(&parsed).unwrap()).unwrap();
-        assert_eq!(output["runSettings"]["safetySettings"], raw["runSettings"]["safetySettings"]);
+        assert_eq!(
+            output["runSettings"]["safetySettings"],
+            raw["runSettings"]["safetySettings"]
+        );
         parsed.settings.safety.push(FfiSafetySetting {
             category: "A".to_owned(),
             threshold: "LOW".to_owned(),
         });
         let output: Value = serde_json::from_str(&serialize_prompt_json(&parsed).unwrap()).unwrap();
-        assert_eq!(output["runSettings"]["safetySettings"], json!([{"category": "A", "threshold": "LOW"}]));
+        assert_eq!(
+            output["runSettings"]["safetySettings"],
+            json!([{"category": "A", "threshold": "LOW"}])
+        );
     }
 
     #[test]
