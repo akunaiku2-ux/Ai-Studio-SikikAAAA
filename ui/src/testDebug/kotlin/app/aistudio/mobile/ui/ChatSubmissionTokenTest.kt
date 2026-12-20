@@ -5,6 +5,7 @@ import androidx.compose.ui.test.assertTextContains
 import androidx.compose.ui.test.junit4.createComposeRule
 import androidx.compose.ui.test.junit4.StateRestorationTester
 import androidx.compose.ui.test.onAllNodesWithText
+import androidx.compose.ui.test.onAllNodesWithContentDescription
 import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
@@ -26,6 +27,8 @@ import org.junit.Assert.assertNotEquals
 import org.junit.Rule
 import org.junit.Test
 import org.junit.runner.RunWith
+import android.app.Activity
+import org.robolectric.Robolectric
 import org.robolectric.RobolectricTestRunner
 import org.robolectric.RuntimeEnvironment
 import org.robolectric.annotation.Config
@@ -261,7 +264,7 @@ class ChatSubmissionTokenTest {
         // tetapi state prompts akun lama sudah dilupakan registry.
         compose.runOnIdle { runBlocking { base.accounts.signOut("primary") } }
         compose.runOnIdle { runBlocking { base.accounts.signOut("secondary") } }
-        compose.runOnIdle { runBlocking { base.accounts.signIn(compose.activity) } }
+        compose.runOnIdle { runBlocking { base.accounts.signIn(Robolectric.buildActivity(Activity::class.java).setup().get()) } }
         compose.waitUntil(10_000) { compose.onAllNodesWithText(label(R.string.composer_hint)).fetchSemanticsNodes().isNotEmpty() }
         compose.onNodeWithContentDescription(label(R.string.new_chat)).performClick()
         val freshInput = compose.onNodeWithText(label(R.string.composer_hint))
