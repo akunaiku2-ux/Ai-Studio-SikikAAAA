@@ -128,6 +128,7 @@ class TemplateDraftPersistenceTest {
             writeDraftAtomically(file, bytes)
             successes.incrementAndGet()
         })
+        DraftRetryProbe.events.clear()
         val discard = mutableStateOf(false)
         val showEditor = mutableStateOf(true)
         compose.setContent {
@@ -191,7 +192,7 @@ class TemplateDraftPersistenceTest {
         val leaseNow = store.acquireWriteLease("retry-lease-injected")
         val manual = store.save("retry-lease-injected", "tpl-1", 3, TemplateDraftData("probe", "", "", ""), lease = leaseNow)
         assertEquals(
-            "directOk=$directOk attR=$attR loadR=$loadR errR=$errR attC=$attC loadC=$loadC files=[$files] leaseNow=$leaseNow manual=$manual attEnd=${attempts.get()}",
+            "directOk=$directOk attR=$attR loadR=$loadR errR=$errR attC=$attC loadC=$loadC files=[$files] leaseNow=$leaseNow manual=$manual attEnd=${attempts.get()} events=[${DraftRetryProbe.events.joinToString(" | ")}]",
             "Draft sebelum gagal revisi",
             loadC,
         )
