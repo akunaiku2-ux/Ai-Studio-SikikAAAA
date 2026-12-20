@@ -253,11 +253,11 @@ private fun AccountTemplatesScreen(deps: UiDependencies, onBack: () -> Unit, ope
 
 private data class OpenedTemplateDraft(val data: TemplateDraftData, val lease: Long?)
 
-@Composable
 internal object DraftRetryProbe {
     val events = java.util.concurrent.CopyOnWriteArrayList<String>()
 }
 
+@Composable
 internal fun TemplateEditor(
     template: PromptTemplate?, busy: Boolean, failed: Boolean, loading: Boolean, loadFailed: Boolean, missing: Boolean, changed: Boolean,
     draftStore: TemplateDraftStore? = null, accountId: String? = null, templateId: String = "new",
