@@ -13,6 +13,7 @@ import app.aistudio.mobile.contract.LiveRepository
 import app.aistudio.mobile.contract.UiDependencies
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.NonCancellable
+import kotlinx.coroutines.runBlocking
 import kotlinx.coroutines.awaitCancellation
 import kotlinx.coroutines.flow.flow
 import kotlinx.coroutines.withContext
@@ -67,5 +68,39 @@ class LiveLateStartTest {
         compose.onNodeWithText(text(R.string.live_start)).assertIsEnabled()
         assertEquals(0, collected.get())
         assertEquals(1, closed.get())
+    }
+    @Test fun accountChangeCancelsLateStartAndClosesReturnedChannel() {
+        shadowOf(RuntimeEnvironment.getApplication()).grantPermissions(Manifest.permission.RECORD_AUDIO)
+        val base = FakeUiDependencies(CatalogScenario.NORMAL)
+        val started = CompletableDeferred<Unit>()
+        val release = CompletableDeferred<Unit>()
+        val collected = AtomicInteger()
+        val closed = AtomicInteger()
+        val deps = object : UiDependencies by base {
+            override val live = object : LiveRepository by base.live {
+                override suspend fun start(config: LiveConfig): LiveChannel {
+                    started.complete(Unit)
+                    withContext(NonCancellable) { release.await() }
+                    return object : LiveChannel {
+                        override val events = flow<LiveEvent> { collected.incrementAndGet(); awaitCancellation() }
+                        override suspend fun sendText(text: String) = Unit
+                        override suspend fun sendAudio(pcm16k: ByteArray) = Unit
+                        override suspend fun sendVideoFrame(jpeg: ByteArray) = Unit
+                        override suspend fun close() { closed.incrementAndGet() }
+                    }
+                }
+            }
+        }
+        compose.setContent { LiveStreamScreen(deps, onBack = {}) }
+        compose.onNodeWithText(text(R.string.pick_model)).performClick()
+        compose.onNodeWithText("Live Demo").performClick()
+        compose.onNodeWithText(text(R.string.live_start)).performClick()
+        compose.waitUntil(10_000) { started.isCompleted }
+        compose.runOnIdle { runBlocking { base.accounts.switchTo("secondary") } }
+        compose.waitUntil(10_000) { compose.onAllNodesWithText(text(R.string.pick_model)).fetchSemanticsNodes().isNotEmpty() }
+        compose.runOnIdle { release.complete(Unit) }
+        compose.waitUntil(10_000) { closed.get() == 1 }
+        assertEquals(0, collected.get())
+        compose.onNodeWithText(text(R.string.pick_model)).assertIsEnabled()
     }
 }
