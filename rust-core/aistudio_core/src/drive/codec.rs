@@ -253,13 +253,11 @@ fn restore_thinking_shadow(
             continue;
         };
         let Some(tc) = settings.thinking.as_ref() else {
-            // Keep original unknown fields even if the optional typed config is absent.
-            rs.insert(key.to_owned(), flat.clone());
-            if let Value::Object(nested) = rs
-                .entry("thinkingConfig".to_owned())
-                .or_insert_with(|| Value::Object(Map::new()))
-            {
-                nested.insert(key.to_owned(), original.clone());
+            // The caller explicitly removed the typed thinking config. Avoid
+            // resurrecting shadowed values while keeping unrelated extras.
+            rs.remove(key);
+            if let Some(Value::Object(nested)) = rs.get_mut("thinkingConfig") {
+                nested.remove(key);
             }
             continue;
         };
@@ -700,6 +698,15 @@ fn serialize_run_settings(
                 "includeThoughts".to_owned(),
                 Value::Bool(tc.include_thoughts),
             );
+        }
+    } else {
+        // Clearing a typed thinking config must not leave a preserved unknown
+        // value that causes the config to reappear on the next parse.
+        for key in ["thinkingLevel", "thinkingBudget", "includeThoughts"] {
+            obj.remove(key);
+            if let Some(Value::Object(nested)) = obj.get_mut("thinkingConfig") {
+                nested.remove(key);
+            }
         }
     }
     obj
@@ -1407,6 +1414,57 @@ mod tests {
             parse_prompt_json(&output).unwrap().settings.thinking,
             parsed.settings.thinking
         );
+    }
+
+    #[test]
+    fn clearing_thinking_config_removes_unrecognized_single_fields() {
+        for nested in [false, true] {
+            let settings = if nested {
+                json!({"thinkingConfig": {"thinkingLevel": "future", "thinkingBudget": "auto", "includeThoughts": "auto", "other": 1}})
+            } else {
+                json!({"thinkingLevel": "future", "thinkingBudget": "auto", "includeThoughts": "auto", "other": 1})
+            };
+            let raw = json!({"runSettings": settings});
+            let mut parsed = parse_prompt_json(&raw.to_string()).unwrap();
+            assert!(parsed.settings.thinking.is_some());
+            parsed.settings.thinking = None;
+            let output = serialize_prompt_json(&parsed).unwrap();
+            let value: Value = serde_json::from_str(&output).unwrap();
+            if nested {
+                assert_eq!(value["runSettings"]["thinkingConfig"], json!({"other": 1}));
+            } else {
+                assert_eq!(value["runSettings"], json!({"other": 1}));
+            }
+            assert_eq!(parse_prompt_json(&output).unwrap().settings.thinking, None);
+        }
+    }
+
+    #[test]
+    fn clearing_thinking_preserves_unrecognized_config_container() {
+        let raw = json!({"runSettings": {"thinkingConfig": "future"}});
+        let parsed = parse_prompt_json(&raw.to_string()).unwrap();
+        assert!(parsed.settings.thinking.is_none());
+        let output: Value = serde_json::from_str(&serialize_prompt_json(&parsed).unwrap()).unwrap();
+        assert_eq!(output["runSettings"]["thinkingConfig"], "future");
+    }
+
+    #[test]
+    fn clearing_thinking_config_removes_both_nested_and_flat_duplicates() {
+        let raw = json!({"runSettings": {
+            "thinkingLevel": "LOW", "thinkingBudget": 5, "includeThoughts": false,
+            "thinkingConfig": {"thinkingLevel": "FUTURE", "thinkingBudget": {"auto": true},
+                "includeThoughts": "auto", "future": "keep"}
+        }});
+        let mut parsed = parse_prompt_json(&raw.to_string()).unwrap();
+        assert!(parsed.settings.thinking.is_some());
+        parsed.settings.thinking = None;
+        let output = serialize_prompt_json(&parsed).unwrap();
+        let value: Value = serde_json::from_str(&output).unwrap();
+        assert_eq!(
+            value["runSettings"],
+            json!({"thinkingConfig": {"future": "keep"}})
+        );
+        assert_eq!(parse_prompt_json(&output).unwrap().settings.thinking, None);
     }
 
     #[test]
