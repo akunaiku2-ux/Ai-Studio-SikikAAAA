@@ -1,10 +1,13 @@
 package app.aistudio.mobile.ui
 
 import androidx.compose.runtime.mutableStateOf
+import androidx.compose.ui.semantics.SemanticsActions
+import androidx.compose.ui.test.hasClickAction
+import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.junit4.createComposeRule
 import androidx.compose.ui.test.onAllNodesWithText
 import androidx.compose.ui.test.onNodeWithText
-import androidx.compose.ui.test.performClick
+import androidx.compose.ui.test.performSemanticsAction
 import androidx.compose.ui.test.performTextInput
 import java.io.File
 import java.io.IOException
@@ -57,7 +60,11 @@ class TemplateEditorRetryTest {
                 .fetchSemanticsNodes().isNotEmpty()
         }
         failWrites.set(false)
-        compose.onNodeWithText(text(R.string.templates_draft_retry)).performClick()
+        // Dispatch semantics langsung: gesture performClick() bergantung
+        // posisi node dan pernah terbukti tidak mengeksekusi onClick
+        // tombol retry di area scroll Dialog harness ini (probe #365).
+        compose.onNode(hasText(text(R.string.templates_draft_retry)) and hasClickAction())
+            .performSemanticsAction(SemanticsActions.OnClick)
         compose.waitUntil(60_000) {
             successes.get() > 0 && compose.onAllNodesWithText(text(R.string.templates_draft_write_failure))
                 .fetchSemanticsNodes().isEmpty()
