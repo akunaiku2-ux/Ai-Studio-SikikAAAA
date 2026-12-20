@@ -2,6 +2,12 @@
 
 Pengukuran diambil langsung dari GitHub Actions (`ubuntu-latest`) menggunakan toolchain `rustc 1.100.1 (20ddd0171 2026-11-25)` dan Android NDK `27.3.13750724` (API level 28, ABI tunggal `arm64-v8a`).
 
+## Pengukuran setelah validasi offset upload (#305)
+
+Pada `0ebb052ca03edf96c7c8eb37f94ff421a30817d5`, [Rust Core CI #50586812504](https://github.com/akunaiku2-ux/Ai-Studio-SikikAAAA/actions/runs/50586812504) lulus fmt/clippy/TLS, **137 tes/3 ignored**, build release ARM64 dan tes JVM rustbridge. Anotasi `RustCoreMetrics` mencatat `.so` **4.200.056 byte** (~4,006 MiB), naik **256 byte** dari `570f8fd`; ELF64 AArch64, keempat segmen LOAD beralign `0x4000`, NEEDED `libdl.so`, `libm.so`, `libc.so` (Rust 1.100.1, NDK 27.3.13750724). Ukuran ZIP/AAR/APK pada baseline ini belum diverifikasi dalam laporan.
+
+[Android Build #50586812535](https://github.com/akunaiku2-ux/Ai-Studio-SikikAAAA/actions/runs/50586812535) pada `0ebb052` **dibatalkan**; jangan dihitung lulus. [Android Build #50587266036](https://github.com/akunaiku2-ux/Ai-Studio-SikikAAAA/actions/runs/50587266036) pada descendant `38f557a3274f0afab886b484590ea98465a35765` lulus unit test semua modul, lint dan APK release. `rust-core` tidak berubah di antara dua commit, tetapi `rustbridge/build.gradle.kts` berubah, sehingga kedua run tidak identik. Emulator smoke dan smoke Gemini nyata dilewati; ini tidak membuktikan layanan atau perangkat fisik.
+
 ## Pengukuran setelah perbaikan cursor SSE (#299)
 
 Pada `570f8fdd6cb498fdd0feadbfb626b67a7fe3a392`, [Rust Core CI #50584562666](https://github.com/akunaiku2-ux/Ai-Studio-SikikAAAA/actions/runs/50584562666) lulus format/clippy/TLS, 136 tes (3 ignored), build release arm64 dan tes rustbridge. Anotasi `RustCoreMetrics` mencatat `.so` **4.199.800 byte** (~4,005 MiB), **1.776 byte lebih besar** dari `6c7dc24`; ELF64 AArch64, empat segmen LOAD selaras `0x4000`, NEEDED hanya `libdl.so`, `libm.so`, `libc.so` (Rust 1.100.1, NDK 27.3.13750724). Ukuran ZIP/AAR/APK untuk baseline ini belum dihitung di laporan ini.

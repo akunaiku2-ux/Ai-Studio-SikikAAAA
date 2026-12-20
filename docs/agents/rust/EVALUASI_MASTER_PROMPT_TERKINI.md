@@ -48,6 +48,8 @@ PR [#270](https://github.com/akunaiku2-ux/Ai-Studio-SikikAAAA/pull/270) (`6c7dc2
 
 **Inventaris C.8.1:** [INVENTARIS_CORE_GATEWAY.md](INVENTARIS_CORE_GATEWAY.md) menelusuri 20 nama kontrak ke adapter, FFI dan contoh tes pada baseline `0ebb052`. Ini pemeriksaan keberadaan jalur dan bukti terbatas, bukan audit semua field/semantik atau pembuktian DoD.
 
+**Main setelah #305:** [Rust Core CI #50586812504](https://github.com/akunaiku2-ux/Ai-Studio-SikikAAAA/actions/runs/50586812504) pada `0ebb052` lulus 137 tes/3 ignored, lint/TLS dan build/test ARM64; `.so` **4.200.056 byte**. Android Build pada commit itu dibatalkan, sedangkan [#50587266036](https://github.com/akunaiku2-ux/Ai-Studio-SikikAAAA/actions/runs/50587266036) pada descendant `38f557a` lulus tes semua modul dan APK release; konfigurasi build rustbridge berubah di antaranya. Smoke Gemini dan emulator dilewati; lihat [SIZE.md](SIZE.md).
+
 ## Temuan utama
 
 1. **Pembatalan Flow tidak secara literal memenuhi C.4.1.** `RustCoreGateway.kt:38–43` secara eksplisit meneruskan `CancellationException` saat kolektor Kotlin dibatalkan; teks parsial harus disimpan pemanggil. Rust sendiri mempertahankan `CoreError::Cancelled { partial_text }` (`gemini/mod.rs:108–122`, tes `stream_generate_preserves_partial_text_on_cancellation`). Ini keputusan ADR-032 untuk structured concurrency, tetapi bukan perilaku literal “ketika Flow dibatalkan, kembalikan CoreError.Cancelled(partialText)”. Perlu keputusan kompatibilitas kontrak, desain, dan tes lintas FFI; jangan menyebut syarat tersebut terbukti sepenuhnya.
@@ -100,7 +102,7 @@ Berikut mengidentifikasi tes aktual, bukan membuktikan semua kombinasi input ata
 | Long-running media | `gemini/media.rs` `veo_long_running_poll_and_download`, `veo_poll_error_without_done_fails_immediately`; `interactions.rs` `interactions_stateful_background_polling`. | Tidak membuktikan model, kuota, atau kondisi polling layanan nyata. |
 | Live WS | `gemini/live.rs` `manual_activity_signaling_covers_idempotence_reconnect_and_errors`, `manual_audio_queued_during_resumption_is_bracketed_in_fifo_order`, dan harness smoke mock. | Tiga smoke Live di-ignore dan step nyata run main dilewati; tidak membuktikan perangkat, TalkBack, audio atau Gemini nyata. |
 | Format/lint/audit/TLS | `.github/workflows/rust-core.yml` menjalankan fmt, clippy, `cargo audit`, `cargo tree` host/Android dan tes; hasil run Rust main di atas sukses. | `basic-toml` unmaintained tetap peringatan; keberhasilan job bukan hasil uji perangkat. |
-| Ukuran | `SIZE.md` memuat ukuran release historis dan tautan run, mis. PR #186 `.so` 4.192.832 byte; workflow juga memeriksa ELF/ABI. | Pengukuran terbaru tersedia untuk kode Rust `570f8fd`: `.so` 4.199.800 byte; ukuran ZIP/AAR/APK baseline ini dan baseline final belum diverifikasi (lihat SIZE.md). |
+| Ukuran | `SIZE.md` memuat ukuran release historis dan tautan run, mis. PR #186 `.so` 4.192.832 byte; workflow juga memeriksa ELF/ABI. | Pengukuran terbaru tersedia pada `0ebb052`: `.so` 4.200.056 byte; ukuran ZIP/AAR/APK baseline ini dan baseline final belum diverifikasi (lihat SIZE.md). |
 
 **Status Issue #176:** issue sempat ditutup oleh pekerjaan lain, kemudian dibuka kembali dengan [catatan ini](https://github.com/akunaiku2-ux/Ai-Studio-SikikAAAA/issues/176#issuecomment-7872513065), karena syarat verifikasi layanan nyata/perangkat masih belum terbukti. Status sekarang OPEN; bukan klaim bahwa implementasi lintas sisi belum ada.
 
