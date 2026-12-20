@@ -1057,3 +1057,18 @@ basi, identik-konten, ganti akun, restart DB berkas, batal,
 tanpa akun, kebangkitan id) + 1 tes migrasi v4→v5. Adopsi metode
 CAS oleh UI adalah tindak lanjut agen UI; metode lama tak berubah
 semantiknya.
+
+## D48 — Migrasi built-in Kotlin per modul (Issue #29, amandemen treaty 0005)
+
+Panduan resmi AGP mendukung migrasi modul-per-modul: opt-out global
+`android.builtInKotlin=false` tetap aktif, modul yang bermigrasi
+menerapkan `com.android.built-in-kotlin` (versi katalog = AGP) dan
+mencabut `org.jetbrains.kotlin.android` hanya di modulnya. Urutan
+treaty (amandemen 0005): PLATFORM (`:contract`, `:platform`, `:app`)
+→ UI (`:ui`, `:designsystem`) → RUST (`:rustbridge` + Variant API
+untuk pola Provider SourceSet baris 25) → langkah final platform
+mencabut opt-out global + alias `kotlin-android` dan menilai ulang
+`enableAggregatingTask` Hilt (D15). Gerbang tiap langkah: pipeline
+penuh hijau; langkah final wajib Emulator Smoke dispatch hijau.
+Bagian platform dikerjakan pada PR implementasi D48; langkah UI/RUST
+diterbitkan sebagai issue per pemilik agar B.2 tetap utuh.
