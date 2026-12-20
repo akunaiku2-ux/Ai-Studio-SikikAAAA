@@ -48,6 +48,7 @@ internal class TemplateDraftStore(
             beforeLoad()
             synchronized(lock) {
                 val current = draftFile(accountId, templateId)
+                recoverAtomicBackup(current)
                 val file = if (current.isFile) current else migrateLegacyDraft(accountId, templateId, current)
                     ?: return@runCatching null
                 if (file.length() > MAX_DRAFT_BYTES) throw java.io.IOException("Draft exceeds size limit")
@@ -92,6 +93,9 @@ internal class TemplateDraftStore(
             if (stamp <= (writeStamps[path] ?: Long.MIN_VALUE)) return@synchronized DraftWriteResult.SUPERSEDED
             // A failed newer attempt still prevents an older delayed write from winning.
             writeStamps[path] = stamp
+            // A legacy AtomicFile backup is authoritative even if the base
+            // file is absent. Restore it before the revision guard.
+            recoverAtomicBackup(file)
             if (file.isFile && !draftMatches(file, accountId, templateId, baselineRevision)) {
                 return@synchronized DraftWriteResult.CONFLICT
             }
@@ -123,8 +127,9 @@ internal class TemplateDraftStore(
                 val file = draftFile(accountId, templateId)
                 // A delayed debounce captured before this delete must not recreate it.
                 writeStamps[file.absolutePath] = nextStampLocked()
+                if (baselineRevision != null) recoverAtomicBackup(file)
                 if (baselineRevision == null || !file.isFile || draftMatches(file, accountId, templateId, baselineRevision)) {
-                    file.delete()
+                    AtomicFile(file).delete()
                 }
                 deleteMatchingLegacyDraft(accountId, templateId, baselineRevision)
             }
@@ -252,6 +257,16 @@ internal class TemplateDraftStore(
     private fun deleteMatchingLegacyDraft(accountId: String, templateId: String, baselineRevision: Long?) {
         val legacy = matchingLegacyDraft(accountId, templateId) ?: return
         if (baselineRevision == null || draftMatches(legacy, accountId, templateId, baselineRevision)) legacy.delete()
+    }
+
+    /** Restore a legacy AtomicFile backup before inspecting the base file. */
+    private fun recoverAtomicBackup(file: File) {
+        val backup = File(file.path + ".bak")
+        if (!backup.exists()) return
+        AtomicFile(file).openRead().use { }
+        // AtomicFile can log a failed rename without propagating it. Never
+        // treat an unrecovered backup as absence or overwrite it silently.
+        if (backup.exists()) throw java.io.IOException("Draft backup could not be restored")
     }
 
     private fun draftMatches(file: File, accountId: String, templateId: String, baselineRevision: Long): Boolean {
