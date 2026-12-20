@@ -14,6 +14,7 @@ use crate::types::{
 const ENV_TOP: &str = "_top";
 const ENV_RUN_SETTINGS: &str = "_runSettings";
 const ENV_SYSTEM_INSTRUCTION: &str = "_systemInstruction";
+const ENV_SYSTEM_PARTS: &str = "_systemParts";
 const ENV_CHUNKED_PROMPT: &str = "_chunkedPrompt";
 const ENV_CHUNKS: &str = "_chunks";
 
@@ -82,7 +83,12 @@ pub fn parse_prompt_json(json: &str) -> CoreResult<FfiStudioPrompt> {
             };
 
             let (system_instruction, sys_extra) = match obj.remove("systemInstruction") {
-                Some(v) => parse_system_instruction(v),
+                Some(v) => {
+                    if let Some(parts) = noncanonical_system_parts(&v) {
+                        env.insert(ENV_SYSTEM_PARTS.to_owned(), Value::Array(parts));
+                    }
+                    parse_system_instruction(v)
+                }
                 None => (None, Map::new()),
             };
             if !sys_extra.is_empty() {
@@ -163,7 +169,15 @@ pub fn serialize_prompt_json(prompt: &FfiStudioPrompt) -> CoreResult<String> {
         Some(Value::Object(m)) => m,
         _ => Map::new(),
     };
-    let sys_obj = serialize_system_instruction(prompt.system_instruction.as_deref(), sys_extra);
+    let original_parts = match env.remove(ENV_SYSTEM_PARTS) {
+        Some(Value::Array(parts)) => Some(parts),
+        _ => None,
+    };
+    let sys_obj = serialize_system_instruction(
+        prompt.system_instruction.as_deref(),
+        sys_extra,
+        original_parts,
+    );
     root.insert("systemInstruction".to_owned(), Value::Object(sys_obj));
 
     let mut cp_obj = match env.remove(ENV_CHUNKED_PROMPT) {
@@ -539,6 +553,34 @@ fn serialize_run_settings(
     obj
 }
 
+fn system_text_part(value: &Value) -> Option<&str> {
+    let obj = value.as_object().filter(|obj| obj.len() == 1)?;
+    obj.get("text")?.as_str()
+}
+
+// Retain the original parts only when the normal serialized form would lose
+// their boundaries or order. Canonical single-text inputs need no metadata.
+fn noncanonical_system_parts(value: &Value) -> Option<Vec<Value>> {
+    let parts = value.as_object()?.get("parts")?.as_array()?;
+    let texts: Vec<&str> = parts.iter().filter_map(system_text_part).collect();
+    if texts.is_empty() {
+        return None;
+    }
+    let joined = texts.join("\n");
+    let mut canonical = Vec::new();
+    if !joined.is_empty() {
+        let mut text = Map::new();
+        text.insert("text".to_owned(), Value::String(joined));
+        canonical.push(Value::Object(text));
+    }
+    canonical.extend(parts.iter().filter(|part| system_text_part(part).is_none()).cloned());
+    if canonical == *parts {
+        None
+    } else {
+        Some(parts.clone())
+    }
+}
+
 fn parse_system_instruction(val: Value) -> (Option<String>, Map<String, Value>) {
     match val {
         Value::Null => (None, Map::new()),
@@ -609,7 +651,37 @@ fn parse_system_instruction(val: Value) -> (Option<String>, Map<String, Value>) 
 fn serialize_system_instruction(
     text: Option<&str>,
     mut obj: Map<String, Value>,
+    original_parts: Option<Vec<Value>>,
 ) -> Map<String, Value> {
+    if let Some(original) = original_parts {
+        let joined = original.iter().filter_map(system_text_part).collect::<Vec<_>>().join("\n");
+        let previous = if joined.is_empty() { None } else { Some(joined.as_str()) };
+        let desired = text.filter(|t| !t.is_empty());
+        let parts = if previous == desired {
+            original
+        } else {
+            let mut output = Vec::new();
+            let mut inserted = false;
+            for item in original {
+                if system_text_part(&item).is_some() {
+                    if !inserted {
+                        if let Some(t) = desired {
+                            let mut part = Map::new();
+                            part.insert("text".to_owned(), Value::String(t.to_owned()));
+                            output.push(Value::Object(part));
+                        }
+                        inserted = true;
+                    }
+                } else {
+                    output.push(item);
+                }
+            }
+            output
+        };
+        obj.remove("_extraParts");
+        obj.insert("parts".to_owned(), Value::Array(parts));
+        return obj;
+    }
     let extra_parts = match obj.remove("_extraParts") {
         Some(Value::Array(arr)) => arr,
         Some(other) => {
@@ -1121,6 +1193,44 @@ mod tests {
             let reparsed = parse_prompt_json(&output).unwrap();
             assert_eq!(reparsed.system_instruction.as_deref(), Some("edited"));
         }
+    }
+
+    #[test]
+    fn preserves_mixed_system_part_order_and_boundaries_and_applies_edits() {
+        let raw = json!({"systemInstruction": {"parts": [
+            {"future": 1}, {"text": "one"}, {"fileData": {"uri": "x"}},
+            {"text": "two"}, {"tail": true}
+        ]}});
+        let mut parsed = parse_prompt_json(&raw.to_string()).unwrap();
+        assert_eq!(parsed.system_instruction.as_deref(), Some("one\ntwo"));
+        let output = serialize_prompt_json(&parsed).unwrap();
+        let value: Value = serde_json::from_str(&output).unwrap();
+        assert_eq!(value["systemInstruction"]["parts"], raw["systemInstruction"]["parts"]);
+        assert_eq!(parse_prompt_json(&output).unwrap(), parsed);
+
+        parsed.system_instruction = Some("edited".to_owned());
+        let output = serialize_prompt_json(&parsed).unwrap();
+        let value: Value = serde_json::from_str(&output).unwrap();
+        assert_eq!(value["systemInstruction"]["parts"], json!([
+            {"future": 1}, {"text": "edited"}, {"fileData": {"uri": "x"}}, {"tail": true}
+        ]));
+        assert_eq!(parse_prompt_json(&output).unwrap().system_instruction.as_deref(), Some("edited"));
+        parsed.system_instruction = None;
+        let output: Value = serde_json::from_str(&serialize_prompt_json(&parsed).unwrap()).unwrap();
+        assert_eq!(output["systemInstruction"]["parts"], json!([
+            {"future": 1}, {"fileData": {"uri": "x"}}, {"tail": true}
+        ]));
+    }
+
+    #[test]
+    fn preserves_empty_simple_system_text_part() {
+        let raw = json!({"systemInstruction": {"parts": [{"text": ""}]}});
+        let parsed = parse_prompt_json(&raw.to_string()).unwrap();
+        assert_eq!(parsed.system_instruction, None);
+        let output = serialize_prompt_json(&parsed).unwrap();
+        let value: Value = serde_json::from_str(&output).unwrap();
+        assert_eq!(value["systemInstruction"]["parts"], raw["systemInstruction"]["parts"]);
+        assert_eq!(parse_prompt_json(&output).unwrap(), parsed);
     }
 
     #[test]
