@@ -487,3 +487,10 @@
 - **Konteks**: ID-only frame dan JSON event_id dapat tiba dalam satu atau beberapa chunk. Heuristik per chunk dapat memilih cursor yang lebih lama; SSE ID kosong sebelumnya tidak menghapus cursor yang sudah tersimpan.
 - **Keputusan**: #299 (`570f8fd`) mengekspos item ID-only secara internal menurut urutan frame dan menerapkan ID SSE/JSON sesuai urutan. ID kosong mereset cursor; tanpa ID baru, stream yang terputus tidak di-resume dari cursor usang. API parser biasa tetap hanya mengembalikan event data.
 - **Bukti dan batas**: satu titik potong di setiap byte untuk urutan parser serta enam kasus wiremock, CI #50584002215 136 tes/3 ignored dan Rustbridge lulus; APK, ownership dan secret scan lulus, emulator smoke dilewati. Belum diverifikasi terhadap layanan nyata; kebijakan pencegahan resume cursor yang sama berulang dan kasus lain masih perlu diaudit.
+
+
+## ADR-053: Validasi offset respons sesi unggah
+
+- **Konteks**: menerima offset yang lebih jauh dari chunk yang dikirim, offset final yang lebih kecil dari ukuran file, atau angka tidak valid dapat menampilkan keberhasilan pada keadaan tidak konsisten. Status query asing juga tidak cukup untuk mengonfirmasi sesi aktif.
+- **Keputusan**: #305 (`0ebb052`) menolak offset eksplisit malformed/di luar chunk, dan final dengan offset eksplisit yang tidak sama dengan panjang file. Status query selain aktif/final/cancelled atau kosong diperlakukan tidak diketahui dan tidak memicu replay.
+- **Bukti dan batas**: uji wiremock untuk offset/status yang tidak konsisten, CI #50586322028 lulus 137 tes/3 ignored serta Rustbridge; APK dan pemeriksaan lain lulus, emulator smoke dilewati. Header ukuran yang tidak ada pada final masih diasumsikan panjang penuh sesuai perilaku sebelumnya; server nyata dan kompatibilitas pembatasan belum diuji. Ini tidak memvalidasi origin URL unggah.
