@@ -672,9 +672,7 @@ fn serialize_system_instruction(
         let desired = text.filter(|t| !t.is_empty());
         // An empty text part prevents a preserved secondary direct text from
         // becoming the primary instruction when the caller clears the text.
-        let replacement = desired.or_else(|| {
-            obj.get("text").and_then(Value::as_str).map(|_| "")
-        });
+        let replacement = desired.or_else(|| obj.get("text").and_then(Value::as_str).map(|_| ""));
         let parts = if previous == desired {
             original
         } else {
@@ -719,9 +717,9 @@ fn serialize_system_instruction(
         return obj;
     }
     let mut parts = Vec::new();
-    let desired = text.filter(|t| !t.is_empty()).or_else(|| {
-        obj.get("text").and_then(Value::as_str).map(|_| "")
-    });
+    let desired = text
+        .filter(|t| !t.is_empty())
+        .or_else(|| obj.get("text").and_then(Value::as_str).map(|_| ""));
     if let Some(t) = desired {
         let mut part = Map::new();
         part.insert("text".to_owned(), Value::String(t.to_owned()));
@@ -1269,7 +1267,11 @@ mod tests {
             let output = serialize_prompt_json(&parsed).unwrap();
             let value: Value = serde_json::from_str(&output).unwrap();
             assert_eq!(value["systemInstruction"]["text"], "secondary");
-            assert!(value["systemInstruction"]["parts"].as_array().unwrap().iter().any(|p| p == &json!({"text": ""})));
+            assert!(value["systemInstruction"]["parts"]
+                .as_array()
+                .unwrap()
+                .iter()
+                .any(|p| p == &json!({"text": ""})));
             assert_eq!(parse_prompt_json(&output).unwrap().system_instruction, None);
         }
     }
