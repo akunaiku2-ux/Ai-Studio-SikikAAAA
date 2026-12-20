@@ -471,5 +471,5 @@
 
 ## ADR-050: Fast path fence awal yang dibatasi
 
-- **Keputusan**: #279 (`adf3d2d`) menghindari parse ulang snapshot pada fence awal `\`\`\`\n` tanpa info, selama body tidak mengandung backtick, CR, NUL, spasi/tab pada awal baris; jika ada, fallback permanen ke parser penuh. `finish` juga menonaktifkan jalur ini untuk append berikutnya.
+- **Keputusan**: #279 (`adf3d2d`) menghindari parse ulang snapshot pada fence awal tiga backtick diikuti LF tanpa info, selama body tidak mengandung backtick, CR, NUL, spasi/tab pada awal baris; jika ada, fallback permanen ke parser penuh. `finish` juga menonaktifkan jalur ini untuk append berikutnya.
 - **Bukti dan batas**: property random Unicode memeriksa setiap prefix; sebuah kegagalan menunjukkan spasi pada baris kosong tidak identik, sehingga fallback indentasi ditambahkan. CI #50575526479 lulus 132 tes/3 ignored, Rustbridge dan APK lulus (APK setelah rerun); emulator smoke dilewati. Pengukuran parser tidak mencakup biaya membuat dan menyalin snapshot penuh, yang tetap dapat kuadratik; fence berbahasa/berindentasi dan markup lain tidak dioptimalkan.
