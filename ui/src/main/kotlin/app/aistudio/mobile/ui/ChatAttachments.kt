@@ -9,6 +9,7 @@ import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.layout.*
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.stringResource
@@ -49,6 +50,10 @@ internal fun AttachmentPicker(
     var progress by remember { mutableStateOf<Float?>(null) }
     var error by remember { mutableStateOf<Int?>(null) }
     var job by remember { mutableStateOf<Job?>(null) }
+    // The external picker is part of the attachment operation. Lock submission
+    // until it returns so a late result cannot land on an already-sent draft.
+    var pendingPicker by rememberSaveable { mutableStateOf<String?>(null) }
+    SideEffect { onBusy(pendingPicker != null || job != null) }
 
     fun upload(source: AttachmentSource) {
         if (job != null) return
@@ -94,19 +99,33 @@ internal fun AttachmentPicker(
     }
 
     val document = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
-        if (uri != null) upload(AttachmentSource.Document(uri))
+        if (pendingPicker == "document") {
+            val accept = acceptAttachmentPickerResult(pendingPicker, "document", enabled, uri != null)
+            pendingPicker = null
+            if (accept && uri != null) upload(AttachmentSource.Document(uri)) else onBusy(job != null)
+        }
     }
     val camera = rememberLauncherForActivityResult(ActivityResultContracts.TakePicturePreview()) { bitmap ->
-        if (bitmap != null) upload(AttachmentSource.Photo(bitmap))
+        if (pendingPicker == "camera") {
+            val accept = acceptAttachmentPickerResult(pendingPicker, "camera", enabled, bitmap != null)
+            pendingPicker = null
+            if (accept && bitmap != null) upload(AttachmentSource.Photo(bitmap)) else onBusy(job != null)
+        }
+    }
+    fun launchPicker(kind: String, failure: Int, launch: () -> Unit) {
+        if (pendingPicker != null || job != null || !enabled) return
+        pendingPicker = kind
+        onBusy(true)
+        try { launch() }
+        catch (_: android.content.ActivityNotFoundException) { pendingPicker = null; onBusy(false); error = failure }
+        catch (_: SecurityException) { pendingPicker = null; onBusy(false); error = failure }
     }
     fun openDocument(mimeTypes: Array<String>) {
-        try { document.launch(mimeTypes) }
-        catch (_: android.content.ActivityNotFoundException) { error = R.string.attachment_error }
-        catch (_: SecurityException) { error = R.string.attachment_error }
+        launchPicker("document", R.string.attachment_error) { document.launch(mimeTypes) }
     }
     Column(Modifier.padding(horizontal = 16.dp)) {
         Row {
-            TextButton(enabled = enabled && job == null, onClick = { show = true }) {
+            TextButton(enabled = enabled && job == null && pendingPicker == null, onClick = { show = true }) {
                 Text(stringResource(R.string.attachment_add))
             }
             if (job != null) TextButton(onClick = { job?.cancel() }) {
@@ -129,13 +148,15 @@ internal fun AttachmentPicker(
             TextButton(onClick = { close(); openDocument(arrayOf("audio/*")) }) { Text(stringResource(R.string.attachment_audio)) }
             TextButton(onClick = {
                 close()
-                try { camera.launch(null) }
-                catch (_: android.content.ActivityNotFoundException) { error = R.string.attachment_camera_unavailable }
-                catch (_: SecurityException) { error = R.string.attachment_camera_unavailable }
+                launchPicker("camera", R.string.attachment_camera_unavailable) { camera.launch(null) }
             }) { Text(stringResource(R.string.attachment_camera)) }
         }
     }
 }
+
+/** Ignore unsolicited results and results returned after the composer becomes unavailable. */
+internal fun acceptAttachmentPickerResult(pending: String?, kind: String, enabled: Boolean, hasResult: Boolean): Boolean =
+    pending == kind && enabled && hasResult
 
 /** A non-cooperative uploader may return after cancellation; never attach that stale result. */
 internal suspend fun deliverCompletedUpload(
