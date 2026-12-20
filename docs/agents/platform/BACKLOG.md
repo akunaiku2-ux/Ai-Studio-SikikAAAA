@@ -417,11 +417,19 @@ uji 7 hari), AGP 9.5 treaty (Issue #29), instrumentasi emulator (B-7).
       built-in Kotlin via plugin `com.android.built-in-kotlin` (PR
       implementasi D48); opt-out global TETAP untuk modul UI/RUST yang
       belum bermigrasi.
-- [ ] Langkah UI (`:ui`, `:designsystem`) — issue per pemilik diterbitkan.
-- [ ] Langkah RUST (`:rustbridge` + Variant API SourceSet) — issue
-      per pemilik diterbitkan.
-- [ ] Langkah final platform: cabut opt-out global + alias
-      `kotlin-android`, nilai ulang `enableAggregatingTask` Hilt (D15),
+- [x] Langkah UI (`:ui`, `:designsystem`) — merged PR #303 (#280 CLOSED).
+- [x] Langkah RUST (`:rustbridge` + Variant API SourceSet) — merged
+      PR #306 (#281 CLOSED); `addGeneratedSourceDirectory` gagal pada
+      Exec ("Cannot convert ... to a task") sehingga dipakai
+      `addStaticSourceDirectory` + ordering `preBuild -> buildRust`.
+- [x] Langkah final platform (PR #310, D51): opt-out global
+      (`builtInKotlin`/`newDsl`/`disallowProvider`) dicabut, alias
+      `kotlin-android` dicabut, Hilt 2.56.2 -> 2.60.1 (dukungan AGP 9
+      new DSL) dan `enableAggregatingTask` D15 dinilai ulang — aktif
+      kembali, CI penuh hijau.
+- [ ] Penutup #29 (B.2): PR [ui] + [rust] mencabut baris aplikasi
+      plugin builtin di modulnya masing-masing, PR platform mencabut
+      deklarasi root `apply false` + alias katalog builtin, dan
       Emulator Smoke dispatch hijau.
 
 ## Lanjutan — Issue #276: anti-ABA CAS templat (D49)

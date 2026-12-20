@@ -1101,3 +1101,25 @@ dibatalkan, terisolasi per sesi/akun; token tidak masuk JSON Drive.
 Adopsi UI (generate token + korelasi eksak menggantikan heuristik)
 adalah langkah pemilik UI terpisah.
 
+## D51 — Langkah final migrasi built-in Kotlin AGP 9 + Hilt 2.60.1 (Issue #29, amandemen treaty 0005)
+
+Setelah langkah UI (PR #303) dan RUST (PR #306) — binding UniFFI
+kini via Variant API `addStaticSourceDirectory` karena
+`addGeneratedSourceDirectory` gagal menyimpulkan task produsen
+`Exec` dari `DirectoryProperty` lepas ("Cannot convert ... to a
+task") — langkah final platform (PR #310) mencabut ketiga opt-out
+global transisi (`android.builtInKotlin`, `android.newDsl`,
+`android.sourceset.disallowProvider`), aplikasi plugin
+`com.android.built-in-kotlin` dari modul platform, dan alias
+`kotlin-android`. Percobaan pertama membuktikan Hilt 2.56.2 tidak
+dapat diterapkan pada new DSL AGP 9 ("Android BaseExtension not
+found", dagger#4944/#5083); Hilt dinaikkan ke **2.60.1** (rilis
+pertama berdukungan AGP 9, mensyaratkan AGP >= 9.0/Gradle >= 9.1).
+Nilai ulang D15: `enableAggregatingTask=false` dicabut — kegagalan
+dagger#4976 terjadi di Gradle 8.14; CI penuh PR #310 hijau
+(Build & Test APK, ui, rust-core) membuktikan task agregasi dan
+seluruh suite Robolectric hijau di stack AGP 9.5.3/Gradle 9.6.0.
+Sisa penutup #29 (urutan B.2): PR [ui]/[rust] mencabut baris plugin
+builtin di modulnya, PR platform mencabut deklarasi root + alias
+katalog builtin, dan Emulator Smoke dispatch hijau.
+

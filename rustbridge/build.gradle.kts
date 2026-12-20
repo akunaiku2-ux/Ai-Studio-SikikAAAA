@@ -2,7 +2,7 @@ import org.jetbrains.kotlin.gradle.dsl.JvmTarget
 
 plugins {
     alias(libs.plugins.android.library)
-    alias(libs.plugins.kotlin.android)
+    alias(libs.plugins.android.builtin.kotlin)
 }
 
 val uniffiBindingsDir = layout.buildDirectory.dir("generated/source/uniffi/main/kotlin")
@@ -17,12 +17,6 @@ android {
 
         ndk {
             abiFilters += "arm64-v8a"
-        }
-    }
-
-    sourceSets {
-        getByName("main") {
-            kotlin.srcDir(uniffiBindingsDir)
         }
     }
 
@@ -81,6 +75,22 @@ val buildRust by tasks.registering(Exec::class) {
 
 tasks.named("preBuild") {
     dependsOn(buildRust)
+}
+
+// Binding UniFFI adalah hasil task buildRust: daftarkan lewat Variant API
+// AGP 9 menggantikan pola Provider pada SourceSet API lama
+// (kotlin.srcDir(uniffiBindingsDir)) yang ditolak new DSL
+// (android.sourceset.disallowProvider).
+// addGeneratedSourceDirectory tidak dipakai: buildRust adalah Exec tanpa
+// DirectoryProperty output bertipe, dan AGP gagal menyimpulkan task
+// produsennya dari DirectoryProperty lepas ("Cannot convert ... to a task",
+// CI PR #306 attempt 1). Urutan generate-sebelum-compile tetap dijamin
+// wiring lama: preBuild bergantung pada buildRust (di atas), dan
+// scripts/build-rust.sh menulis binding ke path tetap ini.
+androidComponents {
+    onVariants { variant ->
+        variant.sources.kotlin?.addStaticSourceDirectory("build/generated/source/uniffi/main/kotlin")
+    }
 }
 
 dependencies {

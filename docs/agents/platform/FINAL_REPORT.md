@@ -869,3 +869,21 @@ ber-token berbeda, retry idempoten, batal, isolasi sesi, dan
 migrasi v5→v6. UI mengadopsi token untuk korelasi eksak sebagai
 langkah pemilik terpisah; heuristik konten lama tidak lagi menjadi
 satu-satunya penjaga setelah adopsi itu.
+
+## Addendum-30 — Langkah final built-in Kotlin AGP 9 (D51, Issue #29)
+
+Migrasi terkoordinasi AGP 9.5/Gradle 9.6 (amandemen treaty 0005)
+dituntaskan sisi platform: ketiga opt-out global transisi dicabut
+setelah langkah UI dan RUST merged, aplikasi plugin penanda
+`com.android.built-in-kotlin` dicabut dari modul platform, dan alias
+`kotlin-android` dihapus dari katalog maupun root. Dua temuan CI
+menentukan bentuk akhir: `addGeneratedSourceDirectory` tidak dapat
+menyimpulkan task `Exec` produsen binding UniFFI dari
+`DirectoryProperty` lepas sehingga dipakai
+`addStaticSourceDirectory` dengan ordering `preBuild -> buildRust`
+yang sudah ada; dan plugin Hilt 2.56.2 gagal pada new DSL AGP 9
+("Android BaseExtension not found") sehingga Hilt dinaikkan ke
+2.60.1 — sekaligus memungkinkan pencabutan `enableAggregatingTask =
+false` (D15) dengan bukti CI penuh hijau termasuk suite Robolectric.
+Penutup administratif #29 tersisa pada pencabutan baris plugin per
+modul UI/RUST, kebersihan katalog/root, dan gerbang Emulator Smoke.
