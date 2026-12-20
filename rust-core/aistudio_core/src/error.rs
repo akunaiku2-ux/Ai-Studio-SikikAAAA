@@ -374,11 +374,10 @@ pub(crate) fn is_valid_token_header(value: &str) -> bool {
     !value.is_empty() && value.bytes().all(|b| b.is_ascii_graphic())
 }
 
-/// Strip potential secret tokens (`key=...`, `api_key=...`, `apikey=...`, `access_token=...`,
-/// `x-goog-api-key: ...`, `Bearer ...`) from error text so credentials are never surfaced in UI
-/// strings or logs.
+/// Redact HTTP(S) URLs and known credential forms from error text before display or logging.
+/// Secrets outside these recognized forms are not guaranteed to be detected.
 pub fn sanitize_error_text(input: &str) -> String {
-    let mut s = input.to_owned();
+    let mut s = redact_http_urls(input);
     for needle in [
         "x-goog-api-key=",
         "access_token=",
@@ -393,6 +392,34 @@ pub fn sanitize_error_text(input: &str) -> String {
 }
 
 const REDACTED_MARKER: &str = "[REDACTED]";
+
+// A server-provided error may echo an upload URL whose path or arbitrary query parameter is a
+// capability. Remove the entire URL instead of guessing which parameter names contain secrets.
+fn redact_http_urls(input: &str) -> String {
+    let lower = input.to_ascii_lowercase();
+    let mut out = String::with_capacity(input.len());
+    let mut cursor = 0;
+    loop {
+        let rest = &lower[cursor..];
+        let next = match (rest.find("http://"), rest.find("https://")) {
+            (Some(a), Some(b)) => Some(a.min(b)),
+            (Some(a), None) | (None, Some(a)) => Some(a),
+            (None, None) => None,
+        };
+        let Some(offset) = next else {
+            out.push_str(&input[cursor..]);
+            break;
+        };
+        let start = cursor + offset;
+        out.push_str(&input[cursor..start]);
+        out.push_str("[REDACTED_URL]");
+        let len = input[start..]
+            .find(|c: char| c.is_whitespace() || matches!(c, '"' | '<' | '>'))
+            .unwrap_or(input.len() - start);
+        cursor = start + len;
+    }
+    out
+}
 
 fn is_token_delimiter(c: char) -> bool {
     c.is_whitespace() || matches!(c, '&' | ')' | '"' | '\'' | ',' | '}' | ']' | '>' | ';')
@@ -564,7 +591,7 @@ mod tests {
         let raw = "error sending request for url (https://example.com/v1?key=SECRET123&alt=sse)";
         assert_eq!(
             sanitize_error_text(raw),
-            "error sending request for url (https://example.com/v1?key=[REDACTED]&alt=sse)"
+            "error sending request for url ([REDACTED_URL]"
         );
         let auth = "Authorization: Bearer dummy_bearer_tok, access_token=tok_xyz;";
         assert_eq!(
@@ -584,6 +611,24 @@ mod tests {
             sanitize_error_text("bearer_token safe cupbearer\tsafe"),
             "bearer_token safe cupbearer\tsafe"
         );
+    }
+
+    #[test]
+    fn redacts_urls_echoed_in_server_error_messages() {
+        let msg = "failed https://upload.example/private-session?upload_id=secret and HTTPS://example.test/second?arbitrary=other done";
+        assert_eq!(
+            sanitize_error_text(msg),
+            "failed [REDACTED_URL] and [REDACTED_URL] done"
+        );
+        let body = serde_json::json!({
+            "error": {"status": "INVALID_ARGUMENT", "message": msg}
+        });
+        let error = CoreError::from_http(StatusCode::BAD_REQUEST, &HeaderMap::new(), &body.to_string());
+        let text = format!("{error:?} {error}");
+        assert!(!text.contains("private-session"));
+        assert!(!text.contains("secret"));
+        assert!(!text.contains("other"));
+        assert!(text.contains("[REDACTED_URL]"));
     }
 
     #[test]
