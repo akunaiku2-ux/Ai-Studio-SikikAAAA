@@ -839,3 +839,16 @@ diterbitkan sebagai issue per pemilik; langkah final — mencabut
 opt-out global, alias katalog `kotlin-android`, dan penilaian ulang
 `enableAggregatingTask` Hilt (D15) — dilakukan platform setelah
 ketiganya terkonfirmasi, dengan gerbang Emulator Smoke dispatch.
+
+## Addendum-28 — Anti-ABA CAS templat (D49, Issue #276)
+
+Inspection atas PR #265 menemukan bahwa penghapusan templat
+non-bawaan tidak meninggalkan tombstone: baris hilang, revisi efektif
+kembali ke 0, dan pembuatan ulang menghasilkan revisi 1 — sama
+dengan snapshot pra-hapus, sehingga CAS basi dapat menimpa atau
+menghapus pengganti (pelanggaran monotonisitas amandemen 0004).
+D49 menombstone setiap penghapusan berhasil di revisi efektif + 1
+pada kedua jalur hapus, menjadikan pembuatan ulang selalu melewati
+revisi penghapusan; `deleteIfUnchanged` atas id yang tidak pernah ada
+kini `Conflict` tanpa efek samping. Tes regresi Room mencakup ABA
+jalur legacy dan CAS, observasi tombstone, dan kasus id hilang.

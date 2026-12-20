@@ -77,9 +77,11 @@ class TemplateRepositoryImpl(
 
     override suspend fun delete(id: String) {
         // Isolasi per akun (C.5.3): tanpa akun aktif tidak ada yang terhapus.
-        // Baris pengguna (termasuk override atas bawaan) dihapus; bila id itu
-        // bawaan, tombstone dicatat agar versi bawaannya ikut tersembunyi
-        // untuk akun ini — bukan muncul kembali seperti sebelumnya (#147).
+        // Baris pengguna (termasuk override atas bawaan) dihapus dan tombstone
+        // SELALU dicatat (D49/#276): untuk bawaan agar versinya tersembunyi
+        // untuk akun ini (#147), dan untuk semua id agar revisi penghapusan
+        // dipertahankan — pembuatan ulang id yang sama tidak boleh
+        // mengembalikan revisi ke nilai lama (ABA, amandemen 0004).
         val accountId = authProvider.activeAccountId() ?: return
         // Atomik (Issue #182/D38): hapus override + tulis tombstone dalam satu
         // transaksi — batal/gagal di antara keduanya menggugurkan seluruhnya,
@@ -88,13 +90,11 @@ class TemplateRepositoryImpl(
         db.withTransaction {
             val currentRevision = effectiveRevision(accountId, id)
             db.templateDao().deleteForAccountAndId(accountId, id)
-            if (BUILTINS.any { it.id == id }) {
-                // Tombstone selalu menulis revisi baru di atas revisi efektif
-                // apa pun (bila tombstone lama ada, revisinya tetap naik).
-                db.templateDao().upsertTombstone(
-                    TemplateTombstoneEntity(accountId = accountId, templateId = id, revision = (currentRevision ?: 0L) + 1L),
-                )
-            }
+            // Tombstone selalu menulis revisi baru di atas revisi efektif
+            // apa pun (bila tombstone lama ada, revisinya tetap naik).
+            db.templateDao().upsertTombstone(
+                TemplateTombstoneEntity(accountId = accountId, templateId = id, revision = (currentRevision ?: 0L) + 1L),
+            )
             currentCoroutineContext().ensureActive()
         }
     }
@@ -156,7 +156,9 @@ class TemplateRepositoryImpl(
     // Amandemen 0004/D47: hapus kondisional atomik. Override menuntut CAS
     // SQL; bawaan polos (revisi 0) ditombstone tepat bila harapan 0;
     // id yang sudah tertombstone atau sudah hilang dengan revisi teramati
-    // adalah Conflict (versi yang diharapkan bukan lagi versi efektif).
+    // adalah Conflict (versi yang diharapkan bukan lagi versi efektif);
+    // id yang tidak pernah ada juga Conflict (D49/#276) — tidak ada
+    // penghapusan yang terjadi, jadi Deleted tidak boleh diklaim.
     // Tanpa akun aktif tidak ada yang terhapus — Conflict, bukan Deleted
     // yang tidak terjadi apa-apa (jalur lama delete() tetap no-op senyap).
     override suspend fun deleteIfUnchanged(expected: PromptTemplate): TemplateDeleteResult {
@@ -172,15 +174,17 @@ class TemplateRepositoryImpl(
                     if (!deleted) {
                         TemplateDeleteResult.Conflict
                     } else {
-                        if (isBuiltin) {
-                            dao.upsertTombstone(
-                                TemplateTombstoneEntity(
-                                    accountId = accountId,
-                                    templateId = expected.id,
-                                    revision = expected.revision + 1L,
-                                ),
-                            )
-                        }
+                        // Tombstone untuk semua id (D49/#276): revisi
+                        // penghapusan dipertahankan agar pembuatan ulang
+                        // id yang sama tidak menghidupkan kembali revisi
+                        // lama (anti-ABA).
+                        dao.upsertTombstone(
+                            TemplateTombstoneEntity(
+                                accountId = accountId,
+                                templateId = expected.id,
+                                revision = expected.revision + 1L,
+                            ),
+                        )
                         TemplateDeleteResult.Deleted
                     }
                 }
@@ -189,7 +193,6 @@ class TemplateRepositoryImpl(
                     dao.upsertTombstone(TemplateTombstoneEntity(accountId, expected.id, revision = 1L))
                     TemplateDeleteResult.Deleted
                 }
-                expected.revision == 0L -> TemplateDeleteResult.Deleted
                 else -> TemplateDeleteResult.Conflict
             }
             currentCoroutineContext().ensureActive()
