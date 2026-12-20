@@ -839,3 +839,33 @@ diterbitkan sebagai issue per pemilik; langkah final — mencabut
 opt-out global, alias katalog `kotlin-android`, dan penilaian ulang
 `enableAggregatingTask` Hilt (D15) — dilakukan platform setelah
 ketiganya terkonfirmasi, dengan gerbang Emulator Smoke dispatch.
+
+## Addendum-28 — Anti-ABA CAS templat (D49, Issue #276)
+
+Inspection atas PR #265 menemukan bahwa penghapusan templat
+non-bawaan tidak meninggalkan tombstone: baris hilang, revisi efektif
+kembali ke 0, dan pembuatan ulang menghasilkan revisi 1 — sama
+dengan snapshot pra-hapus, sehingga CAS basi dapat menimpa atau
+menghapus pengganti (pelanggaran monotonisitas amandemen 0004).
+D49 menombstone setiap penghapusan berhasil di revisi efektif + 1
+pada kedua jalur hapus, menjadikan pembuatan ulang selalu melewati
+revisi penghapusan; `deleteIfUnchanged` atas id yang tidak pernah ada
+kini `Conflict` tanpa efek samping. Tes regresi Room mencakup ABA
+jalur legacy dan CAS, observasi tombstone, dan kasus id hilang.
+
+## Addendum-29 — Token submisi klien chat (D50, Issue #283)
+
+Heuristik pembersihan draf berbasis konten (#282) tidak dapat
+membedakan kirim identik tumpang-tindih dari acknowledgment
+tertunda. Amandemen treaty 0006 menambah token submisi klien secara
+aditif (`ChatMessage.clientSubmissionId` + overload `send`
+ber-badan-default); implementasi platform mempersist token pada
+pesan pengguna (Room v6, `MIGRATION_5_6`), men-echo-nya di riwayat,
+dan memperlakukan kirim ulang `(sessionId, token)` yang sama secara
+idempoten tanpa pesan pengguna duplikat — token terlanjur
+terpersist sebelum streaming sehingga pembatalan generasi tidak
+menghilangkannya. Tes Room mencakup persist/echo, kirim identik
+ber-token berbeda, retry idempoten, batal, isolasi sesi, dan
+migrasi v5→v6. UI mengadopsi token untuk korelasi eksak sebagai
+langkah pemilik terpisah; heuristik konten lama tidak lagi menjadi
+satu-satunya penjaga setelah adopsi itu.

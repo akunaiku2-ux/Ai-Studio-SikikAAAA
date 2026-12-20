@@ -473,3 +473,10 @@
 
 - **Keputusan**: #279 (`adf3d2d`) menghindari parse ulang snapshot pada fence awal tiga backtick diikuti LF tanpa info, selama body tidak mengandung backtick, CR, NUL, spasi/tab pada awal baris; jika ada, fallback permanen ke parser penuh. `finish` juga menonaktifkan jalur ini untuk append berikutnya.
 - **Bukti dan batas**: property random Unicode memeriksa setiap prefix; sebuah kegagalan menunjukkan spasi pada baris kosong tidak identik, sehingga fallback indentasi ditambahkan. CI #50575526479 lulus 132 tes/3 ignored, Rustbridge dan APK lulus (APK setelah rerun); emulator smoke dilewati. Pengukuran parser tidak mencakup biaya membuat dan menyalin snapshot penuh, yang tetap dapat kuadratik; fence berbahasa/berindentasi dan markup lain tidak dioptimalkan.
+
+
+## ADR-051: Cursor resume hanya dari frame SSE lengkap
+
+- **Konteks**: ID yang telah diterima pada baris sebelum data/terminator event dapat berasal dari event yang belum selesai; memakai ID tersebut untuk resume dapat melewatkan delta.
+- **Keputusan**: #291 (`4fc05b4`) menunda pembaruan `last_event_id` sampai baris kosong, termasuk event tanpa data; EOF pada frame belum selesai tidak memajukan cursor. Tes parser dan wiremock Interactions mencakup pemulihan teks setelah frame terpotong.
+- **Bukti dan batas**: CI #50579718818 lulus 134 tes/3 ignored, format/clippy/TLS, rustbridge; APK, ownership dan secret scan lulus; emulator smoke dilewati. Ini bukan bukti layanan nyata; reset ID kosong dan urutan campuran ID JSON/SSE pada resume masih memerlukan audit tersendiri.
