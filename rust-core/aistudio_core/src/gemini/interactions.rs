@@ -17,7 +17,7 @@ use crate::gemini::wire::{
     strip_model_prefix, supports_per_part_media_resolution,
 };
 use crate::gemini::{sleep_or_cancel, GeminiClient};
-use crate::sse::SseParser;
+use crate::sse::{SseItem, SseParser};
 use crate::types::{
     CancelToken, FfiAuthContext, FfiCitation, FfiContent, FfiGenerateRequest, FfiGenerateResult,
     FfiMediaResolution, FfiPart, FfiSafetySetting, FfiStreamEvent, FfiUsageInfo,
@@ -211,7 +211,6 @@ where
     let mut partial_text = String::new();
     let mut interaction_id: Option<String> = None;
     let mut latest_event_id: Option<String> = None;
-    let mut last_sse_id: Option<String> = None;
     let mut finished = false;
     let mut saw_done = false;
     let mut terminal_status: Option<String> = None;
@@ -267,7 +266,6 @@ where
                 {
                     resp = r;
                     parser = SseParser::new();
-                    last_sse_id = None;
                     continue;
                 }
             }
@@ -276,14 +274,19 @@ where
             }
             break;
         };
-        let mut saw_json_id = false;
-        for sse in parser.push(&bytes)? {
-            if let Some(eid) = sse.id.as_deref().filter(|s| !s.is_empty()) {
-                last_sse_id = Some(eid.to_owned());
-                latest_event_id = Some(eid.to_owned());
-            }
+        for item in parser.push_items(&bytes)? {
             if cancel.is_cancelled() {
                 return Err(CoreError::Cancelled { partial_text });
+            }
+            let sse = match item {
+                SseItem::IdOnly(id) => {
+                    latest_event_id = (!id.is_empty()).then_some(id);
+                    continue;
+                }
+                SseItem::Event(event) => event,
+            };
+            if let Some(id) = sse.id.as_deref() {
+                latest_event_id = (!id.is_empty()).then(|| id.to_owned());
             }
             let data = sse.data.trim();
             if data.is_empty() {
@@ -302,7 +305,6 @@ where
                 .filter(|s| !s.is_empty())
             {
                 latest_event_id = Some(eid.to_owned());
-                saw_json_id = true;
             }
             let ev_type = val
                 .get("event_type")
@@ -576,14 +578,6 @@ where
                             return Err(err.with_partial_text(partial_text));
                         }
                     }
-                }
-            }
-        }
-        if let Some(sse_id) = parser.last_event_id().filter(|s| !s.is_empty()) {
-            if last_sse_id.as_deref() != Some(sse_id) {
-                last_sse_id = Some(sse_id.to_owned());
-                if !saw_json_id {
-                    latest_event_id = Some(sse_id.to_owned());
                 }
             }
         }
@@ -2350,6 +2344,87 @@ mod tests {
             .iter()
             .any(|e| matches!(e, FfiStreamEvent::Finished { reason } if reason == "STOP"));
         assert!(done);
+    }
+
+    #[tokio::test]
+    async fn resume_respects_order_of_json_ids_and_id_only_frames() {
+        let cases = [
+            ("id: s2\n\n", Some("s2")),
+            (
+                concat!(
+                    "id: s2\n\n",
+                    "data: {\"event_type\":\"step.delta\",\"event_id\":\"j2\",",
+                    "\"delta\":{\"type\":\"text\",\"text\":\"x\"}}\n\n",
+                ),
+                Some("j2"),
+            ),
+            ("id:\n\n", None),
+            (
+                concat!(
+                    "id:\n\n",
+                    "data: {\"event_type\":\"step.delta\",\"event_id\":\"j2\",",
+                    "\"delta\":{\"type\":\"text\",\"text\":\"x\"}}\n\n",
+                ),
+                Some("j2"),
+            ),
+            ("id:\n\nid: s3\n\n", Some("s3")),
+            (
+                "id:\ndata: {\"event_type\":\"step.delta\",\"delta\":{\"type\":\"text\",\"text\":\"x\"}}\n\n",
+                None,
+            ),
+        ];
+        for (suffix, expected_cursor) in cases {
+            let server = MockServer::start().await;
+            let initial = format!(
+                "data: {{\"event_type\":\"interaction.created\",\"event_id\":\"j1\",\"interaction\":{{\"id\":\"int-order\"}}}}\n\n{suffix}"
+            );
+            Mock::given(method("POST"))
+                .and(path("/v1beta/interactions"))
+                .respond_with(
+                    ResponseTemplate::new(200)
+                        .insert_header("content-type", "text/event-stream")
+                        .set_body_string(initial),
+                )
+                .expect(1)
+                .mount(&server)
+                .await;
+            if let Some(cursor) = expected_cursor {
+                Mock::given(method("GET"))
+                    .and(path("/v1beta/interactions/int-order"))
+                    .and(query_param("last_event_id", cursor))
+                    .respond_with(
+                        ResponseTemplate::new(200)
+                            .insert_header("content-type", "text/event-stream")
+                            .set_body_string(
+                                "data: {\"event_type\":\"interaction.completed\",\"interaction\":{\"id\":\"int-order\",\"status\":\"completed\"}}\n\n",
+                            ),
+                    )
+                    .expect(1)
+                    .mount(&server)
+                    .await;
+            }
+            let req = FfiGenerateRequest {
+                model: "gemini-4-carbon".to_owned(),
+                use_interactions_api: true,
+                ..FfiGenerateRequest::default()
+            };
+            let mut reason = String::new();
+            stream_generate(
+                &mock_gemini(&server.uri()),
+                &auth(),
+                &req,
+                &CancelToken::new(),
+                |event| {
+                    if let FfiStreamEvent::Finished { reason: r } = event {
+                        reason = r;
+                    }
+                },
+            )
+            .await
+            .unwrap();
+            assert_eq!(reason, if expected_cursor.is_some() { "COMPLETED" } else { "INCOMPLETE" });
+            assert_eq!(server.received_requests().await.unwrap().len(), if expected_cursor.is_some() { 2 } else { 1 });
+        }
     }
 
     #[tokio::test]
