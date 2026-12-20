@@ -18,6 +18,7 @@ const ENV_SYSTEM_INSTRUCTION: &str = "_systemInstruction";
 const ENV_SYSTEM_PARTS: &str = "_systemParts";
 const ENV_CHUNKED_PROMPT: &str = "_chunkedPrompt";
 const ENV_CHUNKS: &str = "_chunks";
+const ENV_RAW_CHUNKS: &str = "_rawChunks";
 
 /// Defensively parses a Google AI Studio prompt JSON export (current `chunkedPrompt.chunks`
 /// or legacy `contents`/`prompts`/`messages`/bare-array variants) while capturing all unknown
@@ -29,9 +30,10 @@ pub fn parse_prompt_json(json: &str) -> CoreResult<FfiStudioPrompt> {
 
     match value {
         Value::Array(arr) => {
-            let (chunks, chunk_extras) = parse_chunks_array(arr);
+            let (chunks, chunk_extras, raw_chunks) = parse_chunks_array(arr);
             let mut env = Map::new();
             insert_chunk_extras(&mut env, chunk_extras);
+            insert_raw_chunks(&mut env, raw_chunks);
             Ok(FfiStudioPrompt {
                 title: String::new(),
                 system_instruction: None,
@@ -102,18 +104,19 @@ pub fn parse_prompt_json(json: &str) -> CoreResult<FfiStudioPrompt> {
                 env.insert(ENV_SYSTEM_INSTRUCTION.to_owned(), Value::Object(sys_extra));
             }
 
-            let (chunks, cp_extra, chunk_extras) = if let Some(cp_val) = obj.remove("chunkedPrompt")
+            let (chunks, cp_extra, chunk_extras, raw_chunks) = if let Some(cp_val) =
+                obj.remove("chunkedPrompt")
             {
                 match cp_val {
                     Value::Object(mut cp) => {
                         let raw_chunks = take_array_field(&mut cp, "chunks").unwrap_or_default();
-                        let (chunks, ce) = parse_chunks_array(raw_chunks);
-                        (chunks, cp, ce)
+                        let (chunks, ce, rc) = parse_chunks_array(raw_chunks);
+                        (chunks, cp, ce, rc)
                     }
                     other => {
                         let mut m = Map::new();
                         m.insert("_raw".to_owned(), other);
-                        (Vec::new(), m, Vec::new())
+                        (Vec::new(), m, Vec::new(), Vec::new())
                     }
                 }
             } else if let Some(arr) = take_array_field(&mut obj, "contents")
@@ -121,16 +124,17 @@ pub fn parse_prompt_json(json: &str) -> CoreResult<FfiStudioPrompt> {
                 .or_else(|| take_array_field(&mut obj, "messages"))
                 .or_else(|| take_array_field(&mut obj, "chunks"))
             {
-                let (chunks, ce) = parse_chunks_array(arr);
-                (chunks, Map::new(), ce)
+                let (chunks, ce, rc) = parse_chunks_array(arr);
+                (chunks, Map::new(), ce, rc)
             } else {
-                (Vec::new(), Map::new(), Vec::new())
+                (Vec::new(), Map::new(), Vec::new(), Vec::new())
             };
 
             if !cp_extra.is_empty() {
                 env.insert(ENV_CHUNKED_PROMPT.to_owned(), Value::Object(cp_extra));
             }
             insert_chunk_extras(&mut env, chunk_extras);
+            insert_raw_chunks(&mut env, raw_chunks);
 
             if !obj.is_empty() {
                 env.insert(ENV_TOP.to_owned(), Value::Object(obj));
@@ -199,8 +203,27 @@ pub fn serialize_prompt_json(prompt: &FfiStudioPrompt) -> CoreResult<String> {
         _ => Vec::new(),
     };
 
+    let raw_chunks = match env.remove(ENV_RAW_CHUNKS) {
+        Some(Value::Array(arr)) => arr,
+        _ => Vec::new(),
+    };
     let mut out_chunks = Vec::with_capacity(prompt.chunks.len());
     for (idx, chunk) in prompt.chunks.iter().enumerate() {
+        let raw = raw_chunks
+            .get(idx)
+            .and_then(Value::as_object)
+            .and_then(|m| m.get("raw"));
+        if let Some(raw) = raw {
+            let original_text = raw.as_str();
+            if chunk.role == "user"
+                && chunk.text.as_deref() == original_text
+                && !chunk.is_thought
+                && chunk.parts.is_empty()
+            {
+                out_chunks.push(raw.clone());
+                continue;
+            }
+        }
         let extra = saved_chunk_extras
             .get(idx)
             .and_then(|v| v.as_object().cloned())
@@ -891,9 +914,10 @@ fn serialize_system_instruction(
     obj
 }
 
-fn parse_chunks_array(arr: Vec<Value>) -> (Vec<FfiStudioChunk>, Vec<Value>) {
+fn parse_chunks_array(arr: Vec<Value>) -> (Vec<FfiStudioChunk>, Vec<Value>, Vec<Value>) {
     let mut chunks = Vec::with_capacity(arr.len());
     let mut extras = Vec::with_capacity(arr.len());
+    let mut raw_chunks = Vec::with_capacity(arr.len());
     for item in arr {
         match item {
             Value::Object(obj) => {
@@ -904,6 +928,7 @@ fn parse_chunks_array(arr: Vec<Value>) -> (Vec<FfiStudioChunk>, Vec<Value>) {
                 } else {
                     Value::Object(extra)
                 });
+                raw_chunks.push(Value::Null);
             }
             other => {
                 chunks.push(FfiStudioChunk {
@@ -913,12 +938,13 @@ fn parse_chunks_array(arr: Vec<Value>) -> (Vec<FfiStudioChunk>, Vec<Value>) {
                     parts: Vec::new(),
                 });
                 let mut m = Map::new();
-                m.insert("_raw".to_owned(), other);
-                extras.push(Value::Object(m));
+                m.insert("raw".to_owned(), other);
+                extras.push(Value::Null);
+                raw_chunks.push(Value::Object(m));
             }
         }
     }
-    (chunks, extras)
+    (chunks, extras, raw_chunks)
 }
 
 fn parse_chunk(mut obj: Map<String, Value>) -> (FfiStudioChunk, Map<String, Value>) {
@@ -1240,6 +1266,12 @@ fn normalize_role(raw: &str) -> String {
     }
 }
 
+fn insert_raw_chunks(env: &mut Map<String, Value>, raw_chunks: Vec<Value>) {
+    if raw_chunks.iter().any(|v| !v.is_null()) {
+        env.insert(ENV_RAW_CHUNKS.to_owned(), Value::Array(raw_chunks));
+    }
+}
+
 fn insert_chunk_extras(env: &mut Map<String, Value>, chunk_extras: Vec<Value>) {
     if chunk_extras.iter().any(|v| !v.is_null()) {
         env.insert(ENV_CHUNKS.to_owned(), Value::Array(chunk_extras));
@@ -1391,6 +1423,49 @@ mod tests {
             let reparsed = parse_prompt_json(&output).unwrap();
             assert_eq!(reparsed.system_instruction.as_deref(), Some("edited"));
         }
+    }
+
+    #[test]
+    fn preserves_non_object_chunks_and_converts_explicit_edits() {
+        let raw = json!({"chunkedPrompt": {"chunks": [
+            "hello", null, 7, false, ["future"], {"role": "model", "text": "ordinary"}
+        ]}});
+        let mut parsed = parse_prompt_json(&raw.to_string()).unwrap();
+        assert_eq!(parsed.chunks.len(), 6);
+        assert_eq!(parsed.chunks[0].text.as_deref(), Some("hello"));
+        let output = serialize_prompt_json(&parsed).unwrap();
+        let value: Value = serde_json::from_str(&output).unwrap();
+        assert_eq!(
+            value["chunkedPrompt"]["chunks"],
+            raw["chunkedPrompt"]["chunks"]
+        );
+        assert_eq!(parse_prompt_json(&output).unwrap(), parsed);
+
+        parsed.chunks[0].text = Some("edited".to_owned());
+        parsed.chunks[1].role = "model".to_owned();
+        let output = serialize_prompt_json(&parsed).unwrap();
+        let value: Value = serde_json::from_str(&output).unwrap();
+        assert_eq!(
+            value["chunkedPrompt"]["chunks"][0],
+            json!({"role": "user", "text": "edited"})
+        );
+        assert_eq!(
+            value["chunkedPrompt"]["chunks"][1],
+            json!({"role": "model"})
+        );
+        assert_eq!(value["chunkedPrompt"]["chunks"][2], 7);
+        let reparsed = parse_prompt_json(&output).unwrap();
+        assert_eq!(reparsed.chunks, parsed.chunks);
+    }
+
+    #[test]
+    fn preserves_bare_array_non_object_chunks() {
+        let raw = json!([null, "text", 3]);
+        let parsed = parse_prompt_json(&raw.to_string()).unwrap();
+        let output = serialize_prompt_json(&parsed).unwrap();
+        let value: Value = serde_json::from_str(&output).unwrap();
+        assert_eq!(value["chunkedPrompt"]["chunks"], raw);
+        assert_eq!(parse_prompt_json(&output).unwrap(), parsed);
     }
 
     #[test]
