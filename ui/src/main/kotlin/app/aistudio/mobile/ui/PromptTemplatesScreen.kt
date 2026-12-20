@@ -280,22 +280,25 @@ private fun TemplateEditor(
     var prompt by remember(templateId, accountId) { mutableStateOf(initialDraft.prompt) }
     val store = draftStore
     val ownerAccount = accountId
+    var draftWriteError by remember(templateId, accountId) { mutableStateOf<DraftWriteResult?>(null) }
+    var draftWriteRetry by remember(templateId, accountId) { mutableIntStateOf(0) }
     // Tulis terdebounce saat mengetik (menutup process-death di tengah edit)…
-    LaunchedEffect(templateId, ownerAccount) {
+    LaunchedEffect(templateId, ownerAccount, draftWriteRetry) {
         if (store == null || ownerAccount == null) return@LaunchedEffect
         snapshotFlow { arrayOf(title, category, system, prompt) }.collectLatest { values ->
             if (discardDraftOnDispose.value) return@collectLatest
             val stamp = System.nanoTime()
             delay(250)
             if (discardDraftOnDispose.value) return@collectLatest
-            withContext(Dispatchers.IO) {
-                runCatching {
-                    store.save(
-                        ownerAccount, templateId, baselineRevision,
-                        TemplateDraftData(values[0], values[1], values[2], values[3]),
-                        writeStamp = stamp,
-                    )
-                }
+            val result = withContext(Dispatchers.IO) {
+                store.save(
+                    ownerAccount, templateId, baselineRevision,
+                    TemplateDraftData(values[0], values[1], values[2], values[3]),
+                    writeStamp = stamp,
+                )
+            }
+            if (result != DraftWriteResult.SUPERSEDED) {
+                draftWriteError = result.takeUnless { it == DraftWriteResult.SAVED }
             }
         }
     }
@@ -325,6 +328,11 @@ private fun TemplateEditor(
                 OutlinedTextField(category, { category = it }, enabled = !busy, label = { Text(stringResource(R.string.templates_category)) }, singleLine = true)
                 OutlinedTextField(system, { system = it }, enabled = !busy, label = { Text(stringResource(R.string.run_system_instruction)) }, maxLines = 4)
                 OutlinedTextField(prompt, { prompt = it }, enabled = !busy, label = { Text(stringResource(R.string.composer_hint)) }, maxLines = 5)
+                draftWriteError?.let { issue ->
+                    Text(stringResource(if (issue == DraftWriteResult.TOO_LARGE) R.string.templates_draft_too_large else R.string.templates_draft_write_failure),
+                        Modifier.politeStatus(), color = MaterialTheme.colorScheme.error)
+                    TextButton(onClick = { draftWriteRetry++ }) { Text(stringResource(R.string.templates_draft_retry)) }
+                }
                 if (missing) Text(stringResource(R.string.templates_missing), Modifier.politeStatus(), color = MaterialTheme.colorScheme.error)
                 if (changed) Text(stringResource(R.string.templates_changed), Modifier.politeStatus(), color = MaterialTheme.colorScheme.error)
                 if (busy || loading) app.aistudio.mobile.designsystem.StudioProgress(Modifier.fillMaxWidth())

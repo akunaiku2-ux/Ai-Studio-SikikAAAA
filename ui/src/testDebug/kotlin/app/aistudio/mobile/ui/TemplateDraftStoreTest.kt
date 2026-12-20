@@ -72,6 +72,22 @@ class TemplateDraftStoreTest {
         assertEquals(draft, store.load("acc-a", "a/b", 7))
     }
 
+    @Test fun oversizedDraftIsRejectedWithoutDestroyingLastGoodCopy() {
+        assertEquals(DraftWriteResult.SAVED, store.save("acc-a", "tpl-1", 7, draft))
+        val oversized = draft.copy(prompt = "x".repeat(16 * 1024 * 1024))
+        assertEquals(DraftWriteResult.TOO_LARGE, store.save("acc-a", "tpl-1", 7, oversized))
+        assertEquals(draft, store.load("acc-a", "tpl-1", 7))
+        assertEquals(DraftWriteResult.SAVED, store.save("acc-a", "tpl-1", 7, draft.copy(title = "retry")))
+        assertEquals("retry", store.load("acc-a", "tpl-1", 7)?.title)
+    }
+
+    @Test fun writeFailureIsReportedAndPreviousCopyRemainsReadable() {
+        assertEquals(DraftWriteResult.SAVED, store.save("acc-a", "tpl-1", 7, draft))
+        val failing = TemplateDraftStore(context, writeFile = { _, _ -> throw java.io.IOException("disk") })
+        assertEquals(DraftWriteResult.FAILED, failing.save("acc-a", "tpl-1", 7, draft.copy(title = "not saved")))
+        assertEquals(draft, store.load("acc-a", "tpl-1", 7))
+    }
+
     @Test fun delayedWriteCannotResurrectDeletedDraftButNewWriteCanProceed() {
         val beforeDelete = System.nanoTime()
         store.save("acc-a", "tpl-1", 7, draft, writeStamp = beforeDelete)

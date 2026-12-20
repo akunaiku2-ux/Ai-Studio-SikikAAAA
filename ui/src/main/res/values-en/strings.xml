@@ -263,4 +263,7 @@
     <string name="message_edit_changed">The original message has changed. Close and reopen the editor to review the latest version.</string>
     <string name="live_setup_changed">Live settings or model changed while requesting permissions. Review your choices and try again.</string>
     <string name="copy_failure">Could not copy to the clipboard. Try again.</string>
+    <string name="templates_draft_too_large">Draft is too large to save on this device. Reduce its content or save the template.</string>
+    <string name="templates_draft_write_failure">Draft was not saved on this device. Save the template or try again.</string>
+    <string name="templates_draft_retry">Retry saving draft</string>
 </resources>

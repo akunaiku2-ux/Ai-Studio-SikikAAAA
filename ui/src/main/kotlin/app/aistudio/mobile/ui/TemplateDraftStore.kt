@@ -1,6 +1,7 @@
 package app.aistudio.mobile.ui
 
 import android.content.Context
+import android.util.AtomicFile
 import java.io.File
 import java.security.MessageDigest
 import org.json.JSONObject
@@ -13,22 +14,28 @@ internal data class TemplateDraftData(
     val prompt: String,
 )
 
+internal enum class DraftWriteResult { SAVED, SUPERSEDED, TOO_LARGE, FAILED }
+
 /**
  * Penyimpanan durable draf editor templat (Issue #252): satu file JSON
  * per (akun, templat) di `filesDir/template-drafts/<hash-akun>/`.
  *
  * Draf sengaja TIDAK disimpan di saved-instance-state Bundle: payload
  * ketikan sebesar apa pun tidak pernah mendekati batas transaksi Binder,
- * dan draf bertahan saat proses dimatikan sistem. Nama direktori akun
+ * penyimpanan dilakukan best-effort dan tidak menjamin penyelamatan tiap ketikan
+ * sebelum proses dimatikan sistem. Nama direktori akun
  * adalah hash SHA-256 dari id akun (aman karakter & tidak mengekspos id).
  * Setiap file mengikat (akun, templat, baselineRevision) dan hanya
  * dimuat bila ketiganya cocok dengan editor yang dibuka; ketidakcocokan
  * tidak ditampilkan sebagai draf editor saat ini.
- * File ditulis atomik (tmp + rename) dan semua operasi terserialisasi.
- * Kegagalan I/O diperlakukan fail-soft: tampilkan templat asal, jangan
- * pernah menampilkan isi file rusak sebagai draf.
+ * AtomicFile mempertahankan salinan sebelumnya saat penulisan gagal;
+ * operasi hanya terserialisasi dalam instance store yang sama. Kegagalan
+ * penulisan dan ukuran melebihi batas dilaporkan ke editor.
  */
-internal class TemplateDraftStore(private val context: Context) {
+internal class TemplateDraftStore(
+    private val context: Context,
+    private val writeFile: (File, ByteArray) -> Unit = ::writeDraftAtomically,
+) {
     private val lock = Any()
     // Stamp nanoTime dari tulis terakhir per berkas: tulis debounce yang
     // terlambat mendarat tidak boleh menimpa flush dispose yang lebih baru.
@@ -65,32 +72,33 @@ internal class TemplateDraftStore(private val context: Context) {
         baselineRevision: Long,
         draft: TemplateDraftData,
         writeStamp: Long = -1L,
-    ) {
-        synchronized(lock) {
-            runCatching {
-                val file = draftFile(accountId, templateId)
-                val stamp = if (writeStamp < 0) System.nanoTime() else writeStamp
-                val path = file.absolutePath
-                if (stamp <= (writeStamps[path] ?: Long.MIN_VALUE)) return@runCatching
-                writeStamps[path] = stamp
-                val dir = accountDir(accountId)
-                dir.mkdirs()
-                val json = JSONObject()
-                    .put("v", 1)
-                    .put("account", accountId)
-                    .put("template", templateId)
-                    .put("revision", baselineRevision)
-                    .put("title", draft.title)
-                    .put("category", draft.category)
-                    .put("system", draft.system)
-                    .put("prompt", draft.prompt)
-                val tmp = File(dir, "${file.name}.tmp")
-                tmp.writeText(json.toString())
-                if (!tmp.renameTo(file)) {
-                    file.delete()
-                    tmp.renameTo(file)
-                }
-            }
+    ): DraftWriteResult = synchronized(lock) {
+        try {
+            val file = draftFile(accountId, templateId)
+            val stamp = if (writeStamp < 0) System.nanoTime() else writeStamp
+            val path = file.absolutePath
+            if (stamp <= (writeStamps[path] ?: Long.MIN_VALUE)) return@synchronized DraftWriteResult.SUPERSEDED
+            // A failed newer attempt still prevents an older delayed write from winning.
+            writeStamps[path] = stamp
+            val json = JSONObject()
+                .put("v", 1)
+                .put("account", accountId)
+                .put("template", templateId)
+                .put("revision", baselineRevision)
+                .put("title", draft.title)
+                .put("category", draft.category)
+                .put("system", draft.system)
+                .put("prompt", draft.prompt)
+            val bytes = json.toString().toByteArray(Charsets.UTF_8)
+            if (bytes.size.toLong() > MAX_DRAFT_BYTES) return@synchronized DraftWriteResult.TOO_LARGE
+            val dir = accountDir(accountId)
+            check(dir.isDirectory || dir.mkdirs())
+            writeFile(file, bytes)
+            DraftWriteResult.SAVED
+        } catch (cancelled: kotlinx.coroutines.CancellationException) {
+            throw cancelled
+        } catch (_: Exception) {
+            DraftWriteResult.FAILED
         }
     }
 
@@ -170,5 +178,18 @@ internal class TemplateDraftStore(private val context: Context) {
     private companion object {
         const val ROOT_DIR = "template-drafts"
         const val MAX_DRAFT_BYTES = 16L * 1024 * 1024
+    }
+}
+
+/** Restore the previous file if any part of the replacement fails. */
+private fun writeDraftAtomically(file: File, bytes: ByteArray) {
+    val atomic = AtomicFile(file)
+    val stream = atomic.startWrite()
+    try {
+        stream.write(bytes)
+        atomic.finishWrite(stream)
+    } catch (error: Exception) {
+        atomic.failWrite(stream)
+        throw error
     }
 }

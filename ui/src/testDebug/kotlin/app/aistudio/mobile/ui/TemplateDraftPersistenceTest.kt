@@ -92,6 +92,26 @@ class TemplateDraftPersistenceTest {
         compose.onNodeWithText(text(R.string.templates_name)).assertTextContains("Primary draft")
     }
 
+    @Test fun storageFailureIsVisibleAndRetryCanRecover() {
+        val root = File(RuntimeEnvironment.getApplication().filesDir, "template-drafts")
+        root.writeText("not a directory")
+        val stored = MutableStateFlow(emptyList<PromptTemplate>())
+        compose.setContent { PromptTemplatesScreen(depsWith(stored), onBack = {}, openChat = {}) }
+        compose.waitUntil(10_000) {
+            compose.onAllNodesWithText(text(R.string.templates_new)).fetchSemanticsNodes().isNotEmpty()
+        }
+        compose.onNodeWithText(text(R.string.templates_new)).performClick()
+        compose.onNodeWithText(text(R.string.templates_name)).performTextInput("Draft")
+        compose.waitUntil(10_000) {
+            compose.onAllNodesWithText(text(R.string.templates_draft_write_failure)).fetchSemanticsNodes().isNotEmpty()
+        }
+        compose.runOnIdle { check(root.delete()) }
+        compose.onNodeWithText(text(R.string.templates_draft_retry)).performClick()
+        compose.waitUntil(10_000) {
+            compose.onAllNodesWithText(text(R.string.templates_draft_write_failure)).fetchSemanticsNodes().isEmpty()
+        }
+    }
+
     @Test fun successfulNewTemplateDoesNotResurrectSavedDraftOnReopen() {
         val stored = MutableStateFlow(emptyList<PromptTemplate>())
         compose.setContent { PromptTemplatesScreen(depsWith(stored), onBack = {}, openChat = {}) }
