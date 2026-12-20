@@ -167,6 +167,65 @@ class TemplateDraftStoreTest {
         assertEquals(draft, store.load("acc-a", "tpl-1", 7))
     }
 
+    @Test fun backupOnlyDraftRestoresAndProtectsItsRevision() {
+        assertEquals(DraftWriteResult.SAVED, store.save("backup-account", "x", 7, draft))
+        val file = File(context.filesDir, "template-drafts").walkTopDown()
+            .first { it.isFile && it.name.endsWith(".draft") }
+        val backup = File(file.path + ".bak")
+        check(file.renameTo(backup))
+        assertEquals(DraftWriteResult.CONFLICT, store.save("backup-account", "x", 8, draft.copy(title = "new")))
+        assertEquals(draft, store.load("backup-account", "x", 7))
+        check(file.renameTo(backup))
+        store.delete("backup-account", "x", baselineRevision = 8)
+        assertEquals(draft, store.load("backup-account", "x", 7))
+        check(file.renameTo(backup))
+        assertEquals(draft, store.load("backup-account", "x", 7))
+        check(file.renameTo(backup))
+        store.delete("backup-account", "x", baselineRevision = 7)
+        assertNull(store.load("backup-account", "x", 7))
+        assertFalse(backup.exists())
+    }
+
+    @Test fun legacyBackupTakesPrecedenceOverBaseBeforeRevisionCheck() {
+        assertEquals(DraftWriteResult.SAVED, store.save("backup-account", "x", 7, draft))
+        val file = File(context.filesDir, "template-drafts").walkTopDown()
+            .first { it.isFile && it.name.endsWith(".draft") }
+        val backup = File(file.path + ".bak")
+        backup.writeText(file.readText())
+        file.writeText("incomplete replacement")
+        assertEquals(DraftWriteResult.CONFLICT, store.save("backup-account", "x", 8, draft))
+        assertEquals(draft, store.load("backup-account", "x", 7))
+    }
+
+    @Test fun invalidBackupEntryDoesNotDestroyBaseDraft() {
+        assertEquals(DraftWriteResult.SAVED, store.save("backup-account", "x", 7, draft))
+        val file = File(context.filesDir, "template-drafts").walkTopDown()
+            .first { it.isFile && it.name.endsWith(".draft") }
+        val original = file.readText()
+        val invalidBackup = File(file.path + ".bak")
+        check(invalidBackup.mkdir())
+        assertTrue(store.loadForEditor("backup-account", "x", 7).isFailure)
+        assertEquals(DraftWriteResult.FAILED, store.save("backup-account", "x", 7, draft))
+        store.delete("backup-account", "x", baselineRevision = 7)
+        assertEquals(original, file.readText())
+        assertTrue(invalidBackup.isDirectory)
+    }
+
+    @Test fun deletingDraftAlsoRemovesAtomicSidecars() {
+        assertEquals(DraftWriteResult.SAVED, store.save("backup-account", "x", 7, draft))
+        val file = File(context.filesDir, "template-drafts").walkTopDown()
+            .first { it.isFile && it.name.endsWith(".draft") }
+        val backup = File(file.path + ".bak")
+        val pending = File(file.path + ".new")
+        backup.writeText(file.readText())
+        pending.writeText("partial")
+        store.delete("backup-account", "x")
+        assertFalse(file.exists())
+        assertFalse(backup.exists())
+        assertFalse(pending.exists())
+        assertNull(store.load("backup-account", "x", 7))
+    }
+
     @Test fun atomicWriteFailureDuringReplacementKeepsPreviousBytes() {
         val file = File(context.filesDir, "atomic-draft-test")
         file.writeText("original")
