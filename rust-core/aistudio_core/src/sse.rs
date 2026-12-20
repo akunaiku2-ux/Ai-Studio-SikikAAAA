@@ -170,7 +170,8 @@ impl SseParser {
                         detail: format!("invalid UTF-8 in SSE id: {e}"),
                     }
                 })?;
-                self.last_event_id = Some(parsed.clone());
+                // Do not advance the resume cursor until the terminating blank line.
+                // A transport interruption may leave the corresponding data incomplete.
                 self.pending_id = Some(parsed);
             }
             b"retry" if !value.is_empty() && value.iter().all(|b| b.is_ascii_digit()) => {
@@ -186,6 +187,9 @@ impl SseParser {
     }
 
     fn dispatch(&mut self) -> CoreResult<Option<SseEvent>> {
+        if let Some(id) = self.pending_id.as_ref() {
+            self.last_event_id = Some(id.clone());
+        }
         if !self.has_data {
             self.reset_event();
             return Ok(None);
@@ -318,6 +322,28 @@ mod tests {
         let mut parser = SseParser::new();
         let err = parser.push(b"data: \xFF\xFE\n\n").unwrap_err();
         assert!(matches!(err, CoreError::Parse { .. }));
+    }
+
+    #[test]
+    fn resume_cursor_advances_only_on_complete_frame() {
+        let mut parser = SseParser::new();
+        let first = parser.push(b"id: e1\ndata: first\n\n").unwrap();
+        assert_eq!(first[0].id.as_deref(), Some("e1"));
+        assert_eq!(parser.last_event_id(), Some("e1"));
+
+        assert!(parser.push(b"id: e2\ndata: unfinished\n").unwrap().is_empty());
+        assert!(parser.has_incomplete_frame());
+        assert_eq!(parser.last_event_id(), Some("e1"));
+        assert!(parser.finish().unwrap().is_empty());
+        assert_eq!(parser.last_event_id(), Some("e1"));
+
+        let mut parser = SseParser::new();
+        assert!(parser.push(b"id: heartbeat\n").unwrap().is_empty());
+        assert_eq!(parser.last_event_id(), None);
+        assert!(parser.push(b"\n").unwrap().is_empty());
+        assert_eq!(parser.last_event_id(), Some("heartbeat"));
+        assert!(parser.push(b"id:\n\n").unwrap().is_empty());
+        assert_eq!(parser.last_event_id(), Some(""));
     }
 
     #[test]
