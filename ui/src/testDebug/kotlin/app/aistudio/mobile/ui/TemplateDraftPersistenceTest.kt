@@ -123,14 +123,17 @@ class TemplateDraftPersistenceTest {
     @Test fun retryReacquiresLeaseAfterFailedSignOutInvalidation() {
         val store = TemplateDraftStore(RuntimeEnvironment.getApplication())
         val discard = mutableStateOf(false)
+        val showEditor = mutableStateOf(true)
         compose.setContent {
-            TemplateEditor(
-                template = template, busy = false, failed = false, loading = false,
-                loadFailed = false, missing = false, changed = false,
-                draftStore = store, accountId = "retry-lease-injected", templateId = "tpl-1",
-                baselineRevision = 3, discardDraftOnDispose = discard,
-                onRetry = {}, onClose = {}, onSave = {},
-            )
+            if (showEditor.value) {
+                TemplateEditor(
+                    template = template, busy = false, failed = false, loading = false,
+                    loadFailed = false, missing = false, changed = false,
+                    draftStore = store, accountId = "retry-lease-injected", templateId = "tpl-1",
+                    baselineRevision = 3, discardDraftOnDispose = discard,
+                    onRetry = {}, onClose = { showEditor.value = false }, onSave = {},
+                )
+            }
         }
         compose.waitUntil(10_000) {
             compose.onAllNodesWithText(text(R.string.templates_name)).fetchSemanticsNodes().isNotEmpty()
