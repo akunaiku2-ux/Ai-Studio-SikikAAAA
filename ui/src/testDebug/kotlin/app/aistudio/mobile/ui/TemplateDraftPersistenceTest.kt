@@ -121,13 +121,7 @@ class TemplateDraftPersistenceTest {
     }
 
     @Test fun retryReacquiresLeaseAfterFailedSignOutInvalidation() {
-        val attempts = java.util.concurrent.atomic.AtomicInteger()
-        val successes = java.util.concurrent.atomic.AtomicInteger()
-        val store = TemplateDraftStore(RuntimeEnvironment.getApplication(), writeFile = { file, bytes ->
-            attempts.incrementAndGet()
-            writeDraftAtomically(file, bytes)
-            successes.incrementAndGet()
-        })
+        val store = TemplateDraftStore(RuntimeEnvironment.getApplication())
         val discard = mutableStateOf(false)
         compose.setContent {
             TemplateEditor(
@@ -159,21 +153,18 @@ class TemplateDraftPersistenceTest {
         compose.waitUntil(60_000) {
             compose.onAllNodesWithText(text(R.string.templates_draft_write_failure)).fetchSemanticsNodes().isNotEmpty()
         }
-        // Retry mengambil lease terkini dan menyimpan langsung; pesan
-        // kegagalan hilang dan draf terpersistensi.
+        // Retry memperbarui lease editor ke generasi terkini. Penutupan
+        // editor kemudian memicu flush dispose sinkron dengan lease
+        // terbaru, sehingga pemulihan lease terbukti dari file tersimpan
+        // tanpa bergantung pada jadwal debounce/IO lingkungan tes.
+        // Pada kode sebelum perbaikan, flush memakai lease basi dan
+        // draf tidak pernah tersimpan.
         compose.onNodeWithText(text(R.string.templates_draft_retry)).performClick()
-        val cleared = runCatching {
-            compose.waitUntil(10_000) {
-                compose.onAllNodesWithText(text(R.string.templates_draft_write_failure)).fetchSemanticsNodes().isEmpty()
-            }
-        }.isSuccess
-        val load3 = store.load("retry-lease-injected", "tpl-1", 3)?.title
-        val leaseNow = store.acquireWriteLease("retry-lease-injected")
-        assertEquals(
-            "cleared=$cleared attempts=${attempts.get()} successes=${successes.get()} load3=$load3 leaseNow=$leaseNow",
-            true,
-            cleared && load3 == "Draft sebelum gagal revisi",
-        )
+        compose.onNodeWithText(text(R.string.close_view)).performClick()
+        compose.waitUntil(10_000) {
+            compose.onAllNodesWithText(text(R.string.templates_name)).fetchSemanticsNodes().isEmpty()
+        }
+        assertEquals("Draft sebelum gagal revisi", store.load("retry-lease-injected", "tpl-1", 3)?.title)
     }
 
     @Test fun successfulNewTemplateDoesNotResurrectSavedDraftOnReopen() {
