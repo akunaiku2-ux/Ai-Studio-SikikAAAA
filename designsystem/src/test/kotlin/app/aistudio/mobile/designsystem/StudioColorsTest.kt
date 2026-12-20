@@ -47,6 +47,8 @@ class StudioColorsTest {
             val colors = studioColors(palette, accent)
             val surfaces = mapOf(
                 "surface" to colors.surface,
+                "surfaceContainerLowest" to colors.surfaceContainerLowest,
+                "surfaceContainerLow" to colors.surfaceContainerLow,
                 "surfaceContainer" to colors.surfaceContainer,
                 "surfaceContainerHigh" to colors.surfaceContainerHigh,
                 "surfaceContainerHighest" to colors.surfaceContainerHighest,
@@ -65,6 +67,24 @@ class StudioColorsTest {
                 val b = background.luminance()
                 val ratio = (maxOf(a, b) + 0.05) / (minOf(a, b) + 0.05)
                 assertTrue("$palette / $accent: error pair is $ratio (needs 4.5)", ratio >= 4.5)
+            }
+        }
+    }
+
+    @Test fun remainingStandardPairsMeetAaForEveryPaletteAndAccent() {
+        for (palette in StudioPalette.entries) for (accent in listOf("default", "ochre")) {
+            val s = studioColors(palette, accent)
+            for ((name, foreground, background) in listOf(
+                Triple("onSecondary/secondary", s.onSecondary, s.secondary),
+                Triple("onTertiary/tertiary", s.onTertiary, s.tertiary),
+                Triple("onTertiaryContainer/tertiaryContainer", s.onTertiaryContainer, s.tertiaryContainer),
+                Triple("onSurfaceVariant/surfaceVariant", s.onSurfaceVariant, s.surfaceVariant),
+                Triple("inverseOnSurface/inverseSurface", s.inverseOnSurface, s.inverseSurface),
+            )) {
+                val a = foreground.luminance()
+                val b = background.luminance()
+                val ratio = (maxOf(a, b) + 0.05) / (minOf(a, b) + 0.05)
+                assertTrue("$palette / $accent: $name is $ratio (needs 4.5)", ratio >= 4.5)
             }
         }
     }
