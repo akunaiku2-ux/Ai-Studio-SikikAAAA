@@ -305,6 +305,11 @@ where
                 .filter(|s| !s.is_empty())
             {
                 latest_event_id = Some(eid.to_owned());
+            } else if sse.id.as_deref().is_none_or(str::is_empty) {
+                // This complete event is about to be processed but has no cursor of its
+                // own. Resuming from an older cursor could replay already-delivered text
+                // or side effects. A later ID-bearing frame can establish a safe cursor.
+                latest_event_id = None;
             }
             let ev_type = val
                 .get("event_type")
@@ -2369,6 +2374,14 @@ mod tests {
             ),
             ("id:\n\nid: s3\n\n", Some("s3")),
             (
+                concat!(
+                    "data: {\"event_type\":\"step.delta\",\"delta\":{\"type\":\"text\",\"text\":\"x\"}}\n\n",
+                    "data: {\"event_type\":\"step.delta\",\"event_id\":\"j2\",",
+                    "\"delta\":{\"type\":\"text\",\"text\":\"y\"}}\n\n",
+                ),
+                Some("j2"),
+            ),
+            (
                 "id:\ndata: {\"event_type\":\"step.delta\",\"delta\":{\"type\":\"text\",\"text\":\"x\"}}\n\n",
                 None,
             ),
@@ -2434,6 +2447,52 @@ mod tests {
                 server.received_requests().await.unwrap().len(),
                 if expected_cursor.is_some() { 2 } else { 1 }
             );
+        }
+    }
+
+    #[tokio::test]
+    async fn resume_does_not_replay_events_without_a_cursor() {
+        for suffix in [
+            "data: {\"event_type\":\"step.delta\",\"delta\":{\"type\":\"text\",\"text\":\"already seen\"}}\n\n",
+            "id:\ndata: {\"event_type\":\"step.delta\",\"delta\":{\"type\":\"text\",\"text\":\"already seen\"}}\n\n",
+        ] {
+            let server = MockServer::start().await;
+            let body = format!(
+                "data: {{\"event_type\":\"interaction.created\",\"event_id\":\"old\",\"interaction\":{{\"id\":\"int-nocursor\"}}}}\n\n{suffix}"
+            );
+            Mock::given(method("POST"))
+                .and(path("/v1beta/interactions"))
+                .respond_with(
+                    ResponseTemplate::new(200)
+                        .insert_header("content-type", "text/event-stream")
+                        .set_body_string(body),
+                )
+                .expect(1)
+                .mount(&server)
+                .await;
+            let req = FfiGenerateRequest {
+                model: "gemini-4-carbon".to_owned(),
+                use_interactions_api: true,
+                ..FfiGenerateRequest::default()
+            };
+            let mut text = String::new();
+            let mut reason = String::new();
+            stream_generate(
+                &mock_gemini(&server.uri()),
+                &auth(),
+                &req,
+                &CancelToken::new(),
+                |event| match event {
+                    FfiStreamEvent::TextDelta { text: delta } => text.push_str(&delta),
+                    FfiStreamEvent::Finished { reason: r } => reason = r,
+                    _ => {}
+                },
+            )
+            .await
+            .unwrap();
+            assert_eq!(text, "already seen");
+            assert_eq!(reason, "INCOMPLETE");
+            assert_eq!(server.received_requests().await.unwrap().len(), 1);
         }
     }
 
@@ -2512,11 +2571,11 @@ mod tests {
         let p1 = concat!(
             "data: {\"event_type\":\"interaction.created\",\"event_id\":\"e1\",",
             "\"interaction\":{\"id\":\"int-eof\"}}\n\n",
-            "data: {\"event_type\":\"step.delta\",\"index\":0,",
+            "data: {\"event_type\":\"step.delta\",\"event_id\":\"e2\",\"index\":0,",
             "\"delta\":{\"type\":\"text\",\"text\":\"hi\"}}\n\n",
         );
         let p2 = concat!(
-            "data: {\"event_type\":\"step.delta\",\"event_id\":\"e2\",\"index\":0,",
+            "data: {\"event_type\":\"step.delta\",\"event_id\":\"e3\",\"index\":0,",
             "\"delta\":{\"type\":\"text\",\"text\":\"!\"}}\n\n",
             "data: {\"event_type\":\"interaction.completed\",",
             "\"interaction\":{\"id\":\"int-eof\",\"status\":\"completed\"}}\n\n",
@@ -2529,7 +2588,7 @@ mod tests {
             .await;
         Mock::given(method("GET"))
             .and(path("/v1beta/interactions/int-eof"))
-            .and(query_param("last_event_id", "e1"))
+            .and(query_param("last_event_id", "e2"))
             .respond_with(sse_ok(p2))
             .expect(1)
             .mount(&srv)
@@ -2555,7 +2614,7 @@ mod tests {
             let body1 = concat!(
                 "id: t1\ndata: {\"event_type\":\"interaction.created\",",
                 "\"interaction\":{\"id\":\"int-to\"}}\n\n",
-                "data: {\"event_type\":\"step.delta\",\"index\":0,",
+                "id: t2\ndata: {\"event_type\":\"step.delta\",\"index\":0,",
                 "\"delta\":{\"type\":\"text\",\"text\":\"wait\"}}\n\n",
             );
             let h1 = concat!(
