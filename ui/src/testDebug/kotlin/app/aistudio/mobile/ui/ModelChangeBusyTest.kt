@@ -76,7 +76,7 @@ class ModelChangeBusyTest {
         }
         val deps = object : UiDependencies by base {
             override val chats = object : ChatRepository by base.chats {
-                override fun send(sessionId: String, text: String, attachments: List<Part>) = flow<ChatUiEvent> {
+                override fun send(sessionId: String, text: String, attachments: List<Part>, clientSubmissionId: String) = flow<ChatUiEvent> {
                     awaitCancellation()
                 }
             }
@@ -101,7 +101,7 @@ class ModelChangeBusyTest {
         }
         val deps = object : UiDependencies by base {
             override val chats = object : ChatRepository by base.chats {
-                override fun send(sessionId: String, text: String, attachments: List<Part>) = flow<ChatUiEvent> {
+                override fun send(sessionId: String, text: String, attachments: List<Part>, clientSubmissionId: String) = flow<ChatUiEvent> {
                     awaitCancellation()
                 }
             }

@@ -79,4 +79,18 @@ class FakeChatRepositoryTest {
         assertNotEquals(before[1].id, after[1].id)
         assertEquals("model", after[1].role)
     }
+    @Test fun tokenRetryIsIdempotentAndScopedToSession() = runBlocking {
+        val fake = FakeChatRepository(MutableStateFlow<String?>("first"), CatalogScenario.NORMAL)
+        val a = fake.createSession("demo")
+        val b = fake.createSession("demo")
+        fake.send(a.id, "same", emptyList(), "token").toList()
+        fake.send(a.id, "same", emptyList(), "token").toList()
+        fake.send(b.id, "same", emptyList(), "token").toList()
+        val first = fake.messages(a.id).first().filter { it.role == "user" }
+        val second = fake.messages(b.id).first().filter { it.role == "user" }
+        assertEquals(1, first.size)
+        assertEquals(1, second.size)
+        assertEquals("token", first.single().clientSubmissionId)
+        assertEquals("token", second.single().clientSubmissionId)
+    }
 }

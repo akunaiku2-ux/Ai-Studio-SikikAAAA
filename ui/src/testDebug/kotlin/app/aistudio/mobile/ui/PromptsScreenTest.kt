@@ -54,8 +54,8 @@ class PromptsScreenTest {
         val base = FakeUiDependencies(CatalogScenario.NORMAL)
         val deps = object : UiDependencies by base {
             override val chats = object : ChatRepository by base.chats {
-                override fun send(sessionId: String, text: String, attachments: List<Part>) =
-                    base.chats.send(sessionId, text, attachments).filter {
+                override fun send(sessionId: String, text: String, attachments: List<Part>, clientSubmissionId: String) =
+                    base.chats.send(sessionId, text, attachments, clientSubmissionId).filter {
                         it !is ChatUiEvent.Message || it.message.role != "user"
                     }
             }
