@@ -1236,7 +1236,12 @@ mod tests {
 
     #[test]
     fn preserves_unrecognized_thinking_budgets_and_allows_typed_edits() {
-        for raw_budget in [json!(null), json!("auto"), json!({"future": true}), json!(2147483648_u64)] {
+        for raw_budget in [
+            json!(null),
+            json!("auto"),
+            json!({"future": true}),
+            json!(2147483648_u64),
+        ] {
             for nested in [false, true] {
                 let settings = if nested {
                     json!({"thinkingConfig": {"thinkingBudget": raw_budget, "future": 1}})
@@ -1245,11 +1250,17 @@ mod tests {
                 };
                 let raw = json!({"runSettings": settings});
                 let mut parsed = parse_prompt_json(&raw.to_string()).unwrap();
-                assert_eq!(parsed.settings.thinking.as_ref().unwrap().budget_tokens, None);
+                assert_eq!(
+                    parsed.settings.thinking.as_ref().unwrap().budget_tokens,
+                    None
+                );
                 let output = serialize_prompt_json(&parsed).unwrap();
                 let value: Value = serde_json::from_str(&output).unwrap();
                 if nested {
-                    assert_eq!(value["runSettings"]["thinkingConfig"]["thinkingBudget"], raw_budget);
+                    assert_eq!(
+                        value["runSettings"]["thinkingConfig"]["thinkingBudget"],
+                        raw_budget
+                    );
                     assert_eq!(value["runSettings"]["thinkingConfig"]["future"], 1);
                 } else {
                     assert_eq!(value["runSettings"]["thinkingBudget"], raw_budget);
@@ -1260,10 +1271,20 @@ mod tests {
                 let value: Value = serde_json::from_str(&output).unwrap();
                 assert_eq!(value["runSettings"]["thinkingBudget"], 42);
                 if nested {
-                    assert!(value["runSettings"]["thinkingConfig"].get("thinkingBudget").is_none());
+                    assert!(value["runSettings"]["thinkingConfig"]
+                        .get("thinkingBudget")
+                        .is_none());
                     assert_eq!(value["runSettings"]["thinkingConfig"]["future"], 1);
                 }
-                assert_eq!(parse_prompt_json(&output).unwrap().settings.thinking.unwrap().budget_tokens, Some(42));
+                assert_eq!(
+                    parse_prompt_json(&output)
+                        .unwrap()
+                        .settings
+                        .thinking
+                        .unwrap()
+                        .budget_tokens,
+                    Some(42)
+                );
             }
         }
     }
