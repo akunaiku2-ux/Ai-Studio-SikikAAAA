@@ -152,7 +152,9 @@ private fun AccountTemplatesScreen(deps: UiDependencies, onBack: () -> Unit, ope
             text = { Text(stringResource(R.string.templates_snapshot_unavailable)) },
             confirmButton = { TextButton(onClick = { editor = null }) { Text(stringResource(R.string.close_view)) } })
     }
-    var editorConflict by remember(editId) { mutableStateOf(false) }
+    // A returned conflict remains authoritative across saved-state recreation, even
+    // if the observed list has not caught up (or returns to an identical value).
+    var editorConflict by rememberSaveable(editId) { mutableStateOf(false) }
     val missing = editId != null && editId.isNotEmpty() && existing == null && !loading && !loadFailed
     val changed = editId != null && editId.isNotEmpty() && existing != null &&
         editorSnapshot.value != null && existing != editorSnapshot.value && !loading && !loadFailed

@@ -831,8 +831,7 @@ transisi dan tiap modul bermigrasi dengan plugin
 `com.android.built-in-kotlin` (versi AGP) menggantikan aplikasi
 `org.jetbrains.kotlin.android`, `kotlinOptions` → `compilerOptions`
 di `:app`/`:platform`. Platform mengeksekusi langkahnya untuk
-`:contract`, `:platform`, `:app` pada PR implementasi D48 berikutnya
-dengan gerbang pipeline penuh hijau di stack
+`:contract`, `:platform`, `:app` pada PR implementasi D48; pipeline penuh hijau di stack
 campuran (modul platform built-in, modul lain tetap KGP di bawah
 opt-out global). Langkah `:ui`/`:designsystem` (UI) dan
 `:rustbridge` termasuk perbaikan Variant API SourceSet (RUST)

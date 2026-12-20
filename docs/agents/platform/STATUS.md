@@ -303,7 +303,7 @@ ditulis di `FINAL_REPORT.md` setelah CI memberi bukti.
 
 ## Lanjutan — Migrasi built-in Kotlin per modul (D48)
 
-- Modul platform (`:contract`, `:platform`, `:app`) mulai bermigrasi ke
+- Modul platform (`:contract`, `:platform`, `:app`) bermigrasi ke
   built-in Kotlin AGP 9 (PR implementasi D48) lewat jalur resmi modul-per-modul
   (amandemen treaty 0005); opt-out global dipertahankan sampai UI
   dan RUST menyelesaikan langkahnya. #29 tetap terbuka sampai

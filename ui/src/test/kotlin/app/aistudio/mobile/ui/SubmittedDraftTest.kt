@@ -19,4 +19,19 @@ class SubmittedDraftTest {
         assertFalse(sent.matches(message("new", "user", listOf(file.part, Part.Text("different")))))
         assertTrue(sent.matches(message("new", "user", parts)))
     }
+    @Test fun requiresExactContentAndAttachmentMultiplicityRegardlessOfOrder() {
+        val repeated = SubmittedDraft("hello", listOf(file, file.copy(id = "second")), emptySet())
+        assertFalse(repeated.matches(message("new", "user", listOf(file.part, Part.Text("hello")))))
+        assertTrue(repeated.matches(message("new", "user", listOf(Part.Text("hello"), file.part, file.part))))
+        assertFalse(sent.matches(message("new", "user", listOf(file.part, Part.Text("hello"), Part.Text("other")))))
+        assertFalse(sent.matches(message("new", "user", listOf(file.part, file.part, Part.Text("hello")))))
+    }
+
+    @Test fun attachmentOnlyDoesNotMatchUnrelatedTextOrExtraFiles() {
+        val submitted = SubmittedDraft("", listOf(file), emptySet())
+        assertTrue(submitted.matches(message("new", "user", listOf(file.part))))
+        assertTrue(submitted.matches(message("new", "user", listOf(Part.Text(""), file.part))))
+        assertFalse(submitted.matches(message("new", "user", listOf(file.part, Part.Text("other")))))
+        assertFalse(submitted.matches(message("new", "user", listOf(file.part, file.part))))
+    }
 }

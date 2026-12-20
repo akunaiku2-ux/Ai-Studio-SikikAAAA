@@ -3,6 +3,7 @@ package app.aistudio.mobile.ui
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.assertIsNotEnabled
 import androidx.compose.ui.test.assertTextContains
+import androidx.compose.ui.test.junit4.StateRestorationTester
 import androidx.compose.ui.test.hasAnyAncestor
 import androidx.compose.ui.test.hasClickAction
 import androidx.compose.ui.test.hasText
@@ -47,7 +48,8 @@ class TemplateCasConflictTest {
                 }
             }
         }
-        compose.setContent { PromptTemplatesScreen(deps, onBack = {}, openChat = {}) }
+        val restoration = StateRestorationTester(compose)
+        restoration.setContent { PromptTemplatesScreen(deps, onBack = {}, openChat = {}) }
         compose.onNodeWithText(text(R.string.templates_edit)).performClick()
         val title = compose.onNodeWithText(text(R.string.templates_name))
         title.performTextClearance()
@@ -57,6 +59,10 @@ class TemplateCasConflictTest {
         compose.onNodeWithText(text(R.string.run_save)).assertIsNotEnabled()
         title.assertTextContains("My changes")
         assertEquals(template.copy(title = "My changes"), attempted)
+        restoration.emulateSavedInstanceStateRestore()
+        compose.onNodeWithText(text(R.string.templates_changed)).performScrollTo().assertIsDisplayed()
+        compose.onNodeWithText(text(R.string.run_save)).assertIsNotEnabled()
+        title.assertTextContains("My changes")
     }
 
     @Test fun deleteConflictRetainsDialogAndRequiresReconfirmation() {
