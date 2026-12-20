@@ -2,6 +2,8 @@ package app.aistudio.mobile.ui
 
 import java.io.File
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
+import org.junit.Assert.assertTrue
 import org.junit.Assert.assertNull
 import org.junit.Before
 import org.junit.Test
@@ -75,6 +77,37 @@ class TemplateDraftStoreTest {
         second.delete("acc-a", "tpl-1", 7)
         assertEquals(DraftWriteResult.SUPERSEDED, store.save("acc-a", "tpl-1", 7, draft, writeStamp = beforeDelete))
         assertNull(store.load("acc-a", "tpl-1", 7))
+    }
+
+    @Test fun instancesSerializeOverlappingWrites() {
+        val firstEntered = java.util.concurrent.CountDownLatch(1)
+        val releaseFirst = java.util.concurrent.CountDownLatch(1)
+        val secondStarted = java.util.concurrent.CountDownLatch(1)
+        val secondDone = java.util.concurrent.CountDownLatch(1)
+        val pool = java.util.concurrent.Executors.newFixedThreadPool(2)
+        val blocking = TemplateDraftStore(context, writeFile = { file, bytes ->
+            firstEntered.countDown()
+            check(releaseFirst.await(5, java.util.concurrent.TimeUnit.SECONDS))
+            writeDraftAtomically(file, bytes)
+        })
+        try {
+            val first = pool.submit<DraftWriteResult> { blocking.save("acc-a", "overlap", 7, draft.copy(title = "first")) }
+            assertTrue(firstEntered.await(5, java.util.concurrent.TimeUnit.SECONDS))
+            val second = pool.submit<DraftWriteResult> {
+                secondStarted.countDown()
+                try { store.save("acc-a", "overlap", 7, draft.copy(title = "second")) }
+                finally { secondDone.countDown() }
+            }
+            assertTrue(secondStarted.await(5, java.util.concurrent.TimeUnit.SECONDS))
+            assertFalse(secondDone.await(200, java.util.concurrent.TimeUnit.MILLISECONDS))
+            releaseFirst.countDown()
+            assertEquals(DraftWriteResult.SAVED, first.get(5, java.util.concurrent.TimeUnit.SECONDS))
+            assertEquals(DraftWriteResult.SAVED, second.get(5, java.util.concurrent.TimeUnit.SECONDS))
+            assertEquals("second", store.load("acc-a", "overlap", 7)?.title)
+        } finally {
+            releaseFirst.countDown()
+            pool.shutdownNow()
+        }
     }
 
     @Test fun distinctIdsWithSameLegacySafeNameRemainIsolated() {
