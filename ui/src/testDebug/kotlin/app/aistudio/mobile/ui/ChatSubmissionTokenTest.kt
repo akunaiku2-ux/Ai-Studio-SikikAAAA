@@ -17,6 +17,7 @@ import app.aistudio.mobile.contract.ChatUiEvent
 import app.aistudio.mobile.contract.Part
 import app.aistudio.mobile.contract.UiDependencies
 import java.util.concurrent.CopyOnWriteArrayList
+import java.util.concurrent.atomic.AtomicInteger
 import kotlinx.coroutines.channels.Channel
 import kotlinx.coroutines.flow.receiveAsFlow
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -284,5 +285,39 @@ class ChatSubmissionTokenTest {
         }
         compose.waitUntil(10_000) { compose.onAllNodesWithText("Signed out draft").fetchSemanticsNodes().size >= 2 }
         freshInput.assertTextContains("Signed out draft")
+    }
+    @Test fun alreadyPersistedAckIsAppliedOnFirstHistoryEmissionAfterRestoration() {
+        val base = FakeUiDependencies(CatalogScenario.NORMAL)
+        val subscriptions = AtomicInteger()
+        var persisted: ChatMessage? = null
+        var session = ""
+        var token = ""
+        val deps = object : UiDependencies by base {
+            override val chats = object : ChatRepository by base.chats {
+                override fun messages(sessionId: String) = flow {
+                    val attempt = subscriptions.incrementAndGet()
+                    if (attempt == 1) emit(emptyList()) else emit(listOfNotNull(persisted))
+                    awaitCancellation()
+                }
+                override fun send(sessionId: String, text: String, attachments: List<Part>, clientSubmissionId: String) = flow<ChatUiEvent> {
+                    session = sessionId
+                    token = clientSubmissionId
+                    awaitCancellation()
+                }
+            }
+        }
+        val restoration = StateRestorationTester(compose)
+        restoration.setContent { AiStudioAppRoot(deps) }
+        compose.onNodeWithContentDescription(label(R.string.new_chat)).performClick()
+        val input = compose.onNodeWithText(label(R.string.composer_hint))
+        input.performTextInput("Before restoration")
+        compose.onNodeWithText(label(R.string.send_chat)).performClick()
+        compose.waitUntil(10_000) { token.isNotEmpty() }
+        compose.runOnIdle {
+            persisted = ChatMessage("user", session, "user", listOf(Part.Text("Before restoration")), null, emptyList(), 1, clientSubmissionId = token)
+        }
+        restoration.emulateSavedInstanceStateRestore()
+        compose.waitUntil(10_000) { subscriptions.get() >= 2 }
+        compose.waitUntil(10_000) { input.fetchSemanticsNode().config[SemanticsProperties.EditableText].text.isEmpty() }
     }
 }
