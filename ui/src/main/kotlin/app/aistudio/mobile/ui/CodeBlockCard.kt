@@ -26,6 +26,7 @@ internal fun CodeBlockCard(code: String, language: String?, defaultWrap: Boolean
     val context = LocalContext.current
     var wrap by rememberSaveable(defaultWrap) { mutableStateOf(defaultWrap) }
     var fullscreen by rememberSaveable { mutableStateOf(false) }
+    var copyFailed by remember { mutableStateOf(false) }
     val accent = MaterialTheme.colorScheme.primary
     val styled = remember(code, accent) {
         AnnotatedString.Builder(code).apply {
@@ -35,7 +36,7 @@ internal fun CodeBlockCard(code: String, language: String?, defaultWrap: Boolean
         }.toAnnotatedString()
     }
     val copyLabel = stringResource(R.string.copy_code)
-    val copy = { copyText(context, copyLabel, code) }
+    val copy = { copyFailed = !copyText(context, copyLabel, code) }
     Surface(color = MaterialTheme.colorScheme.surfaceContainer, shape = MaterialTheme.shapes.medium) {
         Column(Modifier.fillMaxWidth().padding(12.dp)) {
             Text(language ?: stringResource(R.string.code_label), style = MaterialTheme.typography.labelMedium)
@@ -44,6 +45,7 @@ internal fun CodeBlockCard(code: String, language: String?, defaultWrap: Boolean
                 TextButton(onClick = { wrap = !wrap }) { Text(stringResource(if (wrap) R.string.code_no_wrap else R.string.code_wrap)) }
                 TextButton(onClick = { fullscreen = true }) { Text(stringResource(R.string.code_fullscreen)) }
             }
+            if (copyFailed) ClipboardFailureNotice()
             CodeText(styled, wrap)
         }
     }
@@ -55,6 +57,7 @@ internal fun CodeBlockCard(code: String, language: String?, defaultWrap: Boolean
                     TextButton(onClick = copy) { Text(copyLabel) }
                     TextButton(onClick = { wrap = !wrap }) { Text(stringResource(if (wrap) R.string.code_no_wrap else R.string.code_wrap)) }
                 }
+                if (copyFailed) ClipboardFailureNotice()
                 Column(Modifier.weight(1f).verticalScroll(rememberScrollState())) { CodeText(styled, wrap) }
             }
         }
@@ -67,8 +70,23 @@ private fun CodeText(code: AnnotatedString, wrap: Boolean) {
         softWrap = wrap, fontFamily = FontFamily.Monospace, style = MaterialTheme.typography.bodyMedium)
 }
 
-internal fun copyText(context: Context, label: String, text: String) {
-    context.getSystemService(ClipboardManager::class.java)?.setPrimaryClip(ClipData.newPlainText(label, text))
+internal fun copyText(context: Context, label: String, text: String): Boolean = tryClipboardCopy {
+    val clipboard = context.getSystemService(ClipboardManager::class.java) ?: return@tryClipboardCopy false
+    clipboard.setPrimaryClip(ClipData.newPlainText(label, text))
+    true
+}
+
+internal inline fun tryClipboardCopy(copy: () -> Boolean): Boolean = try {
+    copy()
+} catch (cancelled: kotlinx.coroutines.CancellationException) {
+    throw cancelled
+} catch (_: Exception) {
+    false
+}
+
+@Composable
+internal fun ClipboardFailureNotice() {
+    Text(stringResource(R.string.copy_failure), Modifier.politeStatus(), color = MaterialTheme.colorScheme.error)
 }
 
 // A deliberately small, language-neutral highlighter; skip huge streaming blocks.
