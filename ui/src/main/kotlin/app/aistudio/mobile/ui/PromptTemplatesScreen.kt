@@ -303,10 +303,10 @@ internal fun TemplateEditor(
     // Held as state so Retry can refresh it: a failed sign-out attempt
     // bumps the gate generation (#355), permanently invalidating the
     // captured lease while the account remains active.
-    var draftLease by remember(draftStore, accountId, templateId, baselineRevision) {
+    val draftLeaseState = remember(draftStore, accountId, templateId, baselineRevision) {
         mutableStateOf(lease)
     }
-    val latestDraftLease by rememberUpdatedState(draftLease)
+    var draftLease by draftLeaseState
     var draftWriteError by remember(templateId, accountId) { mutableStateOf<DraftWriteResult?>(null) }
     var draftWriteRetry by remember(templateId, accountId) { mutableIntStateOf(0) }
     // Tulis terdebounce saat mengetik (menutup process-death di tengah edit)…
@@ -320,7 +320,7 @@ internal fun TemplateEditor(
                 store.save(
                     ownerAccount, templateId, baselineRevision,
                     TemplateDraftData(title, category, system, prompt),
-                    writeStamp = store.newWriteStamp(), lease = draftLease,
+                    writeStamp = store.newWriteStamp(), lease = draftLeaseState.value,
                 )
             }
             if (result != DraftWriteResult.SUPERSEDED) {
@@ -336,7 +336,7 @@ internal fun TemplateEditor(
                 store.save(
                     ownerAccount, templateId, baselineRevision,
                     TemplateDraftData(values[0], values[1], values[2], values[3]),
-                    writeStamp = stamp, lease = draftLease,
+                    writeStamp = stamp, lease = draftLeaseState.value,
                 )
             }
             if (result != DraftWriteResult.SUPERSEDED) {
@@ -356,7 +356,7 @@ internal fun TemplateEditor(
                     store.save(
                         ownerAccount, templateId, baselineRevision,
                         TemplateDraftData(title, category, system, prompt),
-                        writeStamp = store.newWriteStamp(), lease = latestDraftLease,
+                        writeStamp = store.newWriteStamp(), lease = draftLeaseState.value,
                     )
                 }
             }
