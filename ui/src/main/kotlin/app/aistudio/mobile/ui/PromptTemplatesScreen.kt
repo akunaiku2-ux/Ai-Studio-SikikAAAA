@@ -300,11 +300,17 @@ internal fun TemplateEditor(
     val store = draftStore
     val ownerAccount = accountId
     // Lease was captured before the asynchronous load, not when saving.
-    val draftLease = ready.lease
+    // Held as state so Retry can refresh it: a failed sign-out attempt
+    // bumps the gate generation (#355), permanently invalidating the
+    // captured lease while the account remains active.
+    var draftLease by remember(draftStore, accountId, templateId, baselineRevision) {
+        mutableStateOf(lease)
+    }
+    val latestDraftLease by rememberUpdatedState(draftLease)
     var draftWriteError by remember(templateId, accountId) { mutableStateOf<DraftWriteResult?>(null) }
-    var draftWriteRetry by remember(templateId, accountId) { mutableIntStateOf(0) }
+    val editorScope = rememberCoroutineScope()
     // Tulis terdebounce saat mengetik (menutup process-death di tengah edit)…
-    LaunchedEffect(templateId, ownerAccount, draftWriteRetry) {
+    LaunchedEffect(templateId, ownerAccount, draftLease) {
         if (store == null || ownerAccount == null) return@LaunchedEffect
         snapshotFlow { arrayOf(title, category, system, prompt) }.collectLatest { values ->
             if (discardDraftOnDispose.value) return@collectLatest
@@ -335,7 +341,7 @@ internal fun TemplateEditor(
                     store.save(
                         ownerAccount, templateId, baselineRevision,
                         TemplateDraftData(title, category, system, prompt),
-                        writeStamp = System.nanoTime(), lease = draftLease,
+                        writeStamp = System.nanoTime(), lease = latestDraftLease,
                     )
                 }
             }
@@ -356,7 +362,31 @@ internal fun TemplateEditor(
                         else -> R.string.templates_draft_write_failure
                     }
                     Text(stringResource(message), Modifier.politeStatus(), color = MaterialTheme.colorScheme.error)
-                    TextButton(onClick = { draftWriteRetry++ }) { Text(stringResource(R.string.templates_draft_retry)) }
+                    TextButton(onClick = {
+                        // Retry saves the current field values directly with a
+                        // freshly acquired lease. Null means a sign-out is in
+                        // flight (the store still rejects the write); a new
+                        // lease is only issued while the account is active,
+                        // and an editor whose account signed out has already
+                        // been disposed by the account change.
+                        if (store != null && ownerAccount != null) {
+                            draftLease = store.acquireWriteLease(ownerAccount)
+                            val retryLease = draftLease
+                            val retryDraft = TemplateDraftData(title, category, system, prompt)
+                            val retryStamp = System.nanoTime()
+                            editorScope.launch {
+                                val result = withContext(Dispatchers.IO) {
+                                    store.save(
+                                        ownerAccount, templateId, baselineRevision, retryDraft,
+                                        writeStamp = retryStamp, lease = retryLease,
+                                    )
+                                }
+                                if (result != DraftWriteResult.SUPERSEDED) {
+                                    draftWriteError = result.takeUnless { it == DraftWriteResult.SAVED }
+                                }
+                            }
+                        }
+                    }) { Text(stringResource(R.string.templates_draft_retry)) }
                 }
                 if (missing) Text(stringResource(R.string.templates_missing), Modifier.politeStatus(), color = MaterialTheme.colorScheme.error)
                 if (changed) Text(stringResource(R.string.templates_changed), Modifier.politeStatus(), color = MaterialTheme.colorScheme.error)

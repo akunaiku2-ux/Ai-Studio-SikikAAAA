@@ -1,5 +1,6 @@
 package app.aistudio.mobile.ui
 
+import androidx.compose.ui.test.assertDoesNotExist
 import androidx.compose.ui.test.assertTextContains
 import androidx.compose.ui.test.junit4.createComposeRule
 import androidx.compose.ui.test.onAllNodesWithText
@@ -117,6 +118,45 @@ class TemplateDraftPersistenceTest {
         compose.waitUntil(60_000) {
             compose.onAllNodesWithText(text(R.string.templates_draft_write_failure)).fetchSemanticsNodes().isEmpty()
         }
+    }
+
+    @Test fun retryReacquiresLeaseAfterFailedSignOutInvalidation() {
+        val stored = MutableStateFlow(listOf(template))
+        compose.setContent { PromptTemplatesScreen(depsWith(stored), onBack = {}, openChat = {}) }
+        openEditorAndWaitForTitle()
+        val title = compose.onNodeWithText(text(R.string.templates_name))
+        title.performTextClearance()
+        title.performTextInput("Draft sebelum gagal")
+        compose.waitForIdle()
+        val store = TemplateDraftStore(RuntimeEnvironment.getApplication())
+        // Percobaan sign-out yang gagal (#355): generasi gerbang naik
+        // sehingga lease editor lama basi, tetapi akun dan file draf
+        // yang sudah tersimpan tetap dipertahankan.
+        compose.runOnIdle {
+            store.beginSignOut("primary")
+            check(store.finishSignOut("primary", signedOut = false))
+        }
+        title.performTextInput(" revisi")
+        // Penulisan debounce berikut ditolak REVOKED dan kegagalan
+        // ditampilkan beserta tombol retry.
+        compose.waitUntil(60_000) {
+            compose.onAllNodesWithText(text(R.string.templates_draft_write_failure)).fetchSemanticsNodes().isNotEmpty()
+        }
+        // Retry mengambil lease terkini (#355). Penutupan editor kemudian
+        // memicu flush dispose sinkron dengan lease terbaru, sehingga
+        // pemulihan lease terbukti tanpa bergantung pada penyelesaian
+        // penulisan IO debounce di lingkungan suite.
+        compose.onNodeWithText(text(R.string.templates_draft_retry)).performClick()
+        compose.onNodeWithText(text(R.string.close_view)).performClick()
+        compose.waitUntil(10_000) {
+            compose.onAllNodesWithText(text(R.string.templates_name)).fetchSemanticsNodes().isEmpty()
+        }
+        assertEquals("Draft sebelum gagal revisi", store.load("primary", "tpl-1", 3)?.title)
+        // Dibuka ulang: nilai dari draf yang tersimpan pasca-retry, dan
+        // tidak ada pesan kegagalan penulisan.
+        compose.onNodeWithText(text(R.string.templates_edit)).performClick()
+        compose.onNodeWithText(text(R.string.templates_name)).assertTextContains("Draft sebelum gagal revisi")
+        compose.onAllNodesWithText(text(R.string.templates_draft_write_failure)).assertDoesNotExist()
     }
 
     @Test fun successfulNewTemplateDoesNotResurrectSavedDraftOnReopen() {
