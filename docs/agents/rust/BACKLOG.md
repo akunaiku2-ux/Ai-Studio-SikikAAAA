@@ -1,4 +1,4 @@
-> **Koreksi audit terkini:** tanda centang T-06/T-07/T-18/T-19 di bawah mencatat pekerjaan historis, bukan bukti bahwa codec benar-benar lossless, Markdown worst-case non-kuadratik, audit baseline kini bersih, atau evaluasi final selesai. Lihat `EVALUASI_MASTER_PROMPT_TERKINI.md`. PR #317, #320, #326, #330, #334, #336, #338, #341, #348, #351, #357, #358, #359 dan #362 menutup sebagian kehilangan data codec; audit lanjutan thinking, system instruction dan chunks/parts masih terbuka.
+> **Koreksi audit terkini:** tanda centang T-06/T-07/T-18/T-19 di bawah mencatat pekerjaan historis, bukan bukti bahwa codec benar-benar lossless, Markdown worst-case non-kuadratik, audit baseline kini bersih, atau evaluasi final selesai. Lihat `EVALUASI_MASTER_PROMPT_TERKINI.md`. PR #317, #320, #326, #330, #334, #336, #338, #341, #348, #351, #357, #358, #359, #362, #369 dan #374 menutup sebagian kehilangan data codec; audit lanjutan thinking, system instruction dan chunks/parts masih terbuka.
 
 # Backlog — Agen Rust
 
