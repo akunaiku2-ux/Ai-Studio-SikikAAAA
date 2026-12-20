@@ -101,12 +101,12 @@ internal fun AttachmentPicker(
     val document = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
         val accept = acceptAttachmentPickerResult(pickerPending, enabled, uri != null)
         pickerPending = false
-        if (accept && uri != null) upload(AttachmentSource.Document(uri)) else onBusy(false)
+        if (accept && uri != null) upload(AttachmentSource.Document(uri)) else onBusy(job != null)
     }
     val camera = rememberLauncherForActivityResult(ActivityResultContracts.TakePicturePreview()) { bitmap ->
         val accept = acceptAttachmentPickerResult(pickerPending, enabled, bitmap != null)
         pickerPending = false
-        if (accept && bitmap != null) upload(AttachmentSource.Photo(bitmap)) else onBusy(false)
+        if (accept && bitmap != null) upload(AttachmentSource.Photo(bitmap)) else onBusy(job != null)
     }
     fun launchPicker(failure: Int, launch: () -> Unit) {
         if (pickerPending || job != null || !enabled) return
