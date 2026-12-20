@@ -16,6 +16,8 @@ import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.unit.dp
 import app.aistudio.mobile.contract.ChatRepository
 import app.aistudio.mobile.contract.PromptTemplate
+import app.aistudio.mobile.contract.TemplateSaveResult
+import app.aistudio.mobile.contract.TemplateDeleteResult
 import app.aistudio.mobile.contract.RunSettings
 import app.aistudio.mobile.contract.UiDependencies
 import kotlinx.coroutines.CancellationException
@@ -50,6 +52,7 @@ private fun AccountTemplatesScreen(deps: UiDependencies, onBack: () -> Unit, ope
     var editor by rememberSaveable { mutableStateOf<String?>(null) }
     // Do not restore destructive consent without the exact observed template.
     var deleteTarget by remember { mutableStateOf<PromptTemplate?>(null) }
+    var deleteConflict by remember { mutableStateOf(false) }
     var failed by remember { mutableStateOf(false) }
     var busy by remember { mutableStateOf(false) }
     var loadFailed by remember { mutableStateOf(false) }
@@ -124,7 +127,7 @@ private fun AccountTemplatesScreen(deps: UiDependencies, onBack: () -> Unit, ope
                                 perform { openChat(applyPromptTemplate(deps.chats, selected.id, template)) }
                             }) { Text(stringResource(R.string.templates_apply)) }
                             TextButton(modifier = Modifier.semantics { contentDescription = editDescription }, enabled = canAct, onClick = { editor = template.id }) { Text(stringResource(R.string.templates_edit)) }
-                            TextButton(modifier = Modifier.semantics { contentDescription = deleteDescription }, enabled = canAct, onClick = { deleteTarget = template }) { Text(stringResource(R.string.attachment_remove)) }
+                            TextButton(modifier = Modifier.semantics { contentDescription = deleteDescription }, enabled = canAct, onClick = { deleteConflict = false; deleteTarget = template }) { Text(stringResource(R.string.attachment_remove)) }
                         }
                     }
                 }
@@ -149,21 +152,29 @@ private fun AccountTemplatesScreen(deps: UiDependencies, onBack: () -> Unit, ope
             text = { Text(stringResource(R.string.templates_snapshot_unavailable)) },
             confirmButton = { TextButton(onClick = { editor = null }) { Text(stringResource(R.string.close_view)) } })
     }
+    var editorConflict by remember(editId) { mutableStateOf(false) }
     val missing = editId != null && editId.isNotEmpty() && existing == null && !loading && !loadFailed
     val changed = editId != null && editId.isNotEmpty() && existing != null &&
         editorSnapshot.value != null && existing != editorSnapshot.value && !loading && !loadFailed
     if (editId != null && (editId.isEmpty() || editorSnapshot.value != null)) key(editId) {
-        TemplateEditor(editorSnapshot.value, busy, failed, loading, loadFailed, missing, changed,
+        TemplateEditor(editorSnapshot.value, busy, failed, loading, loadFailed, missing, changed || editorConflict,
             onRetry = { loadTemplates() }, onClose = { editor = null }) { updated ->
             val current = templates.firstOrNull { it.id == editId }
             if (!busy && !loading && !loadFailed && (editId.isEmpty() || current == editorSnapshot.value)) {
-                perform { deps.templates.save(updated); editor = null }
+                perform {
+                    val result = deps.templates.saveIfUnchanged(updated)
+                    coroutineContext.ensureActive()
+                    when (result) {
+                        is TemplateSaveResult.Saved -> editor = null
+                        TemplateSaveResult.Conflict -> editorConflict = true
+                    }
+                }
             }
         }
     }
     deleteTarget?.let { target ->
         val latest = templates.firstOrNull { it.id == target.id }
-        val stale = !loading && !loadFailed && latest != target
+        val stale = deleteConflict || (!loading && !loadFailed && latest != target)
         AlertDialog(onDismissRequest = { if (!busy) deleteTarget = null },
             title = { Text(stringResource(R.string.templates_confirm_delete)) },
             text = {
@@ -179,7 +190,14 @@ private fun AccountTemplatesScreen(deps: UiDependencies, onBack: () -> Unit, ope
             },
             confirmButton = { TextButton(enabled = canAct && !stale, onClick = {
                 // Guard a click queued before the latest observed list recomposes.
-                if (!busy && !loading && !loadFailed && templates.firstOrNull { it.id == target.id } == target) perform { deps.templates.delete(target.id); deleteTarget = null }
+                if (!busy && !loading && !loadFailed && !deleteConflict && templates.firstOrNull { it.id == target.id } == target) perform {
+                    val result = deps.templates.deleteIfUnchanged(target)
+                    coroutineContext.ensureActive()
+                    when (result) {
+                        TemplateDeleteResult.Deleted -> deleteTarget = null
+                        TemplateDeleteResult.Conflict -> deleteConflict = true
+                    }
+                }
             }) { Text(stringResource(R.string.attachment_remove)) } },
             dismissButton = { TextButton(enabled = !busy, onClick = { deleteTarget = null }) { Text(stringResource(R.string.close_view)) } },
         )
@@ -215,7 +233,7 @@ private fun TemplateEditor(
         },
         confirmButton = { TextButton(enabled = !busy && !loading && !loadFailed && !missing && !changed && title.isNotBlank() && prompt.isNotBlank(), onClick = {
             onSave(PromptTemplate(template?.id ?: UUID.randomUUID().toString(), title.trim(), category.trim(),
-                system.takeUnless(String::isBlank), prompt, template?.settings ?: RunSettings()))
+                system.takeUnless(String::isBlank), prompt, template?.settings ?: RunSettings(), template?.revision ?: 0L))
         }) { Text(stringResource(R.string.run_save)) } },
         dismissButton = { TextButton(enabled = !busy, onClick = onClose) { Text(stringResource(R.string.close_view)) } },
     )
