@@ -427,10 +427,13 @@ uji 7 hari), AGP 9.5 treaty (Issue #29), instrumentasi emulator (B-7).
       `kotlin-android` dicabut, Hilt 2.56.2 -> 2.60.1 (dukungan AGP 9
       new DSL) dan `enableAggregatingTask` D15 dinilai ulang — aktif
       kembali, CI penuh hijau.
-- [ ] Penutup #29 (B.2): PR [ui] + [rust] mencabut baris aplikasi
-      plugin builtin di modulnya masing-masing, PR platform mencabut
-      deklarasi root `apply false` + alias katalog builtin, dan
-      Emulator Smoke dispatch hijau.
+- [x] Penutup #29 (B.2): PR [ui] #312 + [rust] #313 mencabut baris
+      aplikasi plugin builtin di modulnya masing-masing; PR platform
+      ini mencabut deklarasi root `apply false` + alias katalog
+      `android-builtin-kotlin` (tidak ada lagi aplikasi plugin
+      penanda di seluruh modul — Kotlin bawaan AGP 9 default).
+- [ ] Gerbang final #29: dispatch Emulator Smoke hijau pada main
+      pasca-merge (syarat penutupan issue).
 
 ## Lanjutan — Issue #276: anti-ABA CAS templat (D49)
 
