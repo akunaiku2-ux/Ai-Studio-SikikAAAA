@@ -2305,7 +2305,8 @@ mod tests {
         for raw in [json!(null), json!("future"), json!(42), json!([1, 2])] {
             let input = json!({"chunkedPrompt": raw});
             let mut parsed = parse_prompt_json(&input.to_string()).unwrap();
-            let output: Value = serde_json::from_str(&serialize_prompt_json(&parsed).unwrap()).unwrap();
+            let output: Value =
+                serde_json::from_str(&serialize_prompt_json(&parsed).unwrap()).unwrap();
             assert_eq!(output["chunkedPrompt"], input["chunkedPrompt"]);
             assert_eq!(parsed, parse_prompt_json(&output.to_string()).unwrap());
             parsed.chunks.push(FfiStudioChunk {
@@ -2314,7 +2315,10 @@ mod tests {
                 is_thought: false,
                 parts: Vec::new(),
             });
-            assert!(matches!(serialize_prompt_json(&parsed), Err(CoreError::BadRequest { .. })));
+            assert!(matches!(
+                serialize_prompt_json(&parsed),
+                Err(CoreError::BadRequest { .. })
+            ));
         }
 
         // Non-array chunkedPrompt.chunks must be preserved rather than overwritten with [].
