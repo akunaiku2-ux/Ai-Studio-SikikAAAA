@@ -961,7 +961,10 @@ fn parse_chunks_array(arr: Vec<Value>) -> (Vec<FfiStudioChunk>, Vec<Value>, Vec<
                         saved.insert("role".to_owned(), Value::String(chunk.role.clone()));
                         saved.insert(
                             "text".to_owned(),
-                            chunk.text.as_ref().map_or(Value::Null, |s| Value::String(s.clone())),
+                            chunk
+                                .text
+                                .as_ref()
+                                .map_or(Value::Null, |s| Value::String(s.clone())),
                         );
                         saved.insert("isThought".to_owned(), Value::Bool(chunk.is_thought));
                         saved.insert("parts".to_owned(), original_parts);
@@ -1489,15 +1492,24 @@ mod tests {
         assert_eq!(parsed.chunks[0].parts.len(), 2);
         let output = serialize_prompt_json(&parsed).unwrap();
         let value: Value = serde_json::from_str(&output).unwrap();
-        assert_eq!(value["chunkedPrompt"]["chunks"][0], raw["chunkedPrompt"]["chunks"][0]);
+        assert_eq!(
+            value["chunkedPrompt"]["chunks"][0],
+            raw["chunkedPrompt"]["chunks"][0]
+        );
         assert_eq!(parse_prompt_json(&output).unwrap(), parsed);
 
         let mut edited = parsed.clone();
         edited.chunks[0].text = Some("changed".to_owned());
-        assert!(matches!(serialize_prompt_json(&edited), Err(CoreError::BadRequest { .. })));
+        assert!(matches!(
+            serialize_prompt_json(&edited),
+            Err(CoreError::BadRequest { .. })
+        ));
         let mut edited = parsed.clone();
         edited.chunks[0].parts.clear();
-        assert!(matches!(serialize_prompt_json(&edited), Err(CoreError::BadRequest { .. })));
+        assert!(matches!(
+            serialize_prompt_json(&edited),
+            Err(CoreError::BadRequest { .. })
+        ));
     }
 
     #[test]
@@ -2468,9 +2480,9 @@ mod tests {
         let out = serialize_prompt_json(&parsed).unwrap();
         let v: Value = serde_json::from_str(&out).unwrap();
         let parts = v["chunkedPrompt"]["chunks"][0]["parts"].as_array().unwrap();
-        assert_eq!(parts[0]["thoughtSignature"], "sig-only");
-        assert_eq!(parts[1]["executableCode"]["code"], "print(1)");
-        assert_eq!(parts[1]["thoughtSignature"], "sig-exec");
+        assert_eq!(parts[0]["executableCode"]["code"], "print(1)");
+        assert_eq!(parts[0]["thoughtSignature"], "sig-exec");
+        assert_eq!(parts[1]["thoughtSignature"], "sig-only");
 
         let null_call = serde_json::json!({"functionCall": {"name": "ping", "args": null}});
         assert_eq!(
