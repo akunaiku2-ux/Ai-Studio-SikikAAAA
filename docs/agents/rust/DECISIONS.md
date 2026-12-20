@@ -429,3 +429,22 @@
 
 - **Keputusan**: PR #240 (`7afbe42`) memperluas ADR-042 ke `generateContent` dan pembukaan SSE non-Interactions. Kesalahan sementara pada permintaan awal kini diteruskan; `countTokens` dan GET tetap memakai retry. Pemanggil yang mengulang manual tetap dapat memicu generasi atau biaya duplikat jika hasil sebelumnya ambigu.
 - **Bukti dan batas**: mock 503 memastikan satu POST JSON/stream; CI PR [#50507805957](https://github.com/akunaiku2-ux/Ai-Studio-SikikAAAA/actions/runs/50507805957) 116 lulus/3 ignored dan Android rustbridge lulus. Build APK awal gagal dengan penyebab belum diketahui karena log tidak tersedia, lalu lulus pada rerun [#50507805880](https://github.com/akunaiku2-ux/Ai-Studio-SikikAAAA/actions/runs/50507805880); ini tidak membuktikan perilaku Gemini nyata.
+
+
+## ADR-044: Redaksi URL galat dan kompatibilitas sesi unggah
+
+- **Konteks**: URL sesi unggah dapat mengandung token query dengan nama tidak diketahui dan error reqwest dapat menyertakan URL. Pembatasan ke origin API semula diprototipekan pada #251, namun kode [SDK Google](https://github.com/googleapis/python-genai/blob/ff3167c194b2fba4aca5b440699a67b268b736c0/google/genai/files.py) dan [uploader](https://github.com/googleapis/python-genai/blob/ff3167c194b2fba4aca5b440699a67b268b736c0/google/genai/_api_client.py) tidak membuktikan same-origin sebagai kontrak.
+- **Keputusan**: tidak menggabungkan pembatasan same-origin yang berpotensi memblokir unggahan sah; hilangkan URL keseluruhan dari `reqwest::Error` dengan `without_url()` sebelum pemetaan (#251, `7989585`). Hilangnya alamat pada galat adalah trade-off diagnostik demi mengurangi kebocoran.
+- **Bukti dan batas**: tes koneksi gagal memakai query dummy dan memeriksa URL/alamat tak muncul, CI PR 5/5. Server yang mengembalikan tujuan tidak tepercaya atau memasukkan rahasia dalam body error masih perlu audit; tidak ada bukti ini menutup seluruh jalur kebocoran, dan belum ada tes Gemini nyata.
+
+## ADR-045: Optimasi konservatif paragraf awal
+
+- **Keputusan**: #257 (`db362bd`) melewati parse berulang hanya untuk paragraf awal dengan huruf ASCII awal, lalu alfanumerik/spasi; karakter lain menyebabkan fallback permanen. Uji property mengecek semua prefix dan transisi ke sintaks/Unicode.
+- **Batas**: pengembalian snapshot penuh menyalin teks dan tetap berpotensi kuadratik; input Markdown/Unicode juga tetap memakai parser. Optimasi ini tidak menutup C.4.3 secara menyeluruh. CI PR 5/5 dengan 122 tes lulus/3 ignored.
+
+
+## ADR-046: Jangan ulangi start sesi unggah
+
+- **Konteks**: permintaan start membuat state sesi di server, sedangkan timeout atau 5xx tidak menjamin operasi belum dilakukan. Retry tanpa session URL dapat meninggalkan sesi yang tidak dapat dipulihkan; belum ada bukti bahwa sesi yatim selalu muncul.
+- **Keputusan**: #260 (`7eeb4ab`) meneruskan kegagalan start tanpa retry otomatis; query dan pemulihan offset untuk chunk dalam sesi yang diketahui tetap berlaku. Ini mengorbankan retry otomatis saat gangguan sementara demi membatasi sesi duplikat.
+- **Bukti dan batas**: mock server 503 membuktikan satu start; CI PR 5/5 dengan 123 lulus/3 ignored. Tidak membuktikan perilaku API nyata atau mengatasi semua retry di endpoint lain.

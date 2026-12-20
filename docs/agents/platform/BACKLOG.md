@@ -374,3 +374,22 @@ uji 7 hari), AGP 9.5 treaty (Issue #29), instrumentasi emulator (B-7).
       generasi `finalizeSession` sekelas. 4 tes baru:
       judul lestari, non-resureksi pasca-signOut pemilik, batal
       pra-jalan, draf selamat melewati finalisasi (D44).
+
+## Lanjutan — B-7: smoke emulator arm64 (D45)
+
+- [x] Job `emulator-smoke` dispatch-only di `android-build.yml`
+      (ubuntu-latest KVM + image x86_64 API 35 native bridge ARM;
+      macOS HVF terbukti `HV_UNSUPPORTED`): pasang APK
+      debug, ukur cold start `am start -W`, verifikasi proses hidup,
+      `connectedDebugAndroidTest` menjalankan `MainActivitySmokeTest`
+      (launch MainActivity nyata: Hilt + native .so + Room). Bukti
+      logcat/laporan sebagai artefak. Perangkat fisik tetap B-7(c).
+
+## Lanjutan — Issue #29: migrasi AGP 9.5/Gradle 9.6 sisi platform (D46)
+
+- [x] AGP 9.5.3 + Gradle 9.6.0 di main (katalog+wrapper, milik platform)
+      dengan opt-out beregister `builtInKotlin`/`newDsl`/
+      `disallowProvider=false` di gradle.properties; pipeline penuh
+      hijau. Sisa treaty (semua agen): migrasikan built-in Kotlin
+      modul-per-modul lalu cabut opt-out — dirinci di
+      docs/agents/platform/TREATY_REQUEST_AGP95.md.
