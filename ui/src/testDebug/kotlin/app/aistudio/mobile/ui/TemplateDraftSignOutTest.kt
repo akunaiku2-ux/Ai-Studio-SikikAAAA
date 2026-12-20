@@ -98,7 +98,9 @@ class TemplateDraftSignOutTest {
         try {
             val write = async(Dispatchers.IO) { store.save("primary", "x", 1, draft, lease = lease) }
             assertTrue(entered.await(5, java.util.concurrent.TimeUnit.SECONDS))
-            val signOut = async { signOutAndCleanTemplateDrafts(accounts, cleanupStore, "primary") }
+            val signOut = async(start = kotlinx.coroutines.CoroutineStart.UNDISPATCHED) {
+                signOutAndCleanTemplateDrafts(accounts, cleanupStore, "primary")
+            }
             release.countDown()
             assertEquals(DraftWriteResult.SAVED, write.await())
             signOut.await()
