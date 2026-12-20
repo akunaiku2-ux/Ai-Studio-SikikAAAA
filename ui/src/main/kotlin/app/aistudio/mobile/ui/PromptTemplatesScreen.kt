@@ -251,40 +251,62 @@ private fun AccountTemplatesScreen(deps: UiDependencies, onBack: () -> Unit, ope
     }
 }
 
+private data class OpenedTemplateDraft(val data: TemplateDraftData, val lease: Long?)
+
 @Composable
-private fun TemplateEditor(
+internal fun TemplateEditor(
     template: PromptTemplate?, busy: Boolean, failed: Boolean, loading: Boolean, loadFailed: Boolean, missing: Boolean, changed: Boolean,
     draftStore: TemplateDraftStore? = null, accountId: String? = null, templateId: String = "new",
     baselineRevision: Long = 0L, discardDraftOnDispose: State<Boolean>,
     onRetry: () -> Unit, onClose: () -> Unit, onSave: (PromptTemplate) -> Unit,
 ) {
-    // Draf dipegang store durable per-(akun, templat) (Issue #252), bukan
-    // rememberSaveable: payload ketikan tidak masuk Bundle sama sekali.
-    // Muat sekali saat editor dibuka untuk pasangan ini; file yang
-    // baseline revision-nya usang tidak dimuat dan field jatuh ke
-    // nilai templat terkini. Draf lama tidak ditimpa otomatis.
-    val initialDraft = remember(templateId, accountId) {
-        val persisted = if (draftStore != null && accountId != null) {
-            draftStore.load(accountId, templateId, baselineRevision)
-        } else null
-        persisted ?: TemplateDraftData(
-            title = template?.title.orEmpty(),
-            category = template?.category.orEmpty(),
-            system = template?.systemInstruction.orEmpty(),
-            prompt = template?.userPrompt.orEmpty(),
-        )
+    // Read and validate potentially large drafts away from the main thread.
+    // Do not expose editable fields until the matching snapshot is ready.
+    var opened by remember(draftStore, accountId, templateId, baselineRevision) {
+        mutableStateOf<OpenedTemplateDraft?>(null)
     }
+    // Bind the lease to this editor before the IO coroutine can be delayed past sign-out.
+    val lease = remember(draftStore, accountId, templateId, baselineRevision) {
+        if (draftStore != null && accountId != null) draftStore.acquireWriteLease(accountId) else null
+    }
+    LaunchedEffect(draftStore, accountId, templateId, baselineRevision) {
+        val result = withContext(Dispatchers.IO) {
+            val persisted = if (draftStore != null && accountId != null) {
+                draftStore.load(accountId, templateId, baselineRevision)
+            } else null
+            OpenedTemplateDraft(persisted ?: TemplateDraftData(
+                title = template?.title.orEmpty(), category = template?.category.orEmpty(),
+                system = template?.systemInstruction.orEmpty(), prompt = template?.userPrompt.orEmpty(),
+            ), lease)
+        }
+        coroutineContext.ensureActive()
+        opened = result
+    }
+    val ready = opened
+    if (ready == null) {
+        AlertDialog(onDismissRequest = { if (!busy) onClose() },
+            title = { Text(stringResource(if (template == null) R.string.templates_new else R.string.templates_edit)) },
+            text = { app.aistudio.mobile.designsystem.StudioProgress(Modifier.fillMaxWidth()) },
+            confirmButton = {},
+            dismissButton = { TextButton(enabled = !busy, onClick = onClose) { Text(stringResource(R.string.close_view)) } },
+        )
+        return
+    }
+    val initialDraft = ready.data
     var title by remember(templateId, accountId) { mutableStateOf(initialDraft.title) }
     var category by remember(templateId, accountId) { mutableStateOf(initialDraft.category) }
     var system by remember(templateId, accountId) { mutableStateOf(initialDraft.system) }
     var prompt by remember(templateId, accountId) { mutableStateOf(initialDraft.prompt) }
     val store = draftStore
     val ownerAccount = accountId
-    // Capture the account generation when this editor is created, not at write
-    // time: a disposed old editor cannot regain permission after sign-out.
-    val draftLease = remember(store, ownerAccount) {
-        if (store != null && ownerAccount != null) store.acquireWriteLease(ownerAccount) else null
+    // Lease was captured before the asynchronous load, not when saving.
+    // Held as state so Retry can refresh it: a failed sign-out attempt
+    // bumps the gate generation (#355), permanently invalidating the
+    // captured lease while the account remains active.
+    val draftLeaseState = remember(draftStore, accountId, templateId, baselineRevision) {
+        mutableStateOf(lease)
     }
+    var draftLease by draftLeaseState
     var draftWriteError by remember(templateId, accountId) { mutableStateOf<DraftWriteResult?>(null) }
     var draftWriteRetry by remember(templateId, accountId) { mutableIntStateOf(0) }
     // Tulis terdebounce saat mengetik (menutup process-death di tengah edit)…
@@ -292,14 +314,14 @@ private fun TemplateEditor(
         if (store == null || ownerAccount == null) return@LaunchedEffect
         snapshotFlow { arrayOf(title, category, system, prompt) }.collectLatest { values ->
             if (discardDraftOnDispose.value) return@collectLatest
-            val stamp = System.nanoTime()
+            val stamp = store.newWriteStamp()
             delay(250)
             if (discardDraftOnDispose.value) return@collectLatest
             val result = withContext(Dispatchers.IO) {
                 store.save(
                     ownerAccount, templateId, baselineRevision,
                     TemplateDraftData(values[0], values[1], values[2], values[3]),
-                    writeStamp = stamp, lease = draftLease,
+                    writeStamp = stamp, lease = draftLeaseState.value,
                 )
             }
             if (result != DraftWriteResult.SUPERSEDED) {
@@ -319,7 +341,7 @@ private fun TemplateEditor(
                     store.save(
                         ownerAccount, templateId, baselineRevision,
                         TemplateDraftData(title, category, system, prompt),
-                        writeStamp = System.nanoTime(), lease = draftLease,
+                        writeStamp = store.newWriteStamp(), lease = draftLeaseState.value,
                     )
                 }
             }
@@ -340,7 +362,21 @@ private fun TemplateEditor(
                         else -> R.string.templates_draft_write_failure
                     }
                     Text(stringResource(message), Modifier.politeStatus(), color = MaterialTheme.colorScheme.error)
-                    TextButton(onClick = { draftWriteRetry++ }) { Text(stringResource(R.string.templates_draft_retry)) }
+                    TextButton(onClick = {
+                        // Refresh the lease first: a failed sign-out attempt
+                        // bumped the gate generation, leaving the captured
+                        // lease permanently stale. Null means a sign-out is
+                        // in flight (the store still rejects the write); a
+                        // new lease is only issued while the account is
+                        // active, and an editor whose account signed out has
+                        // already been disposed by the account change. The
+                        // retry counter then re-runs the debounce save with
+                        // the refreshed lease and a fresh monotonic stamp.
+                        if (store != null && ownerAccount != null) {
+                            draftLease = store.acquireWriteLease(ownerAccount)
+                        }
+                        draftWriteRetry++
+                    }) { Text(stringResource(R.string.templates_draft_retry)) }
                 }
                 if (missing) Text(stringResource(R.string.templates_missing), Modifier.politeStatus(), color = MaterialTheme.colorScheme.error)
                 if (changed) Text(stringResource(R.string.templates_changed), Modifier.politeStatus(), color = MaterialTheme.colorScheme.error)

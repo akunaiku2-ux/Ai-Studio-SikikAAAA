@@ -35,12 +35,14 @@ internal enum class DraftWriteResult { SAVED, SUPERSEDED, TOO_LARGE, CONFLICT, R
 internal class TemplateDraftStore(
     private val context: Context,
     private val writeFile: (File, ByteArray) -> Unit = { file, bytes -> writeDraftAtomically(file, bytes) },
+    private val beforeLoad: () -> Unit = {},
 ) {
     private val root: File get() = File(context.filesDir, ROOT_DIR)
 
     fun load(accountId: String, templateId: String, baselineRevision: Long): TemplateDraftData? =
-        synchronized(lock) {
-            runCatching {
+        runCatching {
+            beforeLoad()
+            synchronized(lock) {
                 val current = draftFile(accountId, templateId)
                 val file = if (current.isFile) current else migrateLegacyDraft(accountId, templateId, current)
                     ?: return@runCatching null
@@ -59,8 +61,8 @@ internal class TemplateDraftStore(
                     system = json.optString("system"),
                     prompt = json.optString("prompt"),
                 )
-            }.getOrNull()
-        }
+            }
+        }.getOrNull()
 
     fun save(
         accountId: String,
@@ -71,10 +73,17 @@ internal class TemplateDraftStore(
         lease: Long? = acquireWriteLease(accountId),
     ): DraftWriteResult = synchronized(lock) {
         try {
-            val gate = accountGate(accountId)
-            if (lease == null || gate.signOuts != 0 || lease != gate.generation) return@synchronized DraftWriteResult.REVOKED
+            val validLease = synchronized(gateLock) {
+                val gate = accountGate(accountId)
+                lease != null && gate.signOuts == 0 && lease == gate.generation
+            }
+            if (!validLease) return@synchronized DraftWriteResult.REVOKED
             val file = draftFile(accountId, templateId)
-            val stamp = if (writeStamp < 0) System.nanoTime() else writeStamp
+            val stamp = if (writeStamp < 0) nextStampLocked() else writeStamp
+            // Stamp eksplisit dari panggilan lama ikut menaikkan sequencer
+            // agar stamp terbitan berikutnya selalu lebih besar darinya,
+            // termasuk bila jam monotonik stagnan pada nilai yang sama.
+            if (stamp > lastIssuedStamp) lastIssuedStamp = stamp
             val path = file.absolutePath
             if (stamp <= (writeStamps[path] ?: Long.MIN_VALUE)) return@synchronized DraftWriteResult.SUPERSEDED
             // A failed newer attempt still prevents an older delayed write from winning.
@@ -109,7 +118,7 @@ internal class TemplateDraftStore(
             runCatching {
                 val file = draftFile(accountId, templateId)
                 // A delayed debounce captured before this delete must not recreate it.
-                writeStamps[file.absolutePath] = System.nanoTime()
+                writeStamps[file.absolutePath] = nextStampLocked()
                 if (baselineRevision == null || !file.isFile || draftMatches(file, accountId, templateId, baselineRevision)) {
                     file.delete()
                 }
@@ -118,21 +127,39 @@ internal class TemplateDraftStore(
         }
     }
 
+    /**
+     * Terbitkan stamp penulisan yang monoton ketat dalam proses ini.
+     * nanoTime mentah dapat stagnan (mis. jam virtual lingkungan tes)
+     * sehingga stamp retry/flush yang sah akan sama dengan stamp tercatat
+     * dan ditolak sebagai SUPERSEDED selamanya. Sequencer ini menjamin
+     * setiap stamp yang diterbitkan lebih besar dari semua stamp sebelumnya,
+     * sementara stamp explicit lama dari panggilan lama tetap ditolak.
+     * Pemanggil memegang lock internal; fungsi ini hanya untuk pemakaian
+     * internal store (editor memperolehnya lewat [newWriteStamp]).
+     */
+    internal fun newWriteStamp(): Long = synchronized(lock) { nextStampLocked() }
+
+    private fun nextStampLocked(): Long {
+        val now = System.nanoTime()
+        val next = maxOf(now, if (lastIssuedStamp == Long.MAX_VALUE) Long.MAX_VALUE else lastIssuedStamp + 1)
+        lastIssuedStamp = next
+        return next
+    }
+
     /** Capture once when an editor opens; old editors cannot write after sign-out. */
-    fun acquireWriteLease(accountId: String): Long? = synchronized(lock) {
+    fun acquireWriteLease(accountId: String): Long? = synchronized(gateLock) {
         accountGate(accountId).let { if (it.signOuts == 0) it.generation else null }
     }
 
     /** Block new writes and invalidate every previously issued editor lease. */
     fun beginSignOut(accountId: String) = synchronized(lock) {
-        accountGate(accountId).apply { generation++; signOuts++ }
+        synchronized(gateLock) { accountGate(accountId).apply { generation++; signOuts++ } }
         Unit
     }
 
     /** Release the gate even on failure; erase only after confirmed sign-out. */
     fun finishSignOut(accountId: String, signedOut: Boolean): Boolean = synchronized(lock) {
-        val gate = accountGate(accountId)
-        check(gate.signOuts > 0)
+        synchronized(gateLock) { check(accountGate(accountId).signOuts > 0) }
         try {
             if (!signedOut) true else {
                 val dir = accountDir(accountId)
@@ -141,7 +168,7 @@ internal class TemplateDraftStore(
                 removed
             }
         } finally {
-            gate.signOuts--
+            synchronized(gateLock) { accountGate(accountId).signOuts-- }
         }
     }
 
@@ -224,8 +251,12 @@ internal class TemplateDraftStore(
         // cannot overwrite or resurrect a newer editor's work after disposal.
         data class AccountGate(var generation: Long = 0, var signOuts: Int = 0)
         val lock = Any()
+        // Lease acquisition must never wait for filesystem IO on the UI thread.
+        // When both locks are needed, acquire lock before gateLock.
+        val gateLock = Any()
         val accountGates = mutableMapOf<String, AccountGate>()
         val writeStamps = mutableMapOf<String, Long>()
+        var lastIssuedStamp = Long.MIN_VALUE
         const val ROOT_DIR = "template-drafts"
         const val MAX_DRAFT_BYTES = 16L * 1024 * 1024
     }
