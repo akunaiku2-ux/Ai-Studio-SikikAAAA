@@ -1,0 +1,67 @@
+package app.aistudio.mobile.ui
+
+import androidx.compose.ui.semantics.SemanticsProperties
+import androidx.compose.ui.test.assertTextContains
+import androidx.compose.ui.test.junit4.createComposeRule
+import androidx.compose.ui.test.onAllNodesWithText
+import androidx.compose.ui.test.onNodeWithContentDescription
+import androidx.compose.ui.test.onNodeWithText
+import androidx.compose.ui.test.performClick
+import androidx.compose.ui.test.performTextInput
+import app.aistudio.mobile.contract.ChatMessage
+import app.aistudio.mobile.contract.ChatRepository
+import app.aistudio.mobile.contract.ChatUiEvent
+import app.aistudio.mobile.contract.Part
+import app.aistudio.mobile.contract.UiDependencies
+import java.util.concurrent.CopyOnWriteArrayList
+import kotlinx.coroutines.channels.Channel
+import kotlinx.coroutines.flow.receiveAsFlow
+import kotlinx.coroutines.runBlocking
+import org.junit.Assert.assertNotEquals
+import org.junit.Rule
+import org.junit.Test
+import org.junit.runner.RunWith
+import org.robolectric.RobolectricTestRunner
+import org.robolectric.RuntimeEnvironment
+import org.robolectric.annotation.Config
+
+@RunWith(RobolectricTestRunner::class)
+@Config(sdk = [34])
+class ChatSubmissionTokenTest {
+    @get:Rule val compose = createComposeRule()
+    private fun label(id: Int) = RuntimeEnvironment.getApplication().getString(id)
+
+    @Test fun lateAckFromIdenticalPreviousAttemptDoesNotClearNewDraft() {
+        val base = FakeUiDependencies(CatalogScenario.NORMAL)
+        val tokens = CopyOnWriteArrayList<String>()
+        val events = CopyOnWriteArrayList<Channel<ChatUiEvent>>()
+        var session = ""
+        val deps = object : UiDependencies by base {
+            override val chats = object : ChatRepository by base.chats {
+                override fun send(sessionId: String, text: String, attachments: List<Part>, clientSubmissionId: String): kotlinx.coroutines.flow.Flow<ChatUiEvent> {
+                    session = sessionId
+                    tokens.add(clientSubmissionId)
+                    return Channel<ChatUiEvent>(Channel.UNLIMITED).also { events.add(it) }.receiveAsFlow()
+                }
+            }
+        }
+        compose.setContent { AiStudioAppRoot(deps) }
+        compose.onNodeWithContentDescription(label(R.string.new_chat)).performClick()
+        val input = compose.onNodeWithText(label(R.string.composer_hint))
+        input.performTextInput("identical")
+        compose.onNodeWithText(label(R.string.send_chat)).performClick()
+        compose.waitUntil(10_000) { events.size == 1 }
+        compose.runOnIdle { events[0].close() }
+        compose.waitUntil(10_000) { !compose.onNodeWithText(label(R.string.send_chat)).fetchSemanticsNode().config.contains(SemanticsProperties.Disabled) }
+        compose.onNodeWithText(label(R.string.send_chat)).performClick()
+        compose.waitUntil(10_000) { tokens.size == 2 }
+        assertNotEquals(tokens[0], tokens[1])
+        fun ack(id: String, token: String) = ChatUiEvent.Message(ChatMessage(id, session, "user", listOf(Part.Text("identical")), null, emptyList(), 1, clientSubmissionId = token))
+        runBlocking { events[1].send(ack("old", tokens[0])) }
+        compose.waitUntil(10_000) { compose.onAllNodesWithText("identical").fetchSemanticsNodes().size >= 2 }
+        input.assertTextContains("identical")
+        runBlocking { events[1].send(ack("new", tokens[1])) }
+        compose.waitUntil(10_000) { input.fetchSemanticsNode().config[SemanticsProperties.EditableText].text.isEmpty() }
+        events[1].close()
+    }
+}

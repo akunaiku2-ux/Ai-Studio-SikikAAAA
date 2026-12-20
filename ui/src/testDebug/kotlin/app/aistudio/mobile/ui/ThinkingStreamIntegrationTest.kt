@@ -35,7 +35,7 @@ class ThinkingStreamIntegrationTest {
         val events = Channel<ChatUiEvent>(Channel.UNLIMITED)
         val deps = object : UiDependencies by base {
             override val chats = object : ChatRepository by base.chats {
-                override fun send(sessionId: String, text: String, attachments: List<Part>) = events.receiveAsFlow()
+                override fun send(sessionId: String, text: String, attachments: List<Part>, clientSubmissionId: String) = events.receiveAsFlow()
             }
         }
         val thought = ChatMessage("m", session.id, "model", listOf(Part.Text("thought", isThought = true)),
