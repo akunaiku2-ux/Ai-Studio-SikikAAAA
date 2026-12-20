@@ -232,20 +232,19 @@ where
                         });
                     }
                     let mut accepted = offset.saturating_add(read_len as u64);
-                    if !is_last {
-                        if let Some(reported) = headers
-                            .get("x-goog-upload-size-received")
-                            .and_then(|v| v.to_str().ok())
-                            .and_then(|s| s.trim().parse::<u64>().ok())
-                        {
-                            if reported < accepted && reported <= total_bytes {
-                                file.seek(SeekFrom::Start(reported)).await.map_err(|e| {
-                                    CoreError::Internal {
-                                        detail: format!("failed to seek after partial write: {e}"),
-                                    }
-                                })?;
-                                accepted = reported;
-                            }
+                    if let Some(reported) = reported_upload_offset(&headers)? {
+                        if reported > accepted || (is_last && reported != total_bytes) {
+                            return Err(CoreError::Parse {
+                                detail: "server reported inconsistent upload offset".to_owned(),
+                            });
+                        }
+                        if !is_last && reported < accepted {
+                            file.seek(SeekFrom::Start(reported)).await.map_err(|e| {
+                                CoreError::Internal {
+                                    detail: format!("failed to seek after partial write: {e}"),
+                                }
+                            })?;
+                            accepted = reported;
                         }
                     }
                     if accepted > offset {
@@ -278,18 +277,18 @@ where
                             });
                         }
                         Ok(QueryUploadState::Finalized(server_offset, body)) => {
-                            if server_offset > total_bytes {
+                            if !is_last || server_offset != total_bytes {
                                 return Err(CoreError::Parse {
-                                    detail: "server reported upload offset beyond file length"
+                                    detail: "server finalized upload at an inconsistent offset"
                                         .to_owned(),
                                 });
                             }
                             break (server_offset, body.unwrap_or_default(), true);
                         }
                         Ok(QueryUploadState::Active(server_offset)) => {
-                            if server_offset > total_bytes {
+                            if server_offset > offset.saturating_add(read_len as u64) {
                                 return Err(CoreError::Parse {
-                                    detail: "server reported upload offset beyond file length"
+                                    detail: "server reported upload offset beyond the sent chunk"
                                         .to_owned(),
                                 });
                             }
@@ -444,6 +443,21 @@ fn non_empty_header(v: &reqwest::header::HeaderValue) -> Option<&str> {
     v.to_str().ok().map(str::trim).filter(|s| !s.is_empty())
 }
 
+fn reported_upload_offset(headers: &reqwest::header::HeaderMap) -> CoreResult<Option<u64>> {
+    headers
+        .get("x-goog-upload-size-received")
+        .map(|value| {
+            value
+                .to_str()
+                .ok()
+                .and_then(|s| s.trim().parse::<u64>().ok())
+                .ok_or_else(|| CoreError::Parse {
+                    detail: "invalid upload offset response header".to_owned(),
+                })
+        })
+        .transpose()
+}
+
 enum QueryUploadState {
     Active(u64),
     Finalized(u64, Option<String>),
@@ -478,11 +492,10 @@ async fn query_upload_offset(
         return Ok(QueryUploadState::Cancelled);
     }
     let is_final = status.eq_ignore_ascii_case("final");
-    let offset = resp
-        .headers()
-        .get("x-goog-upload-size-received")
-        .and_then(|v| v.to_str().ok())
-        .and_then(|s| s.trim().parse::<u64>().ok())
+    if !status.is_empty() && !status.eq_ignore_ascii_case("active") && !is_final {
+        return Ok(QueryUploadState::Unknown);
+    }
+    let offset = reported_upload_offset(resp.headers())?
         .or_else(|| is_final.then_some(total_bytes));
     let Some(offset) = offset else {
         return Ok(QueryUploadState::Unknown);
@@ -536,7 +549,16 @@ mod tests {
 
     #[tokio::test]
     async fn upload_does_not_replay_when_offset_query_is_unknown() {
-        for query_response in [ResponseTemplate::new(503), ResponseTemplate::new(200)] {
+        for query_response in [
+            ResponseTemplate::new(503),
+            ResponseTemplate::new(200),
+            ResponseTemplate::new(200)
+                .insert_header("x-goog-upload-status", "unexpected")
+                .insert_header("x-goog-upload-size-received", "0"),
+            ResponseTemplate::new(200)
+                .insert_header("x-goog-upload-status", "active")
+                .insert_header("x-goog-upload-size-received", "invalid"),
+        ] {
             let server = MockServer::start().await;
             let mut tmp = NamedTempFile::new().unwrap();
             tmp.write_all(b"hello").unwrap();
@@ -576,6 +598,95 @@ mod tests {
             .await;
             assert!(matches!(result, Err(CoreError::Network { .. })));
             assert_eq!(server.received_requests().await.unwrap().len(), 3);
+        }
+    }
+
+    #[tokio::test]
+    async fn upload_rejects_inconsistent_server_offsets_without_success() {
+        // More bytes than sent, malformed acknowledgement, or a short final offset must not
+        // produce Done, even if the response also supplies plausible-looking file metadata.
+        for (contents, chunk_response, query_response) in [
+            (
+                "0123456789abcdefXYZ",
+                ResponseTemplate::new(200).insert_header("x-goog-upload-size-received", "17"),
+                None,
+            ),
+            (
+                "hello",
+                ResponseTemplate::new(200)
+                    .insert_header("x-goog-upload-size-received", "bad")
+                    .set_body_json(json!({"file": {"name": "files/demo", "state": "ACTIVE"}})),
+                None,
+            ),
+            (
+                "hello",
+                ResponseTemplate::new(200)
+                    .insert_header("x-goog-upload-size-received", "4")
+                    .set_body_json(json!({"file": {"name": "files/demo", "state": "ACTIVE"}})),
+                None,
+            ),
+            (
+                "hello",
+                ResponseTemplate::new(503),
+                Some(
+                    ResponseTemplate::new(200)
+                        .insert_header("x-goog-upload-status", "final")
+                        .insert_header("x-goog-upload-size-received", "4")
+                        .set_body_json(json!({"file": {"name": "files/demo", "state": "ACTIVE"}})),
+                ),
+            ),
+            (
+                "0123456789abcdefXYZ",
+                ResponseTemplate::new(503),
+                Some(
+                    ResponseTemplate::new(200)
+                        .insert_header("x-goog-upload-status", "active")
+                        .insert_header("x-goog-upload-size-received", "17"),
+                ),
+            ),
+        ] {
+            let server = MockServer::start().await;
+            let mut tmp = NamedTempFile::new().unwrap();
+            tmp.write_all(contents.as_bytes()).unwrap();
+            tmp.flush().unwrap();
+            Mock::given(method("POST"))
+                .and(path("/upload/v1beta/files"))
+                .respond_with(
+                    ResponseTemplate::new(200)
+                        .insert_header("x-goog-upload-url", "/upload-session/invalid-offset"),
+                )
+                .expect(1)
+                .mount(&server)
+                .await;
+            Mock::given(method("POST"))
+                .and(path("/upload-session/invalid-offset"))
+                .and(header("x-goog-upload-offset", "0"))
+                .respond_with(chunk_response)
+                .expect(1)
+                .mount(&server)
+                .await;
+            if let Some(response) = query_response {
+                Mock::given(method("POST"))
+                    .and(path("/upload-session/invalid-offset"))
+                    .and(header("x-goog-upload-command", "query"))
+                    .respond_with(response)
+                    .expect(1)
+                    .mount(&server)
+                    .await;
+            }
+            let mut events = Vec::new();
+            let result = upload_file(
+                &mock_gemini(&server.uri()),
+                &auth(),
+                tmp.path().to_str().unwrap(),
+                "text/plain",
+                "demo.txt",
+                &CancelToken::new(),
+                |event| events.push(event),
+            )
+            .await;
+            assert!(matches!(result, Err(CoreError::Parse { .. })));
+            assert!(!events.iter().any(|event| matches!(event, FfiUploadEvent::Done { .. })));
         }
     }
 
