@@ -3,7 +3,6 @@ import java.util.Properties
 
 plugins {
     alias(libs.plugins.android.application)
-    alias(libs.plugins.android.builtin.kotlin)
     alias(libs.plugins.kotlin.compose)
     alias(libs.plugins.ksp)
     alias(libs.plugins.hilt.android)
@@ -124,14 +123,10 @@ kotlin {
     }
 }
 
-hilt {
-    // Task agregasi deps Hilt gagal di worker classpath
-    // (NoSuchMethodError ClassName.canonicalName — dagger#4976 dkk.)
-    // pada kombinasi Hilt 2.56.2 + KSP2 + Gradle 8.14.
-    // Agregasi via classpath annotation processing tetap berfungsi
-    // untuk arsitektur satu modul aplikasi ini. Lihat DECISIONS D15.
-    enableAggregatingTask = false
-}
+// hilt { enableAggregatingTask = false } (D15) dicabut pada langkah final
+// #29: kegagalan task agregasi Hilt 2.56.2 (dagger#4976) terjadi di
+// Gradle 8.14; stack kini AGP 9.5/Gradle 9.6/KSP 2.3.16 dan CI PR
+// langkah-final memverifikasi task agregasi kembali hijau. Lihat D51.
 
 // Runtime Android Robolectric dipin & diresolve lewat Gradle; tes berjalan offline
 // tanpa unduhan runtime dari Maven Central saat tes (Issue #47). Artefak masuk
