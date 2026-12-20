@@ -1,3 +1,5 @@
+> **Koreksi audit terkini:** tanda centang T-06/T-07/T-18/T-19 di bawah mencatat pekerjaan historis, bukan bukti bahwa codec benar-benar lossless, Markdown worst-case non-kuadratik, audit baseline kini bersih, atau evaluasi final selesai. Lihat `EVALUASI_MASTER_PROMPT_TERKINI.md`. PR #317 dan #320 menutup sebagian kehilangan data codec; audit `stopSequences`, thinking, system instruction dan chunks/parts masih terbuka.
+
 # Backlog — Agen Rust
 
 ## Tindak lanjut audit terkini (terbuka)
