@@ -5,6 +5,7 @@
 - [ ] Audit setiap subbutir master prompt dengan bukti primer dan dua putaran audit bersih setelah perbaikan.
 - [x] Hindari pemindaian ulang newline pada baris panjang, dengan tes potongan UTF-8 dan referensi retroaktif (#247).
 - [x] Hindari parse ulang paragraf awal sederhana: ASCII (#257), Unicode (#266), dan tanda baca yang dibatasi (#269), dengan tes property tiap prefix dan fallback.
+- [x] Hindari parse ulang fence awal sederhana tanpa info string untuk subset body terbatas (#279), dengan uji setiap prefix dan fallback.
 - [ ] Tangani biaya parse ulang pending panjang untuk markup/karakter di luar jalur sederhana serta biaya penyalinan snapshot; ukur keduanya terpisah dan kaji API delta kompatibel lewat B.6 bila diperlukan.
 - [x] Uji pembatalan kolektor, callback terlambat dan teks yang sudah dikonsumsi dengan fake native bridge (#248).
 - [ ] Putuskan perbedaan literal pembatalan Flow/`CoreError.Cancelled(partialText)` tanpa melanggar structured concurrency; tes fake tidak membuktikan penyelamatan teks yang belum dikonsumsi.
