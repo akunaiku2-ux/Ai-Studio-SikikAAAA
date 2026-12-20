@@ -1,5 +1,16 @@
 # Evaluasi menyeluruh persyaratan master prompt — Agen 3/UI
 
+## Pembaruan bukti setelah baseline historis
+
+Pembanding tabel di bawah tetap `77504449…`; bagian ini memperbarui sebagian status yang berubah, **bukan audit penuh baru** dan tidak menghapus keterbatasan di tabel. Status lintas agen merujuk PR/issue yang disebut, bukan bukti setiap kombinasi runtime.
+
+- **Build/Treaty:** #303 memigrasikan `:ui` dan `:designsystem` ke built-in Kotlin per amandemen 0005; langkah global Platform pada #29 kini sudah masuk main, tetapi issue koordinasi #29 masih terbuka pada pemeriksaan ini. CI UI dan APK #303 lulus; emulator smoke PR bersifat dispatch-only dan dilewati.
+- **Templat:** amandemen 0004 dan #267–#268 menambah konsumsi revisi serta fake kondisional. Platform #292 menangani revisi hapus/non-bawaan yang sebelumnya dicatat pada #276, dengan tes Room; #276 sudah ditutup. Snapshot editor serta guard konflik diuji pada Compose, **bukan** bukti perangkat atau batas Bundle (#252).
+- **Chat:** amandemen 0006 serta Platform #296 dan UI #298/#300 mengganti pencocokan konten dengan token submisi; #304 menjaga draf yang diedit kembali walau teksnya sama. #315/#319 menyimpan metadata korelasi terbatas dan memvalidasi marker saat simulated saved-state recreation. Tidak ada jaminan exactly-once generasi server, rollback, seluruh jalur navigasi, ukuran draf, atau process death perangkat; #307 tetap terbuka.
+- **Live:** #290 memvalidasi ulang pengaturan saat hasil izin tiba; #293 membatasi state/operasi Live ke akun aktif yang teramati. Ini bukan bukti dialog izin OS, audio/kamera, layanan Gemini atau interupsi end-to-end (#176).
+- **Keandalan CI:** UI checks #319 awalnya gagal pada `MediaMultipleResultsTest` timeout, dan lulus pada rerun job `156111404703`; build APK lulus. Akar penyebab belum ditetapkan dan #236 tetap terbuka. Kelulusan rerun tidak menjadikan rangkaian tes stabil atau membuktikan galeri perangkat.
+- **DoD:** navigasi/ViewModel, referensi visual, golden seluruh layar, aksesibilitas/dynamic color, performa, semua fake, verifikasi perangkat, serta dua audit penuh berturut-turut tanpa temuan tetap memerlukan pekerjaan/bukti sebagaimana diuraikan di bawah. Tidak ada klaim final atau dua audit bersih pada pembaruan ini.
+
 ## Kesimpulan dan batas evaluasi
 
 **DoD C.11 belum terpenuhi.** Ada implementasi substansial, integrasi dan tes otomatis, tetapi arsitektur, fake, riset visual, aksesibilitas, performa dan verifikasi perangkat masih memiliki kekurangan. Ini adalah evaluasi **seluruh kelompok persyaratan prompt**, bukan klaim bahwa setiap baris kode atau semua kombinasi runtime telah dibuktikan benar. Tidak ada dua audit penuh berturut-turut tanpa temuan; dokumen ini tidak dihitung sebagai salah satunya. Laporan historis lain dapat memuat keadaan yang sudah berubah; gunakan baseline dan bukti di sini untuk status perbandingan ini.
