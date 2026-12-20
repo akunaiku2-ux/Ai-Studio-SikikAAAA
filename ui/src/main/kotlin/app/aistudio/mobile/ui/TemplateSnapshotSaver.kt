@@ -14,6 +14,7 @@ internal val TemplateSnapshotSaver = Saver<PromptTemplate?, Bundle>(
     save = { template -> Bundle().apply {
         if (template != null) {
             putString("id", template.id)
+            putLong("revision", template.revision)
             putString("title", template.title)
             putString("category", template.category)
             putString("system", template.systemInstruction)
@@ -62,6 +63,7 @@ internal val TemplateSnapshotSaver = Saver<PromptTemplate?, Bundle>(
                     responseMimeType = saved.getString("mime"), responseSchemaJson = saved.getString("schema"),
                     safety = categories.zip(thresholds) { category, threshold -> SafetySetting(category, threshold) },
                 ),
+                revision = if (saved.containsKey("revision")) saved.getLong("revision") else 0L,
             )
         }.getOrNull()
     },

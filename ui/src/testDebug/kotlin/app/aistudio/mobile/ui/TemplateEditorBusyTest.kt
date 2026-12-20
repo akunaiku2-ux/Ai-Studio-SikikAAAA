@@ -11,6 +11,7 @@ import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performTextInput
 import app.aistudio.mobile.contract.CoreError
 import app.aistudio.mobile.contract.PromptTemplate
+import app.aistudio.mobile.contract.TemplateSaveResult
 import app.aistudio.mobile.contract.TemplateRepository
 import app.aistudio.mobile.contract.UiDependencies
 import kotlinx.coroutines.CompletableDeferred
@@ -33,7 +34,7 @@ class TemplateEditorBusyTest {
         val result = CompletableDeferred<Unit>()
         val deps = object : UiDependencies by base {
             override val templates = object : TemplateRepository by base.templates {
-                override suspend fun save(t: PromptTemplate) { result.await() }
+                override suspend fun saveIfUnchanged(expected: PromptTemplate): TemplateSaveResult { result.await(); return TemplateSaveResult.Saved(expected) }
             }
         }
         compose.setContent { PromptTemplatesScreen(deps, onBack = {}, openChat = {}) }
