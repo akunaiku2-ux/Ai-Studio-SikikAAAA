@@ -24,6 +24,10 @@ pub struct MarkdownLexer {
     // A conservative fast path for an initial plain paragraph only. Once Markdown
     // syntax or a newline arrives, permanently fall back to the full parser.
     plain_ineligible: bool,
+    // Initial unindented, language-free backtick fence. 0..=3 matches the
+    // opening bytes, 4 is its body, 5 permanently falls back to the parser.
+    simple_fence_state: u8,
+    simple_fence_line_start: bool,
     scan_pos: usize,
     // Start searching here on the next append; scan_pos still marks the start of the
     // incomplete line so it can be interpreted in full once a newline arrives.
@@ -50,6 +54,22 @@ impl MarkdownLexer {
 
     pub fn append(&mut self, chunk: &str) -> Vec<FfiMdBlock> {
         if !chunk.is_empty() {
+            for ch in chunk.chars() {
+                match self.simple_fence_state {
+                    0..=3 if ch == ['`', '`', '`', '\n'][self.simple_fence_state as usize] => {
+                        self.simple_fence_state += 1;
+                        if self.simple_fence_state == 4 {
+                            self.simple_fence_line_start = true;
+                        }
+                    }
+                    4 if !matches!(ch, '`' | '\r' | '\0')
+                        && !(self.simple_fence_line_start && matches!(ch, ' ' | '\t')) =>
+                    {
+                        self.simple_fence_line_start = ch == '\n';
+                    }
+                    _ => self.simple_fence_state = 5,
+                }
+            }
             if self.pending.is_empty() && !chunk.chars().next().is_some_and(char::is_alphabetic) {
                 self.plain_ineligible = true;
             }
@@ -61,7 +81,13 @@ impl MarkdownLexer {
         }
         let mut snapshot = self.committed_blocks.clone();
         if !self.pending.is_empty() {
-            if !self.plain_ineligible {
+            if self.simple_fence_state == 4 {
+                snapshot.push(FfiMdBlock::CodeBlock {
+                    language: None,
+                    code: self.pending[4..].to_owned(),
+                    closed: false,
+                });
+            } else if !self.plain_ineligible {
                 let text = self.pending.trim_end_matches(' ');
                 snapshot.push(FfiMdBlock::Paragraph {
                     inlines: vec![FfiMdInline::Text {
@@ -80,6 +106,8 @@ impl MarkdownLexer {
     }
 
     pub fn finish(&mut self) -> Vec<FfiMdBlock> {
+        // A subsequent append is no longer the beginning of the document.
+        self.simple_fence_state = 5;
         if !self.pending.is_empty() {
             self.advance_scanner(true);
             let tail = std::mem::take(&mut self.pending);
@@ -1006,6 +1034,52 @@ mod tests {
     }
 
     #[test]
+    fn simple_unclosed_fence_matches_each_snapshot_and_closing_fallback() {
+        for doc in [
+            "```\nHello world\nsecond line\n```\nAfter",
+            "```\n\nUnicode 🌏 and tabs\t here\n```",
+            "```\ncontent with `inline` backticks\n```",
+            "```\n   \nindented blank line\n```",
+            "```\n  indented text\n```",
+            "```rust\nnot the simple fence\n```",
+            "```\nline with carriage\r\n```",
+        ] {
+            let mut lexer = MarkdownLexer::new();
+            let mut prefix = String::new();
+            for ch in doc.chars() {
+                prefix.push(ch);
+                assert_eq!(
+                    lexer.append(&ch.to_string()),
+                    parse_markdown(&prefix),
+                    "{prefix:?}"
+                );
+            }
+            assert_eq!(lexer.finish(), parse_markdown(doc));
+        }
+    }
+
+    #[test]
+    fn simple_unclosed_fence_avoids_reparsing_each_character() {
+        let mut lexer = MarkdownLexer::new();
+        lexer.append("```\n");
+        let initial = lexer.total_bytes_parsed;
+        let mut doc = String::from("```\n");
+        for _ in 0..1_024 {
+            doc.push('a');
+            lexer.append("a");
+        }
+        assert_eq!(lexer.total_bytes_parsed, initial);
+        assert_eq!(lexer.append("\n"), parse_markdown(&(doc.clone() + "\n")));
+        doc.push('\n');
+        assert_eq!(lexer.finish(), parse_markdown(&doc));
+        assert_eq!(lexer.append("More"), {
+            let mut expected = parse_markdown(&doc);
+            expected.extend(parse_markdown("More"));
+            expected
+        });
+    }
+
+    #[test]
     fn newline_search_only_scans_new_bytes_of_a_long_incomplete_line() {
         let mut lexer = MarkdownLexer::new();
         let chunk = "🌍";
@@ -1299,6 +1373,29 @@ mod tests {
                 prop_assert_eq!(lexer.append(&c.to_string()), parse_markdown(&doc));
             }
             prop_assert_eq!(lexer.total_bytes_parsed, 0);
+            doc.push_str(suffix);
+            prop_assert_eq!(lexer.append(suffix), parse_markdown(&doc));
+            prop_assert_eq!(lexer.finish(), parse_markdown(&doc));
+        }
+
+        #[test]
+        fn simple_fence_matches_full_parser_for_random_unicode_prefixes(
+            chars in prop::collection::vec(
+                any::<char>().prop_filter("excluded fence, carriage return and NUL", |c| !matches!(c, '`' | '\r' | '\0')),
+                0..60,
+            ),
+            suffix in prop_oneof![Just("```"), Just("\n```\nAfter"), Just("\r\ntext")],
+        ) {
+            let mut lexer = MarkdownLexer::new();
+            let mut doc = String::from("```\n");
+            prop_assert_eq!(lexer.append(&doc), parse_markdown(&doc));
+            for ch in chars {
+                doc.push(ch);
+                prop_assert_eq!(lexer.append(&ch.to_string()), parse_markdown(&doc));
+            }
+            if lexer.simple_fence_state == 4 {
+                prop_assert_eq!(lexer.total_bytes_parsed, 0);
+            }
             doc.push_str(suffix);
             prop_assert_eq!(lexer.append(suffix), parse_markdown(&doc));
             prop_assert_eq!(lexer.finish(), parse_markdown(&doc));
