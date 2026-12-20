@@ -57,4 +57,45 @@ class MarkdownSnapshotTest {
         assertEquals(result("partial response"), renderer.render("partial response", false))
         assertEquals(listOf("partial response"), service.chunks)
     }
+    @Test fun unexpectedFailureAtAnyParserStageFallsBackAndStartsFresh() {
+        for (stage in listOf("create", "append", "finish")) {
+            var failing = true
+            var streams = 0
+            val service = object : MarkdownService {
+                override fun newStream(): MarkdownStream {
+                    if (failing && stage == "create") throw IllegalStateException("native unavailable")
+                    streams++
+                    var text = ""
+                    return object : MarkdownStream {
+                        override fun append(chunk: String): List<MdBlock> {
+                            text += chunk
+                            if (failing && stage == "append") throw IllegalStateException("parser failed")
+                            return result(text)
+                        }
+                        override fun finish(): List<MdBlock> {
+                            if (failing && stage == "finish") throw IllegalStateException("parser failed")
+                            return result(text)
+                        }
+                    }
+                }
+            }
+            val renderer = MarkdownSnapshot(service)
+            assertEquals(result("first"), renderer.render("first", false))
+            failing = false
+            assertEquals(result("second"), renderer.render("second", false))
+            assertEquals(if (stage == "create") 1 else 2, streams)
+        }
+    }
+
+    @Test fun parserCancellationIsNotConvertedToText() {
+        val service = object : MarkdownService {
+            override fun newStream(): MarkdownStream = throw kotlinx.coroutines.CancellationException("cancelled")
+        }
+        try {
+            MarkdownSnapshot(service).render("text", true)
+            fail("Cancellation must propagate")
+        } catch (_: kotlinx.coroutines.CancellationException) {
+            // Expected: never turn cancellation into successful output.
+        }
+    }
 }
