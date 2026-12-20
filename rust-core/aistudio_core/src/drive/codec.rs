@@ -1018,7 +1018,10 @@ fn serialize_chunk(chunk: &FfiStudioChunk, mut obj: Map<String, Value>) -> Map<S
     // Unknown roles fall back to user in the typed model. An explicit typed
     // role different from that fallback replaces the raw value.
     let preserve_role = obj.get("role").is_some_and(|raw| {
-        let fallback = raw.as_str().map(normalize_role).unwrap_or_else(|| "user".to_owned());
+        let fallback = raw
+            .as_str()
+            .map(normalize_role)
+            .unwrap_or_else(|| "user".to_owned());
         chunk.role == fallback
     });
     if !preserve_role {
@@ -1392,7 +1395,11 @@ mod tests {
 
     #[test]
     fn preserves_unknown_chunk_scalars_and_non_array_parts_with_typed_edits() {
-        for role in [json!("future-agent"), json!({"future": "role"}), json!(null)] {
+        for role in [
+            json!("future-agent"),
+            json!({"future": "role"}),
+            json!(null),
+        ] {
             let raw = json!({"chunkedPrompt": {"chunks": [{
                 "role": role, "text": {"future": "text"}, "isThought": "auto",
                 "parts": {"future": [1, 2]}, "other": "keep"
@@ -1405,7 +1412,10 @@ mod tests {
             assert!(chunk.parts.is_empty());
             let output = serialize_prompt_json(&parsed).unwrap();
             let value: Value = serde_json::from_str(&output).unwrap();
-            assert_eq!(value["chunkedPrompt"]["chunks"][0], raw["chunkedPrompt"]["chunks"][0]);
+            assert_eq!(
+                value["chunkedPrompt"]["chunks"][0],
+                raw["chunkedPrompt"]["chunks"][0]
+            );
             assert_eq!(parse_prompt_json(&output).unwrap(), parsed);
 
             parsed.chunks[0].role = "model".to_owned();
@@ -1431,7 +1441,10 @@ mod tests {
         let raw = json!({"chunkedPrompt": {"chunks": [{"thought": {"future": true}}]}});
         let parsed = parse_prompt_json(&raw.to_string()).unwrap();
         let output: Value = serde_json::from_str(&serialize_prompt_json(&parsed).unwrap()).unwrap();
-        assert_eq!(output["chunkedPrompt"]["chunks"][0]["thought"], raw["chunkedPrompt"]["chunks"][0]["thought"]);
+        assert_eq!(
+            output["chunkedPrompt"]["chunks"][0]["thought"],
+            raw["chunkedPrompt"]["chunks"][0]["thought"]
+        );
     }
 
     #[test]
