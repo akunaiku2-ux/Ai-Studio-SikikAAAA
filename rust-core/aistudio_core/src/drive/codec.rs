@@ -1079,17 +1079,27 @@ mod tests {
         assert_eq!(parsed.settings.stop_sequences, vec!["one", "two"]);
         let serialized = serialize_prompt_json(&parsed).unwrap();
         let output: Value = serde_json::from_str(&serialized).unwrap();
-        assert_eq!(output["runSettings"]["stopSequences"], raw["runSettings"]["stopSequences"]);
+        assert_eq!(
+            output["runSettings"]["stopSequences"],
+            raw["runSettings"]["stopSequences"]
+        );
         assert_eq!(parse_prompt_json(&serialized).unwrap(), parsed);
 
-        parsed.settings.stop_sequences = vec!["new".to_owned(), "one".to_owned(), "last".to_owned()];
+        parsed.settings.stop_sequences =
+            vec!["new".to_owned(), "one".to_owned(), "last".to_owned()];
         let output: Value = serde_json::from_str(&serialize_prompt_json(&parsed).unwrap()).unwrap();
-        assert_eq!(output["runSettings"]["stopSequences"], json!([
-            {"future": true}, "new", 7, "one", null, "last"
-        ]));
+        assert_eq!(
+            output["runSettings"]["stopSequences"],
+            json!([
+                {"future": true}, "new", 7, "one", null, "last"
+            ])
+        );
         parsed.settings.stop_sequences.clear();
         let output: Value = serde_json::from_str(&serialize_prompt_json(&parsed).unwrap()).unwrap();
-        assert_eq!(output["runSettings"]["stopSequences"], json!([{"future": true}, 7, null]));
+        assert_eq!(
+            output["runSettings"]["stopSequences"],
+            json!([{"future": true}, 7, null])
+        );
     }
 
     #[test]
@@ -1098,7 +1108,10 @@ mod tests {
         let mut parsed = parse_prompt_json(&raw.to_string()).unwrap();
         assert!(parsed.settings.stop_sequences.is_empty());
         let output: Value = serde_json::from_str(&serialize_prompt_json(&parsed).unwrap()).unwrap();
-        assert_eq!(output["runSettings"]["stopSequences"], raw["runSettings"]["stopSequences"]);
+        assert_eq!(
+            output["runSettings"]["stopSequences"],
+            raw["runSettings"]["stopSequences"]
+        );
         parsed.settings.stop_sequences.push("stop".to_owned());
         let output: Value = serde_json::from_str(&serialize_prompt_json(&parsed).unwrap()).unwrap();
         assert_eq!(output["runSettings"]["stopSequences"], json!(["stop"]));
