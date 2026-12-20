@@ -123,10 +123,14 @@ kotlin {
     }
 }
 
-// hilt { enableAggregatingTask = false } (D15) dicabut pada langkah final
-// #29: kegagalan task agregasi Hilt 2.56.2 (dagger#4976) terjadi di
-// Gradle 8.14; stack kini AGP 9.5/Gradle 9.6/KSP 2.3.16 dan CI PR
-// langkah-final memverifikasi task agregasi kembali hijau. Lihat D51.
+// Langkah final #29 (treaty 0005) + nilai ulang D15:
+// - Hilt dinaikkan 2.56.2 -> 2.60.1: rilis pertama yang mendukung AGP 9
+//   new DSL (plugin lama gagal "Android BaseExtension not found" saat
+//   android.newDsl=false dicabut; dagger#4944/#5083). 2.60.1 mensyaratkan
+//   AGP >= 9.0 + Gradle >= 9.1 — stack kini AGP 9.5.3/Gradle 9.6.0.
+// - Blok hilt { enableAggregatingTask = false } (D15, dagger#4976 di
+//   Gradle 8.14) dicabut: CI PR langkah-final memverifikasi task
+//   agregasi Hilt 2.60.1 hijau di stack baru. Lihat DECISIONS D51.
 
 // Runtime Android Robolectric dipin & diresolve lewat Gradle; tes berjalan offline
 // tanpa unduhan runtime dari Maven Central saat tes (Issue #47). Artefak masuk
