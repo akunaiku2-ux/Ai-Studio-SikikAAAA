@@ -54,6 +54,17 @@ internal fun AttachmentPicker(
     // until it returns so a late result cannot land on an already-sent draft.
     var pendingPicker by rememberSaveable { mutableStateOf<String?>(null) }
     SideEffect { onBusy(pendingPicker != null || job != null) }
+    // A pending value restored without a launch in this composition/process
+    // means its result was lost across process death (the platform never
+    // redelivered it): the composer would otherwise stay locked forever.
+    // Offer an explicit recovery instead of guessing — clearing the pending
+    // kind also makes any late stale callback mismatch and be ignored, so an
+    // old callback can never be accepted as a new request (Issue #335).
+    var pickerLaunchedHere by remember { mutableStateOf(false) }
+    var showPickerRecovery by remember { mutableStateOf(false) }
+    LaunchedEffect(Unit) {
+        if (pendingPicker != null && !pickerLaunchedHere) showPickerRecovery = true
+    }
 
     fun upload(source: AttachmentSource) {
         if (job != null) return
@@ -115,6 +126,8 @@ internal fun AttachmentPicker(
     fun launchPicker(kind: String, failure: Int, launch: () -> Unit) {
         if (pendingPicker != null || job != null || !enabled) return
         pendingPicker = kind
+        pickerLaunchedHere = true
+        showPickerRecovery = false
         onBusy(true)
         try { launch() }
         catch (_: android.content.ActivityNotFoundException) { pendingPicker = null; onBusy(false); error = failure }
@@ -131,6 +144,14 @@ internal fun AttachmentPicker(
             if (job != null) TextButton(onClick = { job?.cancel() }) {
                 Text(stringResource(R.string.attachment_cancel))
             }
+        }
+        if (showPickerRecovery && pendingPicker != null) {
+            TextButton(onClick = {
+                pendingPicker = null
+                showPickerRecovery = false
+                error = null
+                onBusy(job != null)
+            }) { Text(stringResource(R.string.attachment_picker_recover)) }
         }
         if (job != null) {
             StudioProgress(Modifier.fillMaxWidth(), fraction = progress)
