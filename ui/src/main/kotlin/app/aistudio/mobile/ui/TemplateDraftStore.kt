@@ -14,7 +14,7 @@ internal data class TemplateDraftData(
     val prompt: String,
 )
 
-internal enum class DraftWriteResult { SAVED, SUPERSEDED, TOO_LARGE, CONFLICT, FAILED }
+internal enum class DraftWriteResult { SAVED, SUPERSEDED, TOO_LARGE, CONFLICT, REVOKED, FAILED }
 
 /**
  * Penyimpanan durable draf editor templat (Issue #252): satu file JSON
@@ -68,8 +68,11 @@ internal class TemplateDraftStore(
         baselineRevision: Long,
         draft: TemplateDraftData,
         writeStamp: Long = -1L,
+        lease: Long? = acquireWriteLease(accountId),
     ): DraftWriteResult = synchronized(lock) {
         try {
+            val gate = accountGate(accountId)
+            if (lease == null || gate.signOuts != 0 || lease != gate.generation) return@synchronized DraftWriteResult.REVOKED
             val file = draftFile(accountId, templateId)
             val stamp = if (writeStamp < 0) System.nanoTime() else writeStamp
             val path = file.absolutePath
@@ -114,6 +117,36 @@ internal class TemplateDraftStore(
             }
         }
     }
+
+    /** Capture once when an editor opens; old editors cannot write after sign-out. */
+    fun acquireWriteLease(accountId: String): Long? = synchronized(lock) {
+        accountGate(accountId).let { if (it.signOuts == 0) it.generation else null }
+    }
+
+    /** Block new writes and invalidate every previously issued editor lease. */
+    fun beginSignOut(accountId: String) = synchronized(lock) {
+        accountGate(accountId).apply { generation++; signOuts++ }
+        Unit
+    }
+
+    /** Release the gate even on failure; erase only after confirmed sign-out. */
+    fun finishSignOut(accountId: String, signedOut: Boolean): Boolean = synchronized(lock) {
+        val gate = accountGate(accountId)
+        check(gate.signOuts > 0)
+        try {
+            if (!signedOut) true else {
+                val dir = accountDir(accountId)
+                val removed = !dir.exists() || dir.deleteRecursively()
+                if (removed) writeStamps.keys.retainAll { !it.startsWith(dir.absolutePath + File.separator) }
+                removed
+            }
+        } finally {
+            gate.signOuts--
+        }
+    }
+
+    private fun accountGate(accountId: String): AccountGate =
+        accountGates.getOrPut(accountDir(accountId).absolutePath) { AccountGate() }
 
     fun deleteAccount(accountId: String) {
         synchronized(lock) {
@@ -189,7 +222,9 @@ internal class TemplateDraftStore(
         // Screens may create different store instances for the same files. Share
         // the lock and ordering markers within this process so an old editor
         // cannot overwrite or resurrect a newer editor's work after disposal.
+        data class AccountGate(var generation: Long = 0, var signOuts: Int = 0)
         val lock = Any()
+        val accountGates = mutableMapOf<String, AccountGate>()
         val writeStamps = mutableMapOf<String, Long>()
         const val ROOT_DIR = "template-drafts"
         const val MAX_DRAFT_BYTES = 16L * 1024 * 1024

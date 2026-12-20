@@ -280,6 +280,11 @@ private fun TemplateEditor(
     var prompt by remember(templateId, accountId) { mutableStateOf(initialDraft.prompt) }
     val store = draftStore
     val ownerAccount = accountId
+    // Capture the account generation when this editor is created, not at write
+    // time: a disposed old editor cannot regain permission after sign-out.
+    val draftLease = remember(store, ownerAccount) {
+        if (store != null && ownerAccount != null) store.acquireWriteLease(ownerAccount) else null
+    }
     var draftWriteError by remember(templateId, accountId) { mutableStateOf<DraftWriteResult?>(null) }
     var draftWriteRetry by remember(templateId, accountId) { mutableIntStateOf(0) }
     // Tulis terdebounce saat mengetik (menutup process-death di tengah edit)…
@@ -294,7 +299,7 @@ private fun TemplateEditor(
                 store.save(
                     ownerAccount, templateId, baselineRevision,
                     TemplateDraftData(values[0], values[1], values[2], values[3]),
-                    writeStamp = stamp,
+                    writeStamp = stamp, lease = draftLease,
                 )
             }
             if (result != DraftWriteResult.SUPERSEDED) {
@@ -314,7 +319,7 @@ private fun TemplateEditor(
                     store.save(
                         ownerAccount, templateId, baselineRevision,
                         TemplateDraftData(title, category, system, prompt),
-                        writeStamp = System.nanoTime(),
+                        writeStamp = System.nanoTime(), lease = draftLease,
                     )
                 }
             }
