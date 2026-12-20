@@ -72,6 +72,7 @@
     <string name="run_save">Simpan</string>
     <string name="attachment_add">Tambah lampiran</string>
     <string name="attachment_cancel">Batalkan unggahan</string>
+    <string name="attachment_picker_recover">Batalkan picker yang tertunda</string>
     <string name="attachment_gallery">Galeri</string>
     <string name="attachment_document">PDF, dokumen, atau kode</string>
     <string name="attachment_audio">Audio</string>
@@ -263,4 +264,7 @@
     <string name="message_edit_changed">Pesan asal telah berubah. Tutup editor dan buka lagi untuk meninjau versi terbaru.</string>
     <string name="live_setup_changed">Pengaturan Live atau model berubah saat meminta izin. Tinjau pilihan lalu coba lagi.</string>
     <string name="copy_failure">Tidak dapat menyalin ke papan klip. Coba lagi.</string>
+    <string name="templates_draft_too_large">Draf terlalu besar untuk disimpan di perangkat. Kurangi isi atau simpan templat.</string>
+    <string name="templates_draft_write_failure">Draf belum tersimpan di perangkat. Simpan templat atau coba lagi.</string>
+    <string name="templates_draft_retry">Coba simpan draf lagi</string>
 </resources>
