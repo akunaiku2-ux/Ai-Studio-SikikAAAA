@@ -583,9 +583,7 @@ fn parse_system_instruction(val: Value) -> (Option<String>, Map<String, Value>) 
             let text_direct = if text_from_parts.is_some() {
                 None
             } else {
-                take_parsed_field(&mut obj, "text", |v| {
-                    v.as_str().map(ToOwned::to_owned)
-                })
+                take_parsed_field(&mut obj, "text", |v| v.as_str().map(ToOwned::to_owned))
             };
             let text = text_from_parts.or(text_direct).filter(|s| !s.is_empty());
             (text, obj)
@@ -1100,7 +1098,10 @@ mod tests {
         assert_eq!(parsed.system_instruction, None);
         let output = serialize_prompt_json(&parsed).unwrap();
         let value: Value = serde_json::from_str(&output).unwrap();
-        assert_eq!(value["systemInstruction"]["text"], raw["systemInstruction"]["text"]);
+        assert_eq!(
+            value["systemInstruction"]["text"],
+            raw["systemInstruction"]["text"]
+        );
         assert_eq!(parse_prompt_json(&output).unwrap(), parsed);
     }
 
