@@ -7,7 +7,7 @@ import org.junit.Test
 
 class SubmittedDraftTest {
     private val file = PendingAttachment("attachment", "photo", Part.FileData("image/png", "file-uri"))
-    private val sent = SubmittedDraft("hello", listOf(file), "session", "token-new")
+    private val sent = SubmittedDraft("hello", listOf(file), "session", "token-new", 0L)
     private fun message(token: String?, session: String = "session", role: String = "user") =
         ChatMessage("id", session, role, listOf(file.part, Part.Text("hello")), null, emptyList(), 1, clientSubmissionId = token)
 

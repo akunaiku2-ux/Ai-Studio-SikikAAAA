@@ -304,6 +304,9 @@ private fun ColumnScope.ActiveChat(
     val sendInteraction = remember { MutableInteractionSource() }
     val stopInteraction = remember { MutableInteractionSource() }
     var draft by rememberSaveable { mutableStateOf<String?>(null) }
+    // Value equality alone cannot distinguish a new edit that happens to return
+    // to the submitted text while its acknowledgment is delayed.
+    var draftEditVersion by remember { mutableLongStateOf(0L) }
     var draftLoadError by remember { mutableStateOf<Int?>(null) }
     var draftLoading by remember { mutableStateOf(false) }
     var timeline by remember { mutableStateOf(ChatTimeline()) }
@@ -336,7 +339,7 @@ private fun ColumnScope.ActiveChat(
     fun acknowledge(message: ChatMessage) {
         val submitted = awaitingSend ?: return
         if (submitted.matches(message)) {
-            if (draft == submitted.text) draft = ""
+            if (draftEditVersion == submitted.editVersion && draft == submitted.text) draft = ""
             val sentIds = submitted.files.map { it.id }.toSet()
             attachments = attachments.filterNot { it.id in sentIds }
             awaitingSend = null
@@ -437,7 +440,7 @@ private fun ColumnScope.ActiveChat(
         fault = null
         timeline = timeline.copy(error = null)
         if (sentDraft != null) {
-            awaitingSend = SubmittedDraft(sentDraft, sentFiles, sessionId, requireNotNull(submissionId))
+            awaitingSend = SubmittedDraft(sentDraft, sentFiles, sessionId, requireNotNull(submissionId), draftEditVersion)
         }
         operation = scope.launch(start = kotlinx.coroutines.CoroutineStart.LAZY) {
             try {
@@ -522,7 +525,9 @@ private fun ColumnScope.ActiveChat(
         }
     }
     Row(Modifier.fillMaxWidth().padding(12.dp), verticalAlignment = Alignment.CenterVertically) {
-        OutlinedTextField(draft.orEmpty(), { draft = it }, Modifier.weight(1f), enabled = draft != null,
+        OutlinedTextField(draft.orEmpty(), { next ->
+            if (next != draft) { draftEditVersion++; draft = next }
+        }, Modifier.weight(1f), enabled = draft != null,
             maxLines = 5, label = { Text(stringResource(R.string.composer_hint)) })
         if (operation != null || stopping) {
             Button(enabled = !stopping, interactionSource = stopInteraction, onClick = {
