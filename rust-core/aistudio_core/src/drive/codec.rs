@@ -210,7 +210,9 @@ pub fn serialize_prompt_json(prompt: &FfiStudioPrompt) -> CoreResult<String> {
     );
     if let Some(raw) = env.remove(ENV_RAW_SYSTEM_INSTRUCTION) {
         let value = match raw {
-            Value::String(_) => Value::String(prompt.system_instruction.clone().unwrap_or_default()),
+            Value::String(_) => {
+                Value::String(prompt.system_instruction.clone().unwrap_or_default())
+            }
             other if prompt.system_instruction.is_none() => other,
             _ => {
                 return Err(CoreError::BadRequest {
@@ -2351,7 +2353,8 @@ mod tests {
             ));
         }
         for text in ["", "hello"] {
-            let mut parsed = parse_prompt_json(&json!({"systemInstruction": text}).to_string()).unwrap();
+            let mut parsed =
+                parse_prompt_json(&json!({"systemInstruction": text}).to_string()).unwrap();
             let output: Value =
                 serde_json::from_str(&serialize_prompt_json(&parsed).unwrap()).unwrap();
             assert_eq!(output["systemInstruction"], text);
