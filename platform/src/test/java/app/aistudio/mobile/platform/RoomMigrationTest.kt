@@ -237,6 +237,14 @@ class RoomMigrationTest {
         const val V4_TOMBSTONES =
             "CREATE TABLE IF NOT EXISTS `template_tombstones` (`accountId` TEXT NOT NULL, " +
                 "`templateId` TEXT NOT NULL, PRIMARY KEY(`accountId`, `templateId`))"
+
+        // DDL v5 persis dari skema terekspor 5.json (createSql chat_messages).
+        const val SCHEMA_V5 = 5
+        const val V5_CHAT_MESSAGES =
+            "CREATE TABLE IF NOT EXISTS `chat_messages` (`id` TEXT NOT NULL, `sessionId` TEXT NOT NULL, " +
+                "`accountId` TEXT NOT NULL, `role` TEXT NOT NULL, `parts` TEXT NOT NULL, `usage` TEXT, " +
+                "`citations` TEXT NOT NULL, `createdAtMillis` INTEGER NOT NULL, `isStreaming` INTEGER NOT NULL, " +
+                "PRIMARY KEY(`id`))"
     }
 
     /**
@@ -283,5 +291,46 @@ class RoomMigrationTest {
             helper.close()
             context.deleteDatabase(DB_NAME)
         }
+
     }
+    /**
+     * Migrasi Room v5 -> v6 (Issue #283/D50, amandemen 0006): kolom token
+     * submisi klien ditambahkan ke chat_messages — baris lama null dan utuh.
+     */
+    @Test
+    fun migration5to6_addsClientSubmissionIdColumn() {
+        val context = ApplicationProvider.getApplicationContext<Context>()
+        context.deleteDatabase(DB_NAME)
+        val helper = FrameworkSQLiteOpenHelperFactory().create(
+            SupportSQLiteOpenHelper.Configuration.builder(context)
+                .name(DB_NAME)
+                .callback(object : SupportSQLiteOpenHelper.Callback(SCHEMA_V5) {
+                    override fun onCreate(db: SupportSQLiteDatabase) {
+                        db.execSQL(V5_CHAT_MESSAGES)
+                    }
+
+                    override fun onUpgrade(db: SupportSQLiteDatabase, oldVersion: Int, newVersion: Int) = Unit
+                })
+                .build(),
+        )
+        try {
+            val db = helper.writableDatabase
+            db.execSQL(
+                "INSERT INTO chat_messages (id, sessionId, accountId, role, parts, usage, citations, " +
+                    "createdAtMillis, isStreaming) VALUES ('m1','s1','a1','user','[]',NULL,'[]',1,0)",
+            )
+
+            Migrations.MIGRATION_5_6.migrate(db)
+
+            // Baris lama utuh dengan token null; kolom baru dapat ditulis.
+            assertEquals("user", queryString(db, "SELECT role FROM chat_messages WHERE id='m1'"))
+            assertEquals(1, queryInt(db, "SELECT clientSubmissionId IS NULL FROM chat_messages WHERE id='m1'"))
+            db.execSQL("UPDATE chat_messages SET clientSubmissionId = 'tok-9' WHERE id='m1'")
+            assertEquals("tok-9", queryString(db, "SELECT clientSubmissionId FROM chat_messages WHERE id='m1'"))
+        } finally {
+            helper.close()
+            context.deleteDatabase(DB_NAME)
+        }
+    }
+
 }
