@@ -182,4 +182,95 @@ class ChatSubmissionTokenTest {
         compose.waitUntil(10_000) { compose.onAllNodesWithText("Original").fetchSemanticsNodes().size >= 2 }
         input.assertTextContains("Original")
     }
+
+    // Issue #307: token pending adalah milik pasangan (akun, sesi) yang
+    // mengirimnya. Berpindah akun tidak boleh membuangnya, dan ack yang
+    // tiba saat akun lain aktif tidak boleh membersihkan apa pun.
+    @Test fun pendingTokenSurvivesAccountSwitchRoundTripAndAckClearsDraft() {
+        val base = FakeUiDependencies(CatalogScenario.NORMAL)
+        val history = MutableStateFlow<List<ChatMessage>>(emptyList())
+        var session = ""
+        var token = ""
+        val deps = object : UiDependencies by base {
+            override val chats = object : ChatRepository by base.chats {
+                override fun messages(sessionId: String) = history
+                override fun send(sessionId: String, text: String, attachments: List<Part>, clientSubmissionId: String) = flow<ChatUiEvent> {
+                    session = sessionId
+                    token = clientSubmissionId
+                    awaitCancellation()
+                }
+            }
+        }
+        compose.setContent { AiStudioAppRoot(deps) }
+        compose.onNodeWithContentDescription(label(R.string.new_chat)).performClick()
+        val input = compose.onNodeWithText(label(R.string.composer_hint))
+        input.performTextInput("Switch draft")
+        compose.onNodeWithText(label(R.string.send_chat)).performClick()
+        compose.waitUntil(10_000) { token.isNotEmpty() }
+        // Berpindah ke akun kedua: state prompts akun pertama dipertahankan
+        // registry per-akun, bukan dibuang; composer akun kedua bersih.
+        compose.runOnIdle { runBlocking { base.accounts.switchTo("secondary") } }
+        compose.waitUntil(10_000) {
+            compose.onAllNodesWithText(label(R.string.composer_hint)).fetchSemanticsNodes().isNotEmpty() ||
+                compose.onAllNodesWithContentDescription(label(R.string.new_chat)).fetchSemanticsNodes().isNotEmpty()
+        }
+        if (compose.onAllNodesWithText(label(R.string.composer_hint)).fetchSemanticsNodes().isEmpty()) {
+            compose.onNodeWithContentDescription(label(R.string.new_chat)).performClick()
+            compose.waitUntil(10_000) { compose.onAllNodesWithText(label(R.string.composer_hint)).fetchSemanticsNodes().isNotEmpty() }
+        }
+        // Ack milik akun pertama yang tiba saat akun kedua aktif tidak
+        // boleh menyentuh composer akun kedua (sesi berbeda); StateFlow
+        // akan memutar ulangnya nanti saat akun pertama kembali aktif.
+        compose.runOnIdle {
+            history.value = listOf(ChatMessage("user", session, "user", listOf(Part.Text("Switch draft")), null, emptyList(), 1, clientSubmissionId = token))
+        }
+        compose.waitForIdle()
+        // Kembali ke akun pertama: draf dan token pending pulih; ack dari
+        // histori (StateFlow memutar ulang nilai terakhir) membersihkannya.
+        compose.runOnIdle { runBlocking { base.accounts.switchTo("primary") } }
+        compose.waitUntil(10_000) { input.fetchSemanticsNode().config[SemanticsProperties.EditableText].text.isEmpty() }
+    }
+
+    // Issue #307: sign-out melupakan state prompts akun (holder.removeState),
+    // sehingga token lama yang basi tidak dapat membersihkan draf baru
+    // berteks sama di sesi baru setelah masuk kembali.
+    @Test fun staleTokenAfterSignOutAndReSignInDoesNotClearNewDraft() {
+        val base = FakeUiDependencies(CatalogScenario.NORMAL)
+        val history = MutableStateFlow<List<ChatMessage>>(emptyList())
+        var session = ""
+        var token = ""
+        val deps = object : UiDependencies by base {
+            override val chats = object : ChatRepository by base.chats {
+                override fun messages(sessionId: String) = history
+                override fun send(sessionId: String, text: String, attachments: List<Part>, clientSubmissionId: String) = flow<ChatUiEvent> {
+                    session = sessionId
+                    token = clientSubmissionId
+                    awaitCancellation()
+                }
+            }
+        }
+        compose.setContent { AiStudioAppRoot(deps) }
+        compose.onNodeWithContentDescription(label(R.string.new_chat)).performClick()
+        val input = compose.onNodeWithText(label(R.string.composer_hint))
+        input.performTextInput("Signed out draft")
+        compose.onNodeWithText(label(R.string.send_chat)).performClick()
+        compose.waitUntil(10_000) { token.isNotEmpty() }
+        val staleSession = session
+        val staleToken = token
+        // Sign-out kedua akun lalu sign-in kembali: daftar akun demo pulih,
+        // tetapi state prompts akun lama sudah dilupakan registry.
+        compose.runOnIdle { runBlocking { base.accounts.signOut("primary") } }
+        compose.runOnIdle { runBlocking { base.accounts.signOut("secondary") } }
+        compose.runOnIdle { runBlocking { base.accounts.signIn(compose.activity) } }
+        compose.waitUntil(10_000) { compose.onAllNodesWithText(label(R.string.composer_hint)).fetchSemanticsNodes().isNotEmpty() }
+        compose.onNodeWithContentDescription(label(R.string.new_chat)).performClick()
+        val freshInput = compose.onNodeWithText(label(R.string.composer_hint))
+        freshInput.performTextInput("Signed out draft")
+        // Ack basi (sesi+token lama) tiba di sesi baru: draf baru tetap utuh.
+        compose.runOnIdle {
+            history.value = listOf(ChatMessage("user", staleSession, "user", listOf(Part.Text("Signed out draft")), null, emptyList(), 1, clientSubmissionId = staleToken))
+        }
+        compose.waitUntil(10_000) { compose.onAllNodesWithText("Signed out draft").fetchSemanticsNodes().size >= 2 }
+        freshInput.assertTextContains("Signed out draft")
+    }
 }
