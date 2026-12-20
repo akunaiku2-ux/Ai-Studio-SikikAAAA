@@ -121,13 +121,7 @@ internal class FakeUiDependencies(
     override val diagnostics = object : DiagnosticsRepository {
         override suspend fun runDiagnostics() = listOf("Katalog" to "Demo lokal; tidak ada akses jaringan")
     }
-    override val markdown = object : MarkdownService {
-        override fun newStream() = object : MarkdownStream {
-            private val text = StringBuilder()
-            override fun append(chunk: String): List<MdBlock> { text.append(chunk); return finish() }
-            override fun finish() = listOf(MdBlock.Paragraph(listOf(MdInline.Text(text.toString()))))
-        }
-    }
+    override val markdown: MarkdownService = CatalogMarkdown()
     override val live = object : LiveRepository {
         override suspend fun start(config: LiveConfig): LiveChannel = object : LiveChannel {
             private val updates = Channel<LiveEvent>(Channel.BUFFERED)
