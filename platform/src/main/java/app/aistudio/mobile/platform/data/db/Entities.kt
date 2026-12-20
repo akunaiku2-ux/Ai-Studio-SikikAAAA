@@ -96,10 +96,12 @@ data class TemplateEntity(
 )
 
 /**
- * Penanda "templat bawaan ini dihapus oleh akun ini" (Issue #147/D33).
- * Templat bawaan tidak punya baris Room, jadi penghapusannya dicatat
- * eksplisit per akun; menyimpan ulang id yang sama menghapus penanda
- * (kebangkitan sebagai override pengguna).
+ * Penanda revisi penghapusan sebuah id templat per akun.
+ * Awalnya untuk templat bawaan (Issue #147/D33: bawaan yang
+ * tombstone-nya ada disembunyikan untuk akun itu); sejak D49/#276
+ * ditulis untuk SETIAP id yang dihapus agar revisi tidak pernah
+ * kembali ke nilai awal saat id dibuat ulang (anti-ABA amandemen
+ * 0004). Menyimpan ulang id yang sama menghapus penanda (kebangkitan).
  */
 @Entity(
     tableName = "template_tombstones",

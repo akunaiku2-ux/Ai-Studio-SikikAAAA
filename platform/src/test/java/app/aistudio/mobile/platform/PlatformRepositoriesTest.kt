@@ -2242,10 +2242,11 @@ class PlatformRepositoriesTest {
         assertEquals(TemplateSaveResult.Saved(observed.copy(title = "Koding pulih", revision = 3L)), revived)
     }
 
-    // Amandemen 0004/D47: templat pengguna yang sudah terhapus — CAS dengan
-    // revisi teramati Conflict, sedangkan revisi 0 tetap Deleted idempoten.
+    // D49/Issue #276: templat pengguna yang terhapus meninggalkan tombstone
+    // berrevisi (rev 2); CAS berdasar revisi teramati MAUPUN 0 sama-sama
+    // Conflict — revisi penghapusan tidak hilang bersama barisnya.
     @Test
-    fun templateDeleteIfUnchanged_deletedUserTemplate_conflictsButRev0Idempotent() = runBlocking {
+    fun templateDeleteIfUnchanged_deletedUserTemplate_conflictsWithTombstoneRevision() = runBlocking {
         seedActiveAccount()
         val deps = deps()
         deps.templates.save(
@@ -2256,8 +2257,83 @@ class PlatformRepositoriesTest {
         )
         val observed = deps.templates.templates.first().single { it.id == "t-sudah-hilang" }
         deps.templates.delete("t-sudah-hilang")
+        assertEquals(2L, db.templateDao().tombstoneRevisionOf("acc-1", "t-sudah-hilang") ?: -1L)
         assertEquals(TemplateDeleteResult.Conflict, deps.templates.deleteIfUnchanged(observed))
-        assertEquals(TemplateDeleteResult.Deleted, deps.templates.deleteIfUnchanged(observed.copy(revision = 0L)))
+        assertEquals(TemplateDeleteResult.Conflict, deps.templates.deleteIfUnchanged(observed.copy(revision = 0L)))
+    }
+
+    // D49/Issue #276 (ABA jalur legacy): hapus lalu buat ulang id yang sama
+    // lewat save() lama — revisi naik melewati tombstone (bukan kembali ke
+    // 1), sehingga snapshot basi sebelum penghapusan tetap Conflict untuk
+    // simpan maupun hapus CAS.
+    @Test
+    fun templateCas_abaLegacyRecreate_staleSnapshotConflicts() = runBlocking {
+        seedActiveAccount()
+        val deps = deps()
+        deps.templates.save(
+            PromptTemplate(
+                id = "t-aba", title = "Asli", category = "Umum",
+                systemInstruction = null, userPrompt = "X", settings = RunSettings(),
+            ),
+        )
+        val observed = deps.templates.templates.first().single { it.id == "t-aba" }
+        assertEquals(1L, observed.revision)
+        deps.templates.delete("t-aba")
+        deps.templates.save(observed.copy(title = "Pengganti"))
+        val recreated = deps.templates.templates.first().single { it.id == "t-aba" }
+        assertEquals(3L, recreated.revision)
+        assertEquals(TemplateSaveResult.Conflict, deps.templates.saveIfUnchanged(observed.copy(title = "Timpa basi")))
+        assertEquals(TemplateDeleteResult.Conflict, deps.templates.deleteIfUnchanged(observed))
+        val after = deps.templates.templates.first().single { it.id == "t-aba" }
+        assertEquals("Pengganti", after.title)
+        assertEquals(3L, after.revision)
+    }
+
+    // D49/Issue #276 (ABA jalur CAS): hapus kondisional lalu buat ulang —
+    // pembuatan ulang menuntut revisi tombstone; snapshot pra-hapus tidak
+    // bisa menimpa maupun menghapus penggantinya.
+    @Test
+    fun templateCas_abaConditionalRecreate_requiresTombstoneRevision() = runBlocking {
+        seedActiveAccount()
+        val deps = deps()
+        deps.templates.save(
+            PromptTemplate(
+                id = "t-aba-cam", title = "Asli", category = "Umum",
+                systemInstruction = null, userPrompt = "X", settings = RunSettings(),
+            ),
+        )
+        val observed = deps.templates.templates.first().single { it.id == "t-aba-cam" }
+        assertEquals(TemplateDeleteResult.Deleted, deps.templates.deleteIfUnchanged(observed))
+        assertEquals(
+            TemplateSaveResult.Conflict,
+            deps.templates.saveIfUnchanged(observed.copy(title = "Pengganti")),
+        )
+        assertEquals(
+            TemplateSaveResult.Conflict,
+            deps.templates.saveIfUnchanged(observed.copy(title = "Pengganti", revision = 0L)),
+        )
+        val saved = deps.templates.saveIfUnchanged(observed.copy(title = "Pengganti", revision = 2L))
+        assertEquals(TemplateSaveResult.Saved(observed.copy(title = "Pengganti", revision = 3L)), saved)
+        assertEquals(
+            TemplateSaveResult.Conflict,
+            deps.templates.saveIfUnchanged(observed.copy(title = "Basi")),
+        )
+        assertEquals(TemplateDeleteResult.Conflict, deps.templates.deleteIfUnchanged(observed))
+    }
+
+    // D49/Issue #276: id yang tidak pernah ada adalah Conflict (tidak ada
+    // penghapusan yang terjadi) dan tidak menulis tombstone.
+    @Test
+    fun templateDeleteIfUnchanged_missingId_conflictsWithoutTombstone() = runBlocking {
+        seedActiveAccount()
+        val deps = deps()
+        val hantu = PromptTemplate(
+            id = "t-tidak-pernah-ada", title = "Hantu", category = "Umum",
+            systemInstruction = null, userPrompt = "X", settings = RunSettings(),
+        )
+        assertEquals(TemplateDeleteResult.Conflict, deps.templates.deleteIfUnchanged(hantu))
+        assertTrue(deps.templates.templates.first().none { it.id == "t-tidak-pernah-ada" })
+        assertEquals(null, db.templateDao().tombstoneRevisionOf("acc-1", "t-tidak-pernah-ada"))
     }
 
     // Amandemen 0004/D47: tanpa akun aktif, simpan CAS gagal seperti save()
