@@ -72,6 +72,7 @@
     <string name="run_save">Save</string>
     <string name="attachment_add">Add attachment</string>
     <string name="attachment_cancel">Cancel upload</string>
+    <string name="attachment_picker_recover">Cancel pending picker</string>
     <string name="attachment_gallery">Gallery</string>
     <string name="attachment_document">PDF, document, or code</string>
     <string name="attachment_audio">Audio</string>

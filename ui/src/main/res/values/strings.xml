@@ -72,6 +72,7 @@
     <string name="run_save">Simpan</string>
     <string name="attachment_add">Tambah lampiran</string>
     <string name="attachment_cancel">Batalkan unggahan</string>
+    <string name="attachment_picker_recover">Batalkan picker yang tertunda</string>
     <string name="attachment_gallery">Galeri</string>
     <string name="attachment_document">PDF, dokumen, atau kode</string>
     <string name="attachment_audio">Audio</string>
