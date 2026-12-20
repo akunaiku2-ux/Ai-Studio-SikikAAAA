@@ -265,9 +265,12 @@ internal fun TemplateEditor(
     var opened by remember(draftStore, accountId, templateId, baselineRevision) {
         mutableStateOf<OpenedTemplateDraft?>(null)
     }
+    // Bind the lease to this editor before the IO coroutine can be delayed past sign-out.
+    val lease = remember(draftStore, accountId, templateId, baselineRevision) {
+        if (draftStore != null && accountId != null) draftStore.acquireWriteLease(accountId) else null
+    }
     LaunchedEffect(draftStore, accountId, templateId, baselineRevision) {
         val result = withContext(Dispatchers.IO) {
-            val lease = if (draftStore != null && accountId != null) draftStore.acquireWriteLease(accountId) else null
             val persisted = if (draftStore != null && accountId != null) {
                 draftStore.load(accountId, templateId, baselineRevision)
             } else null

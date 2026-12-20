@@ -40,9 +40,9 @@ internal class TemplateDraftStore(
     private val root: File get() = File(context.filesDir, ROOT_DIR)
 
     fun load(accountId: String, templateId: String, baselineRevision: Long): TemplateDraftData? =
-        synchronized(lock) {
-            runCatching {
-                beforeLoad()
+        runCatching {
+            beforeLoad()
+            synchronized(lock) {
                 val current = draftFile(accountId, templateId)
                 val file = if (current.isFile) current else migrateLegacyDraft(accountId, templateId, current)
                     ?: return@runCatching null
@@ -61,8 +61,8 @@ internal class TemplateDraftStore(
                     system = json.optString("system"),
                     prompt = json.optString("prompt"),
                 )
-            }.getOrNull()
-        }
+            }
+        }.getOrNull()
 
     fun save(
         accountId: String,
@@ -73,8 +73,11 @@ internal class TemplateDraftStore(
         lease: Long? = acquireWriteLease(accountId),
     ): DraftWriteResult = synchronized(lock) {
         try {
-            val gate = accountGate(accountId)
-            if (lease == null || gate.signOuts != 0 || lease != gate.generation) return@synchronized DraftWriteResult.REVOKED
+            val validLease = synchronized(gateLock) {
+                val gate = accountGate(accountId)
+                lease != null && gate.signOuts == 0 && lease == gate.generation
+            }
+            if (!validLease) return@synchronized DraftWriteResult.REVOKED
             val file = draftFile(accountId, templateId)
             val stamp = if (writeStamp < 0) System.nanoTime() else writeStamp
             val path = file.absolutePath
@@ -121,20 +124,19 @@ internal class TemplateDraftStore(
     }
 
     /** Capture once when an editor opens; old editors cannot write after sign-out. */
-    fun acquireWriteLease(accountId: String): Long? = synchronized(lock) {
+    fun acquireWriteLease(accountId: String): Long? = synchronized(gateLock) {
         accountGate(accountId).let { if (it.signOuts == 0) it.generation else null }
     }
 
     /** Block new writes and invalidate every previously issued editor lease. */
     fun beginSignOut(accountId: String) = synchronized(lock) {
-        accountGate(accountId).apply { generation++; signOuts++ }
+        synchronized(gateLock) { accountGate(accountId).apply { generation++; signOuts++ } }
         Unit
     }
 
     /** Release the gate even on failure; erase only after confirmed sign-out. */
     fun finishSignOut(accountId: String, signedOut: Boolean): Boolean = synchronized(lock) {
-        val gate = accountGate(accountId)
-        check(gate.signOuts > 0)
+        synchronized(gateLock) { check(accountGate(accountId).signOuts > 0) }
         try {
             if (!signedOut) true else {
                 val dir = accountDir(accountId)
@@ -143,7 +145,7 @@ internal class TemplateDraftStore(
                 removed
             }
         } finally {
-            gate.signOuts--
+            synchronized(gateLock) { accountGate(accountId).signOuts-- }
         }
     }
 
@@ -226,6 +228,9 @@ internal class TemplateDraftStore(
         // cannot overwrite or resurrect a newer editor's work after disposal.
         data class AccountGate(var generation: Long = 0, var signOuts: Int = 0)
         val lock = Any()
+        // Lease acquisition must never wait for filesystem IO on the UI thread.
+        // When both locks are needed, acquire lock before gateLock.
+        val gateLock = Any()
         val accountGates = mutableMapOf<String, AccountGate>()
         val writeStamps = mutableMapOf<String, Long>()
         const val ROOT_DIR = "template-drafts"

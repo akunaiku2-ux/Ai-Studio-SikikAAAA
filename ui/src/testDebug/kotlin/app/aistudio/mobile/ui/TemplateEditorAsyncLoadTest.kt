@@ -6,6 +6,7 @@ import androidx.compose.ui.test.junit4.createComposeRule
 import androidx.compose.ui.test.onAllNodesWithText
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
+import androidx.compose.ui.test.performTextInput
 import java.io.File
 import java.util.concurrent.CountDownLatch
 import java.util.concurrent.TimeUnit
@@ -88,4 +89,38 @@ class TemplateEditorAsyncLoadTest {
             release.countDown()
         }
     }
+    @Test fun signOutBeforeDelayedLoadCannotGiveOldEditorANewLease() {
+        val entered = CountDownLatch(1)
+        val release = CountDownLatch(1)
+        val store = TemplateDraftStore(context, beforeLoad = {
+            entered.countDown()
+            check(release.await(10, TimeUnit.SECONDS))
+        })
+        val cleanup = TemplateDraftStore(context)
+        val visible = mutableStateOf(true)
+        val discard = mutableStateOf(false)
+        try {
+            compose.setContent {
+                if (visible.value) TemplateEditor(template = null, busy = false, failed = false, loading = false,
+                    loadFailed = false, missing = false, changed = false, draftStore = store,
+                    accountId = "delayed-signout", templateId = "x", baselineRevision = 0,
+                    discardDraftOnDispose = discard, onRetry = {},
+                    onClose = { visible.value = false }, onSave = {})
+            }
+            assertTrue(entered.await(5, TimeUnit.SECONDS))
+            cleanup.beginSignOut("delayed-signout")
+            assertTrue(cleanup.finishSignOut("delayed-signout", signedOut = true))
+            release.countDown()
+            compose.waitUntil(10_000) {
+                compose.onAllNodesWithText(text(R.string.templates_name)).fetchSemanticsNodes().isNotEmpty()
+            }
+            compose.onNodeWithText(text(R.string.templates_name)).performTextInput("old session")
+            compose.onNodeWithText(text(R.string.close_view)).performClick()
+            compose.waitForIdle()
+            assertEquals(null, cleanup.load("delayed-signout", "x", 0))
+        } finally {
+            release.countDown()
+        }
+    }
+
 }
