@@ -1,5 +1,18 @@
 # Evaluasi menyeluruh persyaratan master prompt — Agen 3/UI
 
+## Pembaruan bukti lanjutan hingga #370
+
+Ini **pembaruan inkremental**, bukan pembacaan ulang semua kode atau salah satu dari dua audit bersih. Snapshot pembandingan baru untuk butir di bawah adalah `ef6751ff5daeb6ee0a4283ccda959d276f186ff7` (#370); tabel historis tetap memakai baseline yang dinyatakan di bawah. Perubahan/status yang lebih baru dapat mengubah hasil.
+
+- **Status issue:** pemeriksaan GitHub menunjukkan #29 dan #236 sudah **closed**, menggantikan catatan historis yang menyatakan terbuka. Penutupan #236 setelah #324 bukan bukti akar timeout historis atau pembuktian media pada perangkat. #141, #176, #252, #307, #335, #352, dan #364 masih **open** pada pemeriksaan ini.
+- **Editor templat dan privasi:** #340–#349 menambah pelindung resurrect, identitas path, ukuran/tulis atomik, revision conflict, dan serialisasi proses-lokal. #355 menambah lease/cleanup sign-out, #361 memindahkan pembacaan draf ke IO dan #370 mencegah refresh lease editor lama sesudah sign-out sukses. #370 juga memisahkan lock penomoran dari IO; [UI checks 50648197173](https://github.com/akunaiku2-ux/Ai-Studio-SikikAAAA/actions/runs/50648197173) dan [Android Build 50648197172](https://github.com/akunaiku2-ux/Ai-Studio-SikikAAAA/actions/runs/50648197172) lulus pada head `7a940f0`. Tes adalah simulasi proses-lokal; flush dispose masih sinkron, load masih fail-soft, dan re-login bersamaan, multiproses, process death, kegagalan cleanup dan jalur sign-out lain belum terbukti (#252/#352).
+- **Retry draf:** #365 memperkenalkan refresh lease untuk sign-out gagal; #370 membatasi refresh agar tidak melintasi sign-out sukses. #367 menguji kegagalan tulis yang diinjeksi dan isi yang berhasil dipersistenkan. #368 mengubah klik tes retry di dialog menjadi aksi semantik berdasarkan probe harness; ini tidak membuktikan semua timeout historis memiliki penyebab yang sama atau interaksi sentuh perangkat benar (#364).
+- **Picker dan chat:** #331/#339/#347 menambah penjaga dan karantina callback picker; callback yang tidak pernah tiba dapat meninggalkan jenis picker nonaktif (#335). #325/#327 dan #319 menguji korelasi/restorasi secara sintetis, bukan process death perangkat atau exactly-once server (#307).
+- **Desain/aksesibilitas:** #350 menambah galeri debug empat tema dan tes Compose tertentu; ini memperbaiki catatan galeri historis di tabel tetapi bukan galeri lengkap, golden seluruh layar, audit kontras/dynamic, TalkBack atau performa perangkat. #329 menangani kegagalan clipboard tanpa membuktikan TalkBack.
+- **Perangkat/CI:** dispatch emulator [50615901606](https://github.com/akunaiku2-ux/Ai-Studio-SikikAAAA/actions/runs/50615901606) lulus build dan smoke/connected test pada emulator API 35 x86_64 dengan ARM native bridge untuk head `e582efe`; bukan tes sign-out, ARM fisik, semua layar atau bukti DoD. Hasil PR lain dan semua batas tetap pada issue/PR terkait.
+
+**Keputusan tetap:** seluruh gerbang C.11 belum terpenuhi. Navigasi/state, fake, referensi, screenshot menyeluruh, aksesibilitas/performa dan bukti perangkat masih memerlukan pekerjaan. Tidak ada dua audit penuh berurutan tanpa temuan; jangan menyebut dokumen ini laporan final.
+
 ## Pembaruan bukti setelah baseline historis
 
 Pembanding tabel di bawah tetap `77504449…`; bagian ini memperbarui sebagian status yang berubah, **bukan audit penuh baru** dan tidak menghapus keterbatasan di tabel. Status lintas agen merujuk PR/issue yang disebut, bukan bukti setiap kombinasi runtime.
