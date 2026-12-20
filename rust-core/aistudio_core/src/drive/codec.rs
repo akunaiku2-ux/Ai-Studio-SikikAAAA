@@ -1277,7 +1277,12 @@ mod tests {
 
     #[test]
     fn preserves_unrecognized_include_thoughts_and_allows_false_override() {
-        for raw_include in [json!(null), json!("auto"), json!({"future": true}), json!(7)] {
+        for raw_include in [
+            json!(null),
+            json!("auto"),
+            json!({"future": true}),
+            json!(7),
+        ] {
             for nested in [false, true] {
                 let settings = if nested {
                     json!({"thinkingConfig": {"includeThoughts": raw_include, "future": 1}})
@@ -1290,7 +1295,10 @@ mod tests {
                 let output = serialize_prompt_json(&parsed).unwrap();
                 let value: Value = serde_json::from_str(&output).unwrap();
                 if nested {
-                    assert_eq!(value["runSettings"]["thinkingConfig"]["includeThoughts"], raw_include);
+                    assert_eq!(
+                        value["runSettings"]["thinkingConfig"]["includeThoughts"],
+                        raw_include
+                    );
                     assert_eq!(value["runSettings"]["thinkingConfig"]["future"], 1);
                 } else {
                     assert_eq!(value["runSettings"]["includeThoughts"], raw_include);
@@ -1301,10 +1309,19 @@ mod tests {
                 let value: Value = serde_json::from_str(&output).unwrap();
                 assert_eq!(value["runSettings"]["includeThoughts"], false);
                 if nested {
-                    assert!(value["runSettings"]["thinkingConfig"].get("includeThoughts").is_none());
+                    assert!(value["runSettings"]["thinkingConfig"]
+                        .get("includeThoughts")
+                        .is_none());
                     assert_eq!(value["runSettings"]["thinkingConfig"]["future"], 1);
                 }
-                assert!(!parse_prompt_json(&output).unwrap().settings.thinking.unwrap().include_thoughts);
+                assert!(
+                    !parse_prompt_json(&output)
+                        .unwrap()
+                        .settings
+                        .thinking
+                        .unwrap()
+                        .include_thoughts
+                );
             }
         }
     }
