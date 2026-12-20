@@ -7,6 +7,7 @@ import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.input.PasswordVisualTransformation
 import androidx.compose.ui.text.input.KeyboardType
@@ -19,10 +20,15 @@ import app.aistudio.mobile.designsystem.SegmentedGroup
 import app.aistudio.mobile.designsystem.StudioProgress
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.NonCancellable
+import kotlinx.coroutines.withContext
 
 @Composable
 internal fun AccountSettings(deps: UiDependencies, account: Account?) {
     val activity = LocalActivity.current
+    val context = LocalContext.current.applicationContext
+    val draftStore = remember(context) { TemplateDraftStore(context) }
     val coroutine = rememberCoroutineScope()
     var keyInput by remember(account?.id) { mutableStateOf("") } // Do not write secrets into saved instance state.
     var driveMode by rememberSaveable(account?.id) { mutableStateOf(DriveScopeMode.DRIVE_FILE_ONLY) }
@@ -93,7 +99,7 @@ internal fun AccountSettings(deps: UiDependencies, account: Account?) {
         TextButton(enabled = !pending, onClick = { confirmSignOut = true }) { Text(stringResource(R.string.settings_sign_out)) }
         if (confirmSignOut) AlertDialog(onDismissRequest = { confirmSignOut = false },
             title = { Text(stringResource(R.string.settings_sign_out_confirm)) },
-            confirmButton = { TextButton(onClick = { confirmSignOut = false; act(null) { deps.accounts.signOut(account.id) } }) {
+            confirmButton = { TextButton(onClick = { confirmSignOut = false; act(null) { signOutAndCleanTemplateDrafts(deps.accounts, draftStore, account.id) } }) {
                 Text(stringResource(R.string.settings_sign_out))
             } }, dismissButton = { TextButton(onClick = { confirmSignOut = false }) { Text(stringResource(R.string.close_view)) } })
     }
@@ -126,4 +132,21 @@ internal fun settingsActionErrorMessage(error: Throwable): Int = when (error) {
     is CoreError.Network, is CoreError.Timeout -> R.string.chat_network_error
     is CoreError.RateLimited -> R.string.chat_quota_error
     else -> R.string.settings_action_error
+}
+
+/** Keep cleanup ordered with account removal even if the settings screen is disposed. */
+internal suspend fun signOutAndCleanTemplateDrafts(
+    accounts: app.aistudio.mobile.contract.AccountRepository,
+    drafts: TemplateDraftStore,
+    accountId: String,
+) = withContext(NonCancellable) {
+    withContext(Dispatchers.IO) { drafts.beginSignOut(accountId) }
+    var signedOut = false
+    try {
+        accounts.signOut(accountId)
+        signedOut = true
+    } finally {
+        val cleaned = withContext(Dispatchers.IO) { drafts.finishSignOut(accountId, signedOut) }
+        if (signedOut && !cleaned) throw IllegalStateException("Template draft cleanup failed")
+    }
 }

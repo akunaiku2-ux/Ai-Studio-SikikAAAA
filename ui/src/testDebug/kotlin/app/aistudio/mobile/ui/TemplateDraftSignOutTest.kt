@@ -1,0 +1,131 @@
+package app.aistudio.mobile.ui
+
+import app.aistudio.mobile.contract.AccountRepository
+import java.io.File
+import kotlinx.coroutines.CompletableDeferred
+import kotlinx.coroutines.async
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.runBlocking
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertNotNull
+import org.junit.Assert.assertTrue
+import org.junit.Assert.assertNull
+import org.junit.Before
+import org.junit.Test
+import org.junit.runner.RunWith
+import org.robolectric.RobolectricTestRunner
+import org.robolectric.RuntimeEnvironment
+import org.robolectric.annotation.Config
+
+@RunWith(RobolectricTestRunner::class)
+@Config(sdk = [34])
+class TemplateDraftSignOutTest {
+    private val context = RuntimeEnvironment.getApplication()
+    private val draft = TemplateDraftData("private", "", "", "draft")
+
+    @Before fun clear() {
+        File(context.filesDir, "template-drafts").deleteRecursively()
+    }
+
+    @Test fun signOutBlocksOldEditorAndDeletesOnlyThatAccount() = runBlocking {
+        val store = TemplateDraftStore(context)
+        val otherInstance = TemplateDraftStore(context)
+        val accounts = FakeUiDependencies(CatalogScenario.NORMAL).accounts
+        val lease = requireNotNull(store.acquireWriteLease("primary"))
+        assertEquals(DraftWriteResult.SAVED, store.save("primary", "x", 1, draft, lease = lease))
+        assertEquals(DraftWriteResult.SAVED, store.save("secondary", "x", 1, draft))
+        val entered = CompletableDeferred<Unit>()
+        val release = CompletableDeferred<Unit>()
+        val delayed = object : AccountRepository by accounts {
+            override suspend fun signOut(accountId: String) {
+                entered.complete(Unit)
+                release.await()
+                accounts.signOut(accountId)
+            }
+        }
+        val job = async { signOutAndCleanTemplateDrafts(delayed, otherInstance, "primary") }
+        entered.await()
+        assertNull(store.acquireWriteLease("primary"))
+        assertEquals(DraftWriteResult.REVOKED, store.save("primary", "x", 1, draft, lease = lease))
+        assertNotNull(store.load("secondary", "x", 1))
+        release.complete(Unit)
+        job.await()
+        assertNull(store.load("primary", "x", 1))
+        assertNotNull(store.load("secondary", "x", 1))
+        // Disposal or debounce from the old editor cannot recreate the file.
+        assertEquals(DraftWriteResult.REVOKED, store.save("primary", "x", 1, draft, lease = lease))
+        assertNull(store.load("primary", "x", 1))
+        // A new generation is available to a new editor after re-sign-in.
+        val newLease = requireNotNull(store.acquireWriteLease("primary"))
+        assertEquals(DraftWriteResult.SAVED, store.save("primary", "x", 1, draft, lease = newLease))
+    }
+
+    @Test fun disposalOfCallerDoesNotSkipConfirmedSignOutCleanup() = runBlocking {
+        val store = TemplateDraftStore(context)
+        val accounts = FakeUiDependencies(CatalogScenario.NORMAL).accounts
+        val lease = requireNotNull(store.acquireWriteLease("primary"))
+        store.save("primary", "x", 1, draft, lease = lease)
+        val entered = CompletableDeferred<Unit>()
+        val release = CompletableDeferred<Unit>()
+        val delayed = object : AccountRepository by accounts {
+            override suspend fun signOut(accountId: String) {
+                entered.complete(Unit)
+                release.await()
+                accounts.signOut(accountId)
+            }
+        }
+        val job = launch { signOutAndCleanTemplateDrafts(delayed, store, "primary") }
+        entered.await()
+        job.cancel()
+        release.complete(Unit)
+        job.join()
+        assertNull(store.load("primary", "x", 1))
+        assertEquals(DraftWriteResult.REVOKED, store.save("primary", "x", 1, draft, lease = lease))
+    }
+
+    @Test fun signOutWaitsForInFlightWriteThenRemovesIt() = runBlocking {
+        val entered = java.util.concurrent.CountDownLatch(1)
+        val release = java.util.concurrent.CountDownLatch(1)
+        val store = TemplateDraftStore(context, writeFile = { file, bytes ->
+            entered.countDown()
+            check(release.await(5, java.util.concurrent.TimeUnit.SECONDS))
+            writeDraftAtomically(file, bytes)
+        })
+        val cleanupStore = TemplateDraftStore(context)
+        val accounts = FakeUiDependencies(CatalogScenario.NORMAL).accounts
+        val lease = requireNotNull(store.acquireWriteLease("primary"))
+        try {
+            val write = async(Dispatchers.IO) { store.save("primary", "x", 1, draft, lease = lease) }
+            assertTrue(entered.await(5, java.util.concurrent.TimeUnit.SECONDS))
+            val signOut = async(start = kotlinx.coroutines.CoroutineStart.UNDISPATCHED) {
+                signOutAndCleanTemplateDrafts(accounts, cleanupStore, "primary")
+            }
+            release.countDown()
+            assertEquals(DraftWriteResult.SAVED, write.await())
+            signOut.await()
+            assertNull(cleanupStore.load("primary", "x", 1))
+            assertEquals(DraftWriteResult.REVOKED, store.save("primary", "x", 1, draft, lease = lease))
+        } finally {
+            release.countDown()
+        }
+    }
+
+    @Test fun failedSignOutPreservesFilesButInvalidatesOldEditorLease() = runBlocking {
+        val store = TemplateDraftStore(context)
+        val accounts = FakeUiDependencies(CatalogScenario.NORMAL).accounts
+        val lease = requireNotNull(store.acquireWriteLease("primary"))
+        store.save("primary", "x", 1, draft, lease = lease)
+        val failed = object : AccountRepository by accounts {
+            override suspend fun signOut(accountId: String) { throw IllegalStateException("offline") }
+        }
+        try {
+            signOutAndCleanTemplateDrafts(failed, store, "primary")
+            throw AssertionError("Expected sign-out failure")
+        } catch (_: IllegalStateException) {
+            assertEquals(draft, store.load("primary", "x", 1))
+            assertEquals(DraftWriteResult.REVOKED, store.save("primary", "x", 1, draft, lease = lease))
+            assertNotNull(store.acquireWriteLease("primary"))
+        }
+    }
+}
