@@ -4,6 +4,7 @@ import android.Manifest
 import app.aistudio.mobile.contract.CoreError
 import app.aistudio.mobile.contract.LiveConfig
 import app.aistudio.mobile.contract.LiveEvent
+import app.aistudio.mobile.contract.ModelInfo
 import kotlinx.coroutines.flow.take
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.toList
@@ -38,6 +39,24 @@ class LiveFakeSessionTest {
     @Test fun permissionsOnlyIncludeCameraWhenVideoIsEnabled() {
         assertEquals(listOf(Manifest.permission.RECORD_AUDIO), livePermissions(false))
         assertEquals(listOf(Manifest.permission.RECORD_AUDIO, Manifest.permission.CAMERA), livePermissions(true))
+    }
+
+    @Test fun latePermissionRequiresTheSameAvailableLiveConfiguration() {
+        val model = ModelInfo("live", "Live", null, null, null, false, false, false, false, supportsLive = true)
+        val requested = LiveConfig("live", withVideo = true, voiceName = "Kore")
+        assertTrue(liveRequestStillValid(requested, requested, listOf(model)))
+        assertFalse(liveRequestStillValid(requested, null, listOf(model)))
+        assertFalse(liveRequestStillValid(requested, requested.copy(withVideo = false), listOf(model)))
+        assertFalse(liveRequestStillValid(requested, requested.copy(voiceName = "Puck"), listOf(model)))
+        assertFalse(liveRequestStillValid(requested, requested.copy(manualActivityDetection = true), listOf(model)))
+        assertFalse(liveRequestStillValid(requested, requested, emptyList()))
+        assertFalse(liveRequestStillValid(requested, requested, listOf(model.copy(supportsLive = false))))
+    }
+
+    @Test fun permissionLauncherFailureIsRecoverable() {
+        assertTrue(launchLivePermissions { })
+        assertFalse(launchLivePermissions { throw SecurityException("blocked") })
+        assertFalse(launchLivePermissions { throw android.content.ActivityNotFoundException("missing") })
     }
 
     @Test fun fakeLiveProducesOrderedTwoWayTranscriptAndTurnCompletion() = runBlocking {
