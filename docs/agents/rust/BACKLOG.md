@@ -15,7 +15,8 @@
 - [ ] Audit URL sesi unggah lintas origin dan rahasia pada body error di luar URL/pola dikenal; aturan same-origin yang tidak terverifikasi tidak digabung.
 - [x] Hindari retry otomatis start sesi upload resumable dan uji request tunggal (#260); recovery chunk hanya dilanjutkan bila query mengonfirmasi offset/status final, dengan pembatalan query (#275).
 - [x] Hindari cursor resume dari ID SSE pada frame belum lengkap dan uji pemulihan Interactions (#291).
-- [ ] Audit urutan campuran ID JSON/SSE dan reset ID kosong pada resume; audit keamanan retry endpoint lain secara menyeluruh, verifikasi layanan nyata tetap belum dilakukan.
+- [x] Jaga urutan frame ID SSE/JSON dan reset SSE ID kosong; uji variasi urutan dan batas potong (#299).
+- [ ] Audit seluruh perilaku resume/retry endpoint lain dan batas `last_resumed_event_id`; verifikasi layanan nyata tetap belum dilakukan.
 - [x] Catat hasil CI release main dan ukuran/ABI `.so` pada baseline kode Rust `6c7dc24`, termasuk kegagalan awal dan rerun (lihat `SIZE.md`).
 - [ ] Periksa ulang CI/ukuran pada baseline final, ukuran ZIP/AAR/APK terkini dan semua butir C.5; pembuktian pada `6c7dc24` belum mencakup perangkat nyata.
 - [ ] Verifikasi Live nyata dan perangkat di Issue #176 bila tersedia; jangan menutup berdasarkan mock.

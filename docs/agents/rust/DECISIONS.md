@@ -480,3 +480,10 @@
 - **Konteks**: ID yang telah diterima pada baris sebelum data/terminator event dapat berasal dari event yang belum selesai; memakai ID tersebut untuk resume dapat melewatkan delta.
 - **Keputusan**: #291 (`4fc05b4`) menunda pembaruan `last_event_id` sampai baris kosong, termasuk event tanpa data; EOF pada frame belum selesai tidak memajukan cursor. Tes parser dan wiremock Interactions mencakup pemulihan teks setelah frame terpotong.
 - **Bukti dan batas**: CI #50579718818 lulus 134 tes/3 ignored, format/clippy/TLS, rustbridge; APK, ownership dan secret scan lulus; emulator smoke dilewati. Ini bukan bukti layanan nyata; reset ID kosong dan urutan campuran ID JSON/SSE pada resume masih memerlukan audit tersendiri.
+
+
+## ADR-052: Cursor SSE dan JSON diurutkan per frame
+
+- **Konteks**: ID-only frame dan JSON event_id dapat tiba dalam satu atau beberapa chunk. Heuristik per chunk dapat memilih cursor yang lebih lama; SSE ID kosong sebelumnya tidak menghapus cursor yang sudah tersimpan.
+- **Keputusan**: #299 (`570f8fd`) mengekspos item ID-only secara internal menurut urutan frame dan menerapkan ID SSE/JSON sesuai urutan. ID kosong mereset cursor; tanpa ID baru, stream yang terputus tidak di-resume dari cursor usang. API parser biasa tetap hanya mengembalikan event data.
+- **Bukti dan batas**: satu titik potong di setiap byte untuk urutan parser serta enam kasus wiremock, CI #50584002215 136 tes/3 ignored dan Rustbridge lulus; APK, ownership dan secret scan lulus, emulator smoke dilewati. Belum diverifikasi terhadap layanan nyata; kebijakan pencegahan resume cursor yang sama berulang dan kasus lain masih perlu diaudit.

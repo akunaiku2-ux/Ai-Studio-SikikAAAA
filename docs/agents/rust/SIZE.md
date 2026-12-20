@@ -2,6 +2,12 @@
 
 Pengukuran diambil langsung dari GitHub Actions (`ubuntu-latest`) menggunakan toolchain `rustc 1.100.1 (20ddd0171 2026-11-25)` dan Android NDK `27.3.13750724` (API level 28, ABI tunggal `arm64-v8a`).
 
+## Pengukuran setelah perbaikan cursor SSE (#299)
+
+Pada `570f8fdd6cb498fdd0feadbfb626b67a7fe3a392`, [Rust Core CI #50584562666](https://github.com/akunaiku2-ux/Ai-Studio-SikikAAAA/actions/runs/50584562666) lulus format/clippy/TLS, 136 tes (3 ignored), build release arm64 dan tes rustbridge. Anotasi `RustCoreMetrics` mencatat `.so` **4.199.800 byte** (~4,005 MiB), **1.776 byte lebih besar** dari `6c7dc24`; ELF64 AArch64, empat segmen LOAD selaras `0x4000`, NEEDED hanya `libdl.so`, `libm.so`, `libc.so` (Rust 1.100.1, NDK 27.3.13750724). Ukuran ZIP/AAR/APK untuk baseline ini belum dihitung di laporan ini.
+
+Android Build pada commit itu [#50584562679](https://github.com/akunaiku2-ux/Ai-Studio-SikikAAAA/actions/runs/50584562679) **dibatalkan**, bukan lulus. Android Build berikutnya [#50584667459](https://github.com/akunaiku2-ux/Ai-Studio-SikikAAAA/actions/runs/50584667459) pada descendant `9c164ebcb3ed8c507f453010f836dd4b5a29d531` lulus tes semua modul, lint dan APK release; tidak ada perubahan pada `rust-core`, `rustbridge`, `scripts/build-rust.sh` atau `gradle/rust.versions.toml` di antara dua commit tersebut. Emulator smoke dilewati; smoke Gemini nyata pada Rust CI dilewati karena konfigurasi secret/model/opt-in tidak tersedia. Ini bukan verifikasi layanan maupun perangkat fisik.
+
 ## Pengukuran baseline kode Rust terbaru yang diverifikasi
 
 Pada commit `6c7dc2453f40e7a73e426bd0ab439f2a569c33c4` (merge PR #270), anotasi `RustCoreMetrics` pada [Rust Core CI #50571394376, job rerun](https://github.com/akunaiku2-ux/Ai-Studio-SikikAAAA/actions/runs/50571394376/job/156045803345) mencatat **4.198.024 byte** (~4,004 MiB) untuk `.so` release yang di-strip, naik **5.192 byte** dari `4b681b2`. Rust `1.100.1`, NDK `27.3.13750724`; ELF64 AArch64, keempat segmen LOAD beralign `0x4000`, `NEEDED` hanya `libdl.so`, `libm.so`, `libc.so`. Langkah eksklusivitas ABI, JVM unit test, serta bundle dan inspeksi AAR release berhasil pada rerun. Ukuran ZIP/AAR/APK untuk baseline ini belum diverifikasi dan tidak disimpulkan dari angka historis di bawah.
