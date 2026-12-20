@@ -1090,7 +1090,12 @@ mod tests {
 
     #[test]
     fn preserves_empty_or_unrecognized_system_parts_and_text_edits() {
-        for parts in [json!([]), json!({"future": [1, 2]}), json!(null), json!("future")] {
+        for parts in [
+            json!([]),
+            json!({"future": [1, 2]}),
+            json!(null),
+            json!("future"),
+        ] {
             let raw = json!({"systemInstruction": {"parts": parts, "text": "original"}});
             let mut parsed = parse_prompt_json(&raw.to_string()).unwrap();
             assert_eq!(parsed.system_instruction.as_deref(), Some("original"));
@@ -1102,7 +1107,10 @@ mod tests {
             parsed.system_instruction = Some("edited".to_owned());
             let output = serialize_prompt_json(&parsed).unwrap();
             let value: Value = serde_json::from_str(&output).unwrap();
-            assert_eq!(value["systemInstruction"]["parts"], raw["systemInstruction"]["parts"]);
+            assert_eq!(
+                value["systemInstruction"]["parts"],
+                raw["systemInstruction"]["parts"]
+            );
             assert_eq!(value["systemInstruction"]["text"], "edited");
             let reparsed = parse_prompt_json(&output).unwrap();
             assert_eq!(reparsed.system_instruction.as_deref(), Some("edited"));
