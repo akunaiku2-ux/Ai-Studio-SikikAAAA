@@ -35,12 +35,14 @@ internal enum class DraftWriteResult { SAVED, SUPERSEDED, TOO_LARGE, CONFLICT, R
 internal class TemplateDraftStore(
     private val context: Context,
     private val writeFile: (File, ByteArray) -> Unit = { file, bytes -> writeDraftAtomically(file, bytes) },
+    private val beforeLoad: () -> Unit = {},
 ) {
     private val root: File get() = File(context.filesDir, ROOT_DIR)
 
     fun load(accountId: String, templateId: String, baselineRevision: Long): TemplateDraftData? =
         synchronized(lock) {
             runCatching {
+                beforeLoad()
                 val current = draftFile(accountId, templateId)
                 val file = if (current.isFile) current else migrateLegacyDraft(accountId, templateId, current)
                     ?: return@runCatching null

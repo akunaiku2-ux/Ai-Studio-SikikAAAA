@@ -1,0 +1,89 @@
+package app.aistudio.mobile.ui
+
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.ui.test.assertTextContains
+import androidx.compose.ui.test.junit4.createComposeRule
+import androidx.compose.ui.test.onAllNodesWithText
+import androidx.compose.ui.test.onNodeWithText
+import androidx.compose.ui.test.performClick
+import java.io.File
+import java.util.concurrent.CountDownLatch
+import java.util.concurrent.TimeUnit
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertTrue
+import org.junit.Before
+import org.junit.Rule
+import org.junit.Test
+import org.junit.runner.RunWith
+import org.robolectric.RobolectricTestRunner
+import org.robolectric.RuntimeEnvironment
+import org.robolectric.annotation.Config
+
+@RunWith(RobolectricTestRunner::class)
+@Config(sdk = [34])
+class TemplateEditorAsyncLoadTest {
+    @get:Rule val compose = createComposeRule()
+    private val context = RuntimeEnvironment.getApplication()
+    private fun text(id: Int) = context.getString(id)
+
+    @Before fun clear() { File(context.filesDir, "template-drafts").deleteRecursively() }
+
+    @Test fun editorWaitsForBackgroundLoadBeforeAllowingEdits() {
+        val saved = TemplateDraftData("Saved title", "", "", "Saved prompt")
+        val store = TemplateDraftStore(context)
+        store.save("async-account", "x", 2, saved)
+        val started = CountDownLatch(1)
+        val release = CountDownLatch(1)
+        val blocking = TemplateDraftStore(context, beforeLoad = {
+            started.countDown()
+            check(release.await(5, TimeUnit.SECONDS))
+        })
+        try {
+            compose.setContent {
+                TemplateEditor(template = null, busy = false, failed = false, loading = false, loadFailed = false,
+                    missing = false, changed = false, draftStore = blocking, accountId = "async-account",
+                    templateId = "x", baselineRevision = 2, discardDraftOnDispose = mutableStateOf(false),
+                    onRetry = {}, onClose = {}, onSave = {})
+            }
+            assertTrue(started.await(5, TimeUnit.SECONDS))
+            compose.onNodeWithText(text(R.string.templates_name)).assertDoesNotExist()
+            // A blocked disk read must not block the Compose/UI thread.
+            compose.runOnIdle { release.countDown() }
+            compose.waitUntil(10_000) {
+                compose.onAllNodesWithText(text(R.string.templates_name)).fetchSemanticsNodes().isNotEmpty()
+            }
+            compose.onNodeWithText(text(R.string.templates_name)).assertTextContains("Saved title")
+        } finally {
+            release.countDown()
+        }
+    }
+
+    @Test fun closingWhileLoadingDoesNotReplacePersistedDraft() {
+        val saved = TemplateDraftData("Keep me", "", "", "Prompt")
+        val store = TemplateDraftStore(context)
+        store.save("async-account", "y", 2, saved)
+        val started = CountDownLatch(1)
+        val release = CountDownLatch(1)
+        val blocking = TemplateDraftStore(context, beforeLoad = {
+            started.countDown()
+            check(release.await(5, TimeUnit.SECONDS))
+        })
+        val visible = mutableStateOf(true)
+        try {
+            compose.setContent {
+                if (visible.value) TemplateEditor(template = null, busy = false, failed = false, loading = false,
+                    loadFailed = false, missing = false, changed = false, draftStore = blocking,
+                    accountId = "async-account", templateId = "y", baselineRevision = 2,
+                    discardDraftOnDispose = mutableStateOf(false), onRetry = {},
+                    onClose = { visible.value = false }, onSave = {})
+            }
+            assertTrue(started.await(5, TimeUnit.SECONDS))
+            compose.onNodeWithText(text(R.string.close_view)).performClick()
+            release.countDown()
+            compose.onNodeWithText(text(R.string.templates_name)).assertDoesNotExist()
+            assertEquals(saved, store.load("async-account", "y", 2))
+        } finally {
+            release.countDown()
+        }
+    }
+}
