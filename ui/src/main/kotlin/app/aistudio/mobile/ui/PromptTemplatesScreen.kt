@@ -10,6 +10,7 @@ import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
@@ -29,6 +30,10 @@ import kotlinx.coroutines.launch
 import kotlinx.coroutines.NonCancellable
 import kotlinx.coroutines.withContext
 import kotlinx.coroutines.withTimeout
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.flow.collectLatest
+import kotlinx.coroutines.flow.first
 import java.util.UUID
 
 @Composable
@@ -48,6 +53,15 @@ internal fun PromptTemplatesScreen(deps: UiDependencies, onBack: () -> Unit, ope
 @Composable
 private fun AccountTemplatesScreen(deps: UiDependencies, onBack: () -> Unit, openChat: (String) -> Unit) {
     val scope = rememberCoroutineScope()
+    val account by deps.accounts.active.collectAsState(null)
+    val context = LocalContext.current
+    val draftStore = remember(context.applicationContext) { TemplateDraftStore(context.applicationContext) }
+    // Direktori draf milik akun yang sudah tidak ada (mis. sign-out terjadi
+    // saat layar ini tidak terkomposisi) dibersihkan saat layar dibuka.
+    LaunchedEffect(draftStore) {
+        val keep = deps.accounts.accounts.first().map { it.id }.toSet()
+        withContext(Dispatchers.IO) { draftStore.cleanupOrphanAccounts(keep) }
+    }
     var search by rememberSaveable { mutableStateOf("") }
     var editor by rememberSaveable { mutableStateOf<String?>(null) }
     // Do not restore destructive consent without the exact observed template.
@@ -156,18 +170,41 @@ private fun AccountTemplatesScreen(deps: UiDependencies, onBack: () -> Unit, ope
     // if the observed list has not caught up (or returns to an identical value).
     var editorConflict by rememberSaveable(editId) { mutableStateOf(false) }
     val missing = editId != null && editId.isNotEmpty() && existing == null && !loading && !loadFailed
+    // Baseline ringan (Issue #252) hanya membawa id+revision: perubahan
+    // dideteksi dari revision yang tidak sama (revision selalu naik pada
+    // setiap simpan, treaty 0004), bukan dari kesetaraan konten penuh.
+    val editorSnapshotValue = editorSnapshot.value
+    val baselineChanged = editorSnapshotValue != null && existing != null &&
+        if (editorSnapshotValue.isLightBaseline()) existing.revision != editorSnapshotValue.revision
+        else existing != editorSnapshotValue
     val changed = editId != null && editId.isNotEmpty() && existing != null &&
-        editorSnapshot.value != null && existing != editorSnapshot.value && !loading && !loadFailed
-    if (editId != null && (editId.isEmpty() || editorSnapshot.value != null)) key(editId) {
-        TemplateEditor(editorSnapshot.value, busy, failed, loading, loadFailed, missing, changed || editorConflict,
+        editorSnapshotValue != null && baselineChanged && !loading && !loadFailed
+    if (editId != null && (editId.isEmpty() || editorSnapshotValue != null)) key(editId) {
+        // Untuk baseline ringan, field editor dan settings pada simpan
+        // diambil dari data tersimpan terkini; simpan tetap terkunci
+        // oleh `changed` (revision) dan penjaga CAS di bawah sehingga
+        // settings versi lama tidak pernah menimpa perubahan lain.
+        val editorTemplate = if (editorSnapshotValue?.isLightBaseline() == true) existing else editorSnapshotValue
+        val draftKey = if (editId.isEmpty()) "new" else editId
+        val draftBaselineRevision = editorSnapshotValue?.revision ?: 0L
+        TemplateEditor(editorTemplate, busy, failed, loading, loadFailed, missing, changed || editorConflict,
+            draftStore = draftStore, accountId = account?.id, templateId = draftKey,
+            baselineRevision = draftBaselineRevision,
             onRetry = { loadTemplates() }, onClose = { editor = null }) { updated ->
             val current = templates.firstOrNull { it.id == editId }
-            if (!busy && !loading && !loadFailed && (editId.isEmpty() || current == editorSnapshot.value)) {
+            val unchanged = if (editorSnapshotValue?.isLightBaseline() == true) {
+                current?.revision == editorSnapshotValue.revision
+            } else current == editorSnapshotValue
+            if (!busy && !loading && !loadFailed && (editId.isEmpty() || unchanged)) {
                 perform {
                     val result = deps.templates.saveIfUnchanged(updated)
                     coroutineContext.ensureActive()
                     when (result) {
-                        is TemplateSaveResult.Saved -> editor = null
+                        is TemplateSaveResult.Saved -> {
+                            val owner = account?.id
+                            if (owner != null) withContext(Dispatchers.IO) { draftStore.delete(owner, draftKey) }
+                            editor = null
+                        }
                         TemplateSaveResult.Conflict -> editorConflict = true
                     }
                 }
@@ -196,7 +233,11 @@ private fun AccountTemplatesScreen(deps: UiDependencies, onBack: () -> Unit, ope
                     val result = deps.templates.deleteIfUnchanged(target)
                     coroutineContext.ensureActive()
                     when (result) {
-                        TemplateDeleteResult.Deleted -> deleteTarget = null
+                        TemplateDeleteResult.Deleted -> {
+                            val owner = account?.id
+                            if (owner != null) withContext(Dispatchers.IO) { draftStore.delete(owner, target.id) }
+                            deleteTarget = null
+                        }
                         TemplateDeleteResult.Conflict -> deleteConflict = true
                     }
                 }
@@ -209,12 +250,67 @@ private fun AccountTemplatesScreen(deps: UiDependencies, onBack: () -> Unit, ope
 @Composable
 private fun TemplateEditor(
     template: PromptTemplate?, busy: Boolean, failed: Boolean, loading: Boolean, loadFailed: Boolean, missing: Boolean, changed: Boolean,
+    draftStore: TemplateDraftStore? = null, accountId: String? = null, templateId: String = "new",
+    baselineRevision: Long = 0L,
     onRetry: () -> Unit, onClose: () -> Unit, onSave: (PromptTemplate) -> Unit,
 ) {
-    var title by rememberSaveable { mutableStateOf(template?.title.orEmpty()) }
-    var category by rememberSaveable { mutableStateOf(template?.category.orEmpty()) }
-    var system by rememberSaveable { mutableStateOf(template?.systemInstruction.orEmpty()) }
-    var prompt by rememberSaveable { mutableStateOf(template?.userPrompt.orEmpty()) }
+    // Draf dipegang store durable per-(akun, templat) (Issue #252), bukan
+    // rememberSaveable: payload ketikan tidak masuk Bundle sama sekali.
+    // Muat sekali saat editor dibuka untuk pasangan ini; file yang
+    // baseline revision-nya usang dibuang store dan field jatuh ke
+    // nilai templat terkini.
+    val initialDraft = remember(templateId, accountId) {
+        val persisted = if (draftStore != null && accountId != null) {
+            draftStore.load(accountId, templateId, baselineRevision)
+        } else null
+        persisted ?: TemplateDraftData(
+            title = template?.title.orEmpty(),
+            category = template?.category.orEmpty(),
+            system = template?.systemInstruction.orEmpty(),
+            prompt = template?.userPrompt.orEmpty(),
+        )
+    }
+    var title by remember(templateId, accountId) { mutableStateOf(initialDraft.title) }
+    var category by remember(templateId, accountId) { mutableStateOf(initialDraft.category) }
+    var system by remember(templateId, accountId) { mutableStateOf(initialDraft.system) }
+    var prompt by remember(templateId, accountId) { mutableStateOf(initialDraft.prompt) }
+    val store = draftStore
+    val ownerAccount = accountId
+    // Tulis terdebounce saat mengetik (menutup process-death di tengah edit)…
+    LaunchedEffect(templateId, ownerAccount) {
+        if (store == null || ownerAccount == null) return@LaunchedEffect
+        snapshotFlow { arrayOf(title, category, system, prompt) }.collectLatest { values ->
+            val stamp = System.nanoTime()
+            delay(250)
+            withContext(Dispatchers.IO) {
+                runCatching {
+                    store.save(
+                        ownerAccount, templateId, baselineRevision,
+                        TemplateDraftData(values[0], values[1], values[2], values[3]),
+                        writeStamp = stamp,
+                    )
+                }
+            }
+        }
+    }
+    // …dan flush sinkron saat komposisi dibuang (rotasi/recreation/close),
+    // sehingga edit terakhir termasuk yang belum sempat terdebounce aman.
+    // Setelah simpan berhasil pun flush ini tidak berbahaya: baseline
+    // revision file menjadi basi terhadap revisi baru dan dibuang saat
+    // dimuat berikutnya.
+    DisposableEffect(templateId, ownerAccount) {
+        onDispose {
+            if (store != null && ownerAccount != null) {
+                runCatching {
+                    store.save(
+                        ownerAccount, templateId, baselineRevision,
+                        TemplateDraftData(title, category, system, prompt),
+                        writeStamp = System.nanoTime(),
+                    )
+                }
+            }
+        }
+    }
     AlertDialog(onDismissRequest = { if (!busy) onClose() },
         title = { Text(stringResource(if (template == null) R.string.templates_new else R.string.templates_edit)) },
         text = {

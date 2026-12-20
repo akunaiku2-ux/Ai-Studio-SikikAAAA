@@ -553,9 +553,13 @@ fn parse_system_instruction(val: Value) -> (Option<String>, Map<String, Value>) 
             let mut extra_parts = Vec::new();
             let text_from_parts = obj.remove("parts").and_then(|v| {
                 let Value::Array(arr) = v else {
-                    obj.insert("_rawParts".to_owned(), v);
+                    obj.insert("parts".to_owned(), v);
                     return None;
                 };
+                if arr.is_empty() {
+                    obj.insert("parts".to_owned(), Value::Array(arr));
+                    return None;
+                }
                 let mut joined = Vec::new();
                 for item in arr {
                     if let Some(s) = item
@@ -570,6 +574,12 @@ fn parse_system_instruction(val: Value) -> (Option<String>, Map<String, Value>) 
                     }
                 }
                 if joined.is_empty() {
+                    // No represented text parts: retain the original array as
+                    // parts instead of moving it behind a generated text part.
+                    obj.insert(
+                        "parts".to_owned(),
+                        Value::Array(std::mem::take(&mut extra_parts)),
+                    );
                     None
                 } else {
                     Some(joined.join("\n"))
@@ -578,9 +588,13 @@ fn parse_system_instruction(val: Value) -> (Option<String>, Map<String, Value>) 
             if !extra_parts.is_empty() {
                 obj.insert("_extraParts".to_owned(), Value::Array(extra_parts));
             }
-            let text_direct = obj
-                .remove("text")
-                .and_then(|v| v.as_str().map(ToOwned::to_owned));
+            // If parts already supplies the typed instruction, a simultaneous
+            // direct text field is independent data and must remain in extras.
+            let text_direct = if text_from_parts.is_some() {
+                None
+            } else {
+                take_parsed_field(&mut obj, "text", |v| v.as_str().map(ToOwned::to_owned))
+            };
             let text = text_from_parts.or(text_direct).filter(|s| !s.is_empty());
             (text, obj)
         }
@@ -604,6 +618,16 @@ fn serialize_system_instruction(
         }
         None => Vec::new(),
     };
+    // An unrecognized or empty parts value occupies the parts key. Preserve
+    // it and express an explicitly edited instruction in the direct text key.
+    if obj.contains_key("parts") && extra_parts.is_empty() {
+        if let Some(t) = text {
+            if !t.is_empty() {
+                obj.insert("text".to_owned(), Value::String(t.to_owned()));
+            }
+        }
+        return obj;
+    }
     let mut parts = Vec::new();
     if let Some(t) = text {
         if !t.is_empty() {
@@ -1068,6 +1092,103 @@ mod tests {
         // Idempotency: parse -> serialize -> parse
         let p2 = parse_prompt_json(&serialized).unwrap();
         assert_eq!(p1, p2);
+    }
+
+    #[test]
+    fn preserves_empty_or_unrecognized_system_parts_and_text_edits() {
+        for parts in [
+            json!([]),
+            json!({"future": [1, 2]}),
+            json!(null),
+            json!("future"),
+        ] {
+            let raw = json!({"systemInstruction": {"parts": parts, "text": "original"}});
+            let mut parsed = parse_prompt_json(&raw.to_string()).unwrap();
+            assert_eq!(parsed.system_instruction.as_deref(), Some("original"));
+            let output = serialize_prompt_json(&parsed).unwrap();
+            let value: Value = serde_json::from_str(&output).unwrap();
+            assert_eq!(value["systemInstruction"], raw["systemInstruction"]);
+            assert_eq!(parse_prompt_json(&output).unwrap(), parsed);
+
+            parsed.system_instruction = Some("edited".to_owned());
+            let output = serialize_prompt_json(&parsed).unwrap();
+            let value: Value = serde_json::from_str(&output).unwrap();
+            assert_eq!(
+                value["systemInstruction"]["parts"],
+                raw["systemInstruction"]["parts"]
+            );
+            assert_eq!(value["systemInstruction"]["text"], "edited");
+            let reparsed = parse_prompt_json(&output).unwrap();
+            assert_eq!(reparsed.system_instruction.as_deref(), Some("edited"));
+        }
+    }
+
+    #[test]
+    fn preserves_nontext_only_system_parts_and_direct_text() {
+        let raw = json!({"systemInstruction": {
+            "parts": [{"fileData": {"uri": "future"}}, {"text": "extended", "extra": 1}, 17],
+            "text": "direct"
+        }});
+        let mut parsed = parse_prompt_json(&raw.to_string()).unwrap();
+        assert_eq!(parsed.system_instruction.as_deref(), Some("direct"));
+        let output = serialize_prompt_json(&parsed).unwrap();
+        let value: Value = serde_json::from_str(&output).unwrap();
+        assert_eq!(value["systemInstruction"], raw["systemInstruction"]);
+        assert_eq!(parse_prompt_json(&output).unwrap(), parsed);
+        parsed.system_instruction = Some("changed".to_owned());
+        let output = serialize_prompt_json(&parsed).unwrap();
+        let value: Value = serde_json::from_str(&output).unwrap();
+        assert_eq!(
+            value["systemInstruction"]["parts"],
+            raw["systemInstruction"]["parts"]
+        );
+        assert_eq!(value["systemInstruction"]["text"], "changed");
+        assert_eq!(
+            parse_prompt_json(&output).unwrap().system_instruction,
+            parsed.system_instruction
+        );
+    }
+
+    #[test]
+    fn preserves_unrecognized_system_parts_without_typed_instruction() {
+        let raw = json!({"systemInstruction": {"parts": {"future": true}}});
+        let parsed = parse_prompt_json(&raw.to_string()).unwrap();
+        assert_eq!(parsed.system_instruction, None);
+        let output = serialize_prompt_json(&parsed).unwrap();
+        let value: Value = serde_json::from_str(&output).unwrap();
+        assert_eq!(value["systemInstruction"], raw["systemInstruction"]);
+        assert_eq!(parse_prompt_json(&output).unwrap(), parsed);
+    }
+
+    #[test]
+    fn preserves_direct_system_text_when_parts_take_precedence() {
+        let raw = json!({"systemInstruction": {
+            "parts": [{"text": "primary"}], "text": "secondary", "future": 9
+        }});
+        let mut parsed = parse_prompt_json(&raw.to_string()).unwrap();
+        assert_eq!(parsed.system_instruction.as_deref(), Some("primary"));
+        let output = serialize_prompt_json(&parsed).unwrap();
+        let value: Value = serde_json::from_str(&output).unwrap();
+        assert_eq!(value["systemInstruction"], raw["systemInstruction"]);
+        assert_eq!(parse_prompt_json(&output).unwrap(), parsed);
+        parsed.system_instruction = Some("edited".to_owned());
+        let value: Value = serde_json::from_str(&serialize_prompt_json(&parsed).unwrap()).unwrap();
+        assert_eq!(value["systemInstruction"]["text"], "secondary");
+        assert_eq!(value["systemInstruction"]["parts"][0]["text"], "edited");
+    }
+
+    #[test]
+    fn preserves_unrecognized_direct_system_text() {
+        let raw = json!({"systemInstruction": {"text": {"future": true}}});
+        let parsed = parse_prompt_json(&raw.to_string()).unwrap();
+        assert_eq!(parsed.system_instruction, None);
+        let output = serialize_prompt_json(&parsed).unwrap();
+        let value: Value = serde_json::from_str(&output).unwrap();
+        assert_eq!(
+            value["systemInstruction"]["text"],
+            raw["systemInstruction"]["text"]
+        );
+        assert_eq!(parse_prompt_json(&output).unwrap(), parsed);
     }
 
     #[test]
