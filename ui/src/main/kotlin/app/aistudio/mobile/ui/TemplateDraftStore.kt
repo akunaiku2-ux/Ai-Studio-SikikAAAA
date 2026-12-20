@@ -23,7 +23,7 @@ internal data class TemplateDraftData(
  * adalah hash SHA-256 dari id akun (aman karakter & tidak mengekspos id).
  * Setiap file mengikat (akun, templat, baselineRevision) dan hanya
  * dimuat bila ketiganya cocok dengan editor yang dibuka; ketidakcocokan
- * (templat berubah/dihapus saat berhenti) membuang file basi.
+ * tidak ditampilkan sebagai draf editor saat ini.
  * File ditulis atomik (tmp + rename) dan semua operasi terserialisasi.
  * Kegagalan I/O diperlakukan fail-soft: tampilkan templat asal, jangan
  * pernah menampilkan isi file rusak sebagai draf.
@@ -38,17 +38,18 @@ internal class TemplateDraftStore(private val context: Context) {
     fun load(accountId: String, templateId: String, baselineRevision: Long): TemplateDraftData? =
         synchronized(lock) {
             runCatching {
-                val file = draftFile(accountId, templateId)
-                if (!file.isFile || file.length() > MAX_DRAFT_BYTES) return@runCatching null
+                val current = draftFile(accountId, templateId)
+                val file = if (current.isFile) current else migrateLegacyDraft(accountId, templateId, current)
+                    ?: return@runCatching null
+                if (file.length() > MAX_DRAFT_BYTES) return@runCatching null
                 val json = JSONObject(file.readText())
                 val matches = json.optInt("v") == 1 &&
                     json.optString("account") == accountId &&
                     json.optString("template") == templateId &&
                     json.has("revision") && json.optLong("revision") == baselineRevision
-                if (!matches) {
-                    file.delete()
-                    return@runCatching null
-                }
+                // A mismatched or stale file is not shown, but is retained: silently
+                // deleting a user's unsaved text is not an acceptable conflict policy.
+                if (!matches) return@runCatching null
                 TemplateDraftData(
                     title = json.optString("title"),
                     category = json.optString("category"),
@@ -100,6 +101,7 @@ internal class TemplateDraftStore(private val context: Context) {
                 // A delayed debounce captured before this delete must not recreate it.
                 writeStamps[file.absolutePath] = System.nanoTime()
                 file.delete()
+                deleteMatchingLegacyDraft(accountId, templateId)
             }
         }
     }
@@ -135,8 +137,34 @@ internal class TemplateDraftStore(private val context: Context) {
     }
 
     private fun draftFile(accountId: String, templateId: String): File {
+        val digest = MessageDigest.getInstance("SHA-256").digest(templateId.toByteArray(Charsets.UTF_8))
+        val name = digest.joinToString("") { "%02x".format(it) }
+        return File(accountDir(accountId), "v2-$name.draft")
+    }
+
+    private fun legacyDraftFile(accountId: String, templateId: String): File? {
+        // Old "new" was shared by the new editor and a literal template id.
+        // Its owner cannot be determined from its contents: leave it untouched.
+        if (templateId.isEmpty() || templateId == "new") return null
         val safe = templateId.replace(Regex("[^A-Za-z0-9_-]"), "_").take(128).ifEmpty { "draft" }
         return File(accountDir(accountId), "$safe.draft")
+    }
+
+    private fun matchingLegacyDraft(accountId: String, templateId: String): File? {
+        val legacy = legacyDraftFile(accountId, templateId) ?: return null
+        if (!legacy.isFile || legacy.length() > MAX_DRAFT_BYTES) return null
+        val json = JSONObject(legacy.readText())
+        return legacy.takeIf { json.optInt("v") == 1 && json.optString("account") == accountId &&
+            json.optString("template") == templateId }
+    }
+
+    private fun migrateLegacyDraft(accountId: String, templateId: String, target: File): File? {
+        val legacy = matchingLegacyDraft(accountId, templateId) ?: return null
+        return if (legacy.renameTo(target)) target else legacy
+    }
+
+    private fun deleteMatchingLegacyDraft(accountId: String, templateId: String) {
+        matchingLegacyDraft(accountId, templateId)?.delete()
     }
 
     private companion object {

@@ -185,7 +185,8 @@ private fun AccountTemplatesScreen(deps: UiDependencies, onBack: () -> Unit, ope
         // oleh `changed` (revision) dan penjaga CAS di bawah sehingga
         // settings versi lama tidak pernah menimpa perubahan lain.
         val editorTemplate = if (editorSnapshotValue?.isLightBaseline() == true) existing else editorSnapshotValue
-        val draftKey = if (editId.isEmpty()) "new" else editId
+        // Empty is reserved for a new editor; an existing id may literally be "new".
+        val draftKey = editId
         val draftBaselineRevision = editorSnapshotValue?.revision ?: 0L
         // Shared with the dispose callback, which must not resurrect a saved draft.
         val discardDraftOnDispose = remember { mutableStateOf(false) }
@@ -260,8 +261,8 @@ private fun TemplateEditor(
     // Draf dipegang store durable per-(akun, templat) (Issue #252), bukan
     // rememberSaveable: payload ketikan tidak masuk Bundle sama sekali.
     // Muat sekali saat editor dibuka untuk pasangan ini; file yang
-    // baseline revision-nya usang dibuang store dan field jatuh ke
-    // nilai templat terkini.
+    // baseline revision-nya usang tidak dimuat dan field jatuh ke
+    // nilai templat terkini; edit berikutnya dapat menimpanya.
     val initialDraft = remember(templateId, accountId) {
         val persisted = if (draftStore != null && accountId != null) {
             draftStore.load(accountId, templateId, baselineRevision)
