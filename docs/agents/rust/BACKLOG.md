@@ -14,7 +14,8 @@
 - [ ] Audit URL sesi unggah lintas origin dan rahasia pada body error di luar URL/pola dikenal; aturan same-origin yang tidak terverifikasi tidak digabung.
 - [x] Hindari retry otomatis start sesi upload resumable dan uji request tunggal (#260); recovery chunk tetap ada.
 - [ ] Audit keamanan retry endpoint lain secara menyeluruh; verifikasi layanan nyata tetap belum dilakukan.
-- [ ] Periksa CI release main terbaru, semua butir C.5 dan ukuran/ABI terhadap commit aktual; perbarui dokumen setelah terbukti.
+- [x] Catat hasil CI release main dan ukuran/ABI `.so` pada baseline kode Rust `6c7dc24`, termasuk kegagalan awal dan rerun (lihat `SIZE.md`).
+- [ ] Periksa ulang CI/ukuran pada baseline final, ukuran ZIP/AAR/APK terkini dan semua butir C.5; pembuktian pada `6c7dc24` belum mencakup perangkat nyata.
 - [ ] Verifikasi Live nyata dan perangkat di Issue #176 bila tersedia; jangan menutup berdasarkan mock.
 
 ## Riwayat (bukan bukti DoD terkini)

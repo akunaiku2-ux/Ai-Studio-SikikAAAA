@@ -2,6 +2,12 @@
 
 Pengukuran diambil langsung dari GitHub Actions (`ubuntu-latest`) menggunakan toolchain `rustc 1.100.1 (20ddd0171 2026-11-25)` dan Android NDK `27.3.13750724` (API level 28, ABI tunggal `arm64-v8a`).
 
+## Pengukuran baseline kode Rust terbaru yang diverifikasi
+
+Pada commit `6c7dc2453f40e7a73e426bd0ab439f2a569c33c4` (merge PR #270), anotasi `RustCoreMetrics` pada [Rust Core CI #50571394376, job rerun](https://github.com/akunaiku2-ux/Ai-Studio-SikikAAAA/actions/runs/50571394376/job/156045803345) mencatat **4.198.024 byte** (~4,004 MiB) untuk `.so` release yang di-strip, naik **5.192 byte** dari `4b681b2`. Rust `1.100.1`, NDK `27.3.13750724`; ELF64 AArch64, keempat segmen LOAD beralign `0x4000`, `NEEDED` hanya `libdl.so`, `libm.so`, `libc.so`. Langkah eksklusivitas ABI, JVM unit test, serta bundle dan inspeksi AAR release berhasil pada rerun. Ukuran ZIP/AAR/APK untuk baseline ini belum diverifikasi dan tidak disimpulkan dari angka historis di bawah.
+
+Run pertama gagal di tahap Gradle karena plugin Kotlin Android 2.2.20 tidak dapat di-resolve dari repositori yang dikonfigurasi; sebab lebih spesifik belum terbukti. Rerun job gagal kemudian lulus. [Android Build #50571394387](https://github.com/akunaiku2-ux/Ai-Studio-SikikAAAA/actions/runs/50571394387) juga lulus build APK dan secret scan; emulator dispatch-only dilewati. Smoke Gemini nyata dilewati karena secret/model/opt-in tidak tersedia. Hasil ini tidak membuktikan pengujian perangkat fisik atau layanan nyata.
+
 ## Ringkasan Ukuran
 
 | Profil | Run CI | Commit | Ukuran Tidak Terkompresi | Ukuran Artefak ZIP | Status Strip |
