@@ -8,6 +8,8 @@ import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performTextInput
 import java.io.File
+import java.io.IOException
+import java.util.concurrent.atomic.AtomicBoolean
 import java.util.concurrent.CountDownLatch
 import java.util.concurrent.TimeUnit
 import org.junit.Assert.assertEquals
@@ -121,6 +123,35 @@ class TemplateEditorAsyncLoadTest {
         } finally {
             release.countDown()
         }
+    }
+
+    @Test fun failedDraftReadBlocksEditingAndCanRetryWithoutOverwritingSavedDraft() {
+        val saved = TemplateDraftData("Saved before failure", "", "", "Prompt")
+        val account = "read-failure"
+        val realStore = TemplateDraftStore(context)
+        assertEquals(DraftWriteResult.SAVED, realStore.save(account, "x", 1, saved))
+        val fail = AtomicBoolean(true)
+        val store = TemplateDraftStore(context, beforeLoad = {
+            if (fail.get()) throw IOException("injected read failure")
+        })
+        val discard = mutableStateOf(false)
+        compose.setContent {
+            TemplateEditor(template = null, busy = false, failed = false, loading = false, loadFailed = false,
+                missing = false, changed = false, draftStore = store, accountId = account,
+                templateId = "x", baselineRevision = 1, discardDraftOnDispose = discard,
+                onRetry = {}, onClose = {}, onSave = {})
+        }
+        compose.waitUntil(10_000) {
+            compose.onAllNodesWithText(text(R.string.templates_draft_read_failure)).fetchSemanticsNodes().isNotEmpty()
+        }
+        compose.onNodeWithText(text(R.string.templates_name)).assertDoesNotExist()
+        assertEquals(saved, realStore.load(account, "x", 1))
+        fail.set(false)
+        compose.onNodeWithText(text(R.string.templates_draft_read_retry)).performClick()
+        compose.waitUntil(10_000) {
+            compose.onAllNodesWithText(text(R.string.templates_name)).fetchSemanticsNodes().isNotEmpty()
+        }
+        compose.onNodeWithText(text(R.string.templates_name)).assertTextContains(saved.title)
     }
 
 }

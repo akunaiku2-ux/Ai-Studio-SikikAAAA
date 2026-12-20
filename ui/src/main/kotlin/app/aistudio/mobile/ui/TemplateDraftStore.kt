@@ -40,13 +40,17 @@ internal class TemplateDraftStore(
     private val root: File get() = File(context.filesDir, ROOT_DIR)
 
     fun load(accountId: String, templateId: String, baselineRevision: Long): TemplateDraftData? =
+        loadForEditor(accountId, templateId, baselineRevision).getOrNull()
+
+    /** Surface read failures to the editor, so it does not silently start empty. */
+    fun loadForEditor(accountId: String, templateId: String, baselineRevision: Long): Result<TemplateDraftData?> =
         runCatching {
             beforeLoad()
             synchronized(lock) {
                 val current = draftFile(accountId, templateId)
                 val file = if (current.isFile) current else migrateLegacyDraft(accountId, templateId, current)
                     ?: return@runCatching null
-                if (file.length() > MAX_DRAFT_BYTES) return@runCatching null
+                if (file.length() > MAX_DRAFT_BYTES) throw java.io.IOException("Draft exceeds size limit")
                 val json = JSONObject(file.readText())
                 val matches = json.optInt("v") == 1 &&
                     json.optString("account") == accountId &&
@@ -62,7 +66,7 @@ internal class TemplateDraftStore(
                     prompt = json.optString("prompt"),
                 )
             }
-        }.getOrNull()
+        }
 
     fun save(
         accountId: String,

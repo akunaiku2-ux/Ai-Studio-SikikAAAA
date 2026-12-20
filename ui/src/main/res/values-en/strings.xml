@@ -265,6 +265,8 @@
     <string name="live_setup_changed">Live settings or model changed while requesting permissions. Review your choices and try again.</string>
     <string name="copy_failure">Could not copy to the clipboard. Try again.</string>
     <string name="templates_draft_too_large">Draft is too large to save on this device. Reduce its content or save the template.</string>
+    <string name="templates_draft_read_failure">The draft could not be read. The existing draft was retained; retry or close the editor.</string>
+    <string name="templates_draft_read_retry">Retry reading draft</string>
     <string name="templates_draft_write_failure">Draft was not saved on this device. Save the template or try again.</string>
     <string name="templates_draft_retry">Retry saving draft</string>
     <string name="templates_draft_revision_conflict">A draft from another revision was retained and not overwritten. Autosave for this revision is unavailable; you can still save the template.</string>

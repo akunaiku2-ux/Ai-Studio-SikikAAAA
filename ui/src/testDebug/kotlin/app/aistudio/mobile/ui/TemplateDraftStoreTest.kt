@@ -51,6 +51,15 @@ class TemplateDraftStoreTest {
         assertNull(store.load("acc-a", "tpl-1", 7))
     }
 
+    @Test fun malformedExistingDraftReportsReadFailureAndPreservesBytes() {
+        store.save("acc-a", "bad-read", 7, draft)
+        val file = File(context.filesDir, "template-drafts").walkTopDown()
+            .first { it.isFile && it.name.endsWith(".draft") }
+        file.writeText("broken but retained")
+        assertTrue(store.loadForEditor("acc-a", "bad-read", 7).isFailure)
+        assertEquals("broken but retained", file.readText())
+    }
+
     @Test fun corruptExistingDraftIsNotOverwritten() {
         store.save("acc-a", "tpl-1", 7, draft)
         val file = File(context.filesDir, "template-drafts").walkTopDown()
