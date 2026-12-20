@@ -38,11 +38,12 @@ class TemplateEditorAsyncLoadTest {
             started.countDown()
             check(release.await(5, TimeUnit.SECONDS))
         })
+        val discard = mutableStateOf(false)
         try {
             compose.setContent {
                 TemplateEditor(template = null, busy = false, failed = false, loading = false, loadFailed = false,
                     missing = false, changed = false, draftStore = blocking, accountId = "async-account",
-                    templateId = "x", baselineRevision = 2, discardDraftOnDispose = mutableStateOf(false),
+                    templateId = "x", baselineRevision = 2, discardDraftOnDispose = discard,
                     onRetry = {}, onClose = {}, onSave = {})
             }
             assertTrue(started.await(5, TimeUnit.SECONDS))
@@ -69,12 +70,13 @@ class TemplateEditorAsyncLoadTest {
             check(release.await(5, TimeUnit.SECONDS))
         })
         val visible = mutableStateOf(true)
+        val discard = mutableStateOf(false)
         try {
             compose.setContent {
                 if (visible.value) TemplateEditor(template = null, busy = false, failed = false, loading = false,
                     loadFailed = false, missing = false, changed = false, draftStore = blocking,
                     accountId = "async-account", templateId = "y", baselineRevision = 2,
-                    discardDraftOnDispose = mutableStateOf(false), onRetry = {},
+                    discardDraftOnDispose = discard, onRetry = {},
                     onClose = { visible.value = false }, onSave = {})
             }
             assertTrue(started.await(5, TimeUnit.SECONDS))
