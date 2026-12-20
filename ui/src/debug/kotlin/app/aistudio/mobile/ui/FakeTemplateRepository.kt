@@ -4,18 +4,25 @@ import app.aistudio.mobile.contract.CoreError
 import app.aistudio.mobile.contract.PromptTemplate
 import app.aistudio.mobile.contract.RunSettings
 import app.aistudio.mobile.contract.TemplateRepository
+import app.aistudio.mobile.contract.TemplateSaveResult
+import app.aistudio.mobile.contract.TemplateDeleteResult
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.combine
-import kotlinx.coroutines.flow.update
 
 /** Offline simulation of per-account built-in overrides and tombstones, not Room integration. */
 internal class FakeTemplateRepository(
     private val accountId: StateFlow<String?>,
     private val builtins: List<PromptTemplate>,
 ) : TemplateRepository {
-    private data class Store(val user: List<PromptTemplate> = emptyList(), val hidden: Set<String> = emptySet())
+    private data class Store(
+        val user: List<PromptTemplate> = emptyList(),
+        val hidden: Set<String> = emptySet(),
+        // Keep deletion revisions even for user templates to detect delete/recreate ABA.
+        val revisions: Map<String, Long> = emptyMap(),
+    )
+    private val lock = Any()
     private val stores = MutableStateFlow<Map<String, Store>>(emptyMap())
     private val builtinIds = builtins.map { it.id }.toSet()
 
@@ -25,25 +32,60 @@ internal class FakeTemplateRepository(
         builtins.filter { it.id !in overridden && it.id !in store.hidden } + store.user
     }
 
-    override suspend fun save(t: PromptTemplate) {
+    private fun current(store: Store, id: String): PromptTemplate? =
+        store.user.firstOrNull { it.id == id } ?: builtins.firstOrNull { it.id == id && id !in store.hidden }
+
+    private fun put(owner: String, store: Store, template: PromptTemplate): PromptTemplate {
+        val next = (store.revisions[template.id] ?: 0L) + 1L
+        val saved = template.copy(revision = next)
+        val rows = (store.user + saved).associateBy { it.id }.values.toList()
+        stores.value = stores.value + (owner to store.copy(user = rows, hidden = store.hidden - template.id,
+            revisions = store.revisions + (template.id to next)))
+        return saved
+    }
+
+    private fun remove(owner: String, store: Store, id: String) {
+        val next = (store.revisions[id] ?: 0L) + 1L
+        stores.value = stores.value + (owner to store.copy(user = store.user.filterNot { it.id == id },
+            hidden = if (id in builtinIds) store.hidden + id else store.hidden,
+            revisions = store.revisions + (id to next)))
+    }
+
+    override suspend fun save(t: PromptTemplate) = synchronized(lock) {
         val owner = accountId.value ?: throw CoreError.Unauthorized("No demo account")
-        stores.update { data ->
-            val store = data[owner] ?: Store()
-            val user = (store.user + t).associateBy { it.id }.values.toList()
-            data + (owner to store.copy(user = user, hidden = store.hidden - t.id))
+        put(owner, stores.value[owner] ?: Store(), t)
+        Unit
+    }
+
+    override suspend fun delete(id: String) = synchronized(lock) {
+        val owner = accountId.value ?: return@synchronized
+        val store = stores.value[owner] ?: Store()
+        if (current(store, id) != null) remove(owner, store, id)
+    }
+
+    override suspend fun saveIfUnchanged(expected: PromptTemplate): TemplateSaveResult = synchronized(lock) {
+        val owner = accountId.value ?: throw CoreError.Unauthorized("No demo account")
+        val store = stores.value[owner] ?: Store()
+        val existing = current(store, expected.id)
+        val canCreate = existing == null && expected.revision == 0L && expected.id !in store.revisions
+        if ((existing != null && existing.revision == expected.revision) || canCreate) {
+            TemplateSaveResult.Saved(put(owner, store, expected))
+        } else TemplateSaveResult.Conflict
+    }
+
+    override suspend fun deleteIfUnchanged(expected: PromptTemplate): TemplateDeleteResult = synchronized(lock) {
+        val owner = accountId.value ?: return@synchronized TemplateDeleteResult.Conflict
+        val store = stores.value[owner] ?: Store()
+        val existing = current(store, expected.id)
+        if (existing == null || existing.revision != expected.revision) TemplateDeleteResult.Conflict
+        else {
+            remove(owner, store, expected.id)
+            TemplateDeleteResult.Deleted
         }
     }
 
-    override suspend fun delete(id: String) {
-        val owner = accountId.value ?: return
-        stores.update { data ->
-            val store = data[owner] ?: Store()
-            val hidden = if (id in builtinIds) store.hidden + id else store.hidden
-            data + (owner to store.copy(user = store.user.filterNot { it.id == id }, hidden = hidden))
-        }
-    }
+    internal fun clearAccount(account: String) = synchronized(lock) { stores.value = stores.value - account }
 
-    internal fun clearAccount(account: String) { stores.update { it - account } }
 }
 
 /** Independently maintained demo data; check against the integrated repository when it changes. */

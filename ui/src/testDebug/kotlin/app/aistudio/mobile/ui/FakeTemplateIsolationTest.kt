@@ -22,13 +22,13 @@ class FakeTemplateIsolationTest {
         deps.accounts.switchTo("secondary")
         assertTrue(userRows().isEmpty())
         deps.templates.save(second)
-        assertEquals(listOf(second), userRows())
+        assertEquals(listOf(second.copy(revision = 1)), userRows())
         deps.accounts.switchTo("primary")
-        assertEquals(listOf(first), userRows())
+        assertEquals(listOf(first.copy(revision = 1)), userRows())
         deps.templates.delete(first.id)
         assertTrue(userRows().isEmpty())
         deps.accounts.switchTo("secondary")
-        assertEquals(listOf(second), userRows())
+        assertEquals(listOf(second.copy(revision = 1)), userRows())
     }
 
     @Test fun noAccountSeesOnlyBuiltinsAndCannotSaveTemplates() = runBlocking {
@@ -48,7 +48,7 @@ class FakeTemplateIsolationTest {
         val original = catalogBuiltinTemplates().first()
         val edited = original.copy(title = "Personal edit")
         deps.templates.save(edited)
-        assertEquals(edited, deps.templates.templates.first().single { it.id == original.id })
+        assertEquals(edited.copy(revision = 1), deps.templates.templates.first().single { it.id == original.id })
         deps.accounts.switchTo("secondary")
         assertEquals(original, deps.templates.templates.first().single { it.id == original.id })
         deps.accounts.switchTo("primary")
@@ -58,6 +58,6 @@ class FakeTemplateIsolationTest {
         assertEquals(original, deps.templates.templates.first().single { it.id == original.id })
         deps.accounts.switchTo("primary")
         deps.templates.save(edited)
-        assertEquals(edited, deps.templates.templates.first().single { it.id == original.id })
+        assertEquals(edited.copy(revision = 3), deps.templates.templates.first().single { it.id == original.id })
     }
 }
