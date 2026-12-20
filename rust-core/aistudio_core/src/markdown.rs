@@ -27,6 +27,7 @@ pub struct MarkdownLexer {
     // Initial unindented, language-free backtick fence. 0..=3 matches the
     // opening bytes, 4 is its body, 5 permanently falls back to the parser.
     simple_fence_state: u8,
+    simple_fence_line_start: bool,
     scan_pos: usize,
     // Start searching here on the next append; scan_pos still marks the start of the
     // incomplete line so it can be interpreted in full once a newline arrives.
@@ -57,8 +58,15 @@ impl MarkdownLexer {
                 match self.simple_fence_state {
                     0..=3 if ch == ['`', '`', '`', '\n'][self.simple_fence_state as usize] => {
                         self.simple_fence_state += 1;
+                        if self.simple_fence_state == 4 {
+                            self.simple_fence_line_start = true;
+                        }
                     }
-                    4 if !matches!(ch, '`' | '\r' | '\0') => {}
+                    4 if !matches!(ch, '`' | '\r' | '\0')
+                        && !(self.simple_fence_line_start && matches!(ch, ' ' | '\t')) =>
+                    {
+                        self.simple_fence_line_start = ch == '\n';
+                    }
                     _ => self.simple_fence_state = 5,
                 }
             }
@@ -1031,6 +1039,8 @@ mod tests {
             "```\nHello world\nsecond line\n```\nAfter",
             "```\n\nUnicode 🌏 and tabs\t here\n```",
             "```\ncontent with `inline` backticks\n```",
+            "```\n   \nindented blank line\n```",
+            "```\n  indented text\n```",
             "```rust\nnot the simple fence\n```",
             "```\nline with carriage\r\n```",
         ] {
@@ -1383,7 +1393,9 @@ mod tests {
                 doc.push(ch);
                 prop_assert_eq!(lexer.append(&ch.to_string()), parse_markdown(&doc));
             }
-            prop_assert_eq!(lexer.total_bytes_parsed, 0);
+            if lexer.simple_fence_state == 4 {
+                prop_assert_eq!(lexer.total_bytes_parsed, 0);
+            }
             doc.push_str(suffix);
             prop_assert_eq!(lexer.append(suffix), parse_markdown(&doc));
             prop_assert_eq!(lexer.finish(), parse_markdown(&doc));
