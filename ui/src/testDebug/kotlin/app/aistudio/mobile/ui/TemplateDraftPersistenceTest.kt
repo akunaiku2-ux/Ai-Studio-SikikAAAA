@@ -1,0 +1,110 @@
+package app.aistudio.mobile.ui
+
+import androidx.compose.ui.test.assertTextContains
+import androidx.compose.ui.test.junit4.createComposeRule
+import androidx.compose.ui.test.onAllNodesWithText
+import androidx.compose.ui.test.onNodeWithText
+import androidx.compose.ui.test.performClick
+import androidx.compose.ui.test.performTextClearance
+import androidx.compose.ui.test.performTextInput
+import app.aistudio.mobile.contract.PromptTemplate
+import app.aistudio.mobile.contract.RunSettings
+import app.aistudio.mobile.contract.TemplateRepository
+import app.aistudio.mobile.contract.TemplateSaveResult
+import app.aistudio.mobile.contract.UiDependencies
+import java.io.File
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.runBlocking
+import org.junit.Before
+import org.junit.Rule
+import org.junit.Test
+import org.junit.runner.RunWith
+import org.robolectric.RobolectricTestRunner
+import org.robolectric.RuntimeEnvironment
+import org.robolectric.annotation.Config
+
+/**
+ * Issue #252: draf editor templat persisten di store per-(akun, templat),
+ * terisolasi antar akun dan dibuang saat revision baseline berubah.
+ */
+@RunWith(RobolectricTestRunner::class)
+@Config(sdk = [34])
+class TemplateDraftPersistenceTest {
+    @get:Rule val compose = createComposeRule()
+    private fun text(id: Int) = RuntimeEnvironment.getApplication().getString(id)
+
+    private val template = PromptTemplate(
+        id = "tpl-1", title = "Stored", category = "", systemInstruction = null,
+        userPrompt = "Prompt", settings = RunSettings(), revision = 3,
+    )
+
+    @Before fun cleanDrafts() {
+        File(RuntimeEnvironment.getApplication().filesDir, "template-drafts").deleteRecursively()
+    }
+
+    private fun depsWith(stored: MutableStateFlow<List<PromptTemplate>>): UiDependencies {
+        val base = FakeUiDependencies(CatalogScenario.NORMAL, includeBuiltins = false)
+        return object : UiDependencies by base {
+            override val templates = object : TemplateRepository by base.templates {
+                override val templates = stored
+                override suspend fun saveIfUnchanged(expected: PromptTemplate): TemplateSaveResult =
+                    TemplateSaveResult.Saved(expected.copy(revision = expected.revision + 1))
+            }
+        }
+    }
+
+    private fun openEditorAndWaitForTitle() {
+        compose.onNodeWithText(text(R.string.templates_edit)).performClick()
+        compose.waitUntil(10_000) {
+            compose.onAllNodesWithText(text(R.string.templates_name)).fetchSemanticsNodes().isNotEmpty()
+        }
+    }
+
+    @Test fun draftIsIsolatedPerAccountAndRestoredOnSwitchBack() {
+        val base = FakeUiDependencies(CatalogScenario.NORMAL, includeBuiltins = false)
+        val deps = object : UiDependencies by base {
+            override val templates = object : TemplateRepository by base.templates {
+                override val templates = MutableStateFlow(listOf(template))
+            }
+        }
+        compose.setContent { PromptTemplatesScreen(deps, onBack = {}, openChat = {}) }
+        openEditorAndWaitForTitle()
+        val title = compose.onNodeWithText(text(R.string.templates_name))
+        title.performTextClearance()
+        title.performTextInput("Primary draft")
+        // Tutup editor tanpa simpan: draf tetap hidup di store akun pertama.
+        compose.onNodeWithText(text(R.string.close_view)).performClick()
+
+        compose.runOnIdle { runBlocking { base.accounts.switchTo("secondary") } }
+        compose.waitUntil(10_000) {
+            compose.onAllNodesWithText(text(R.string.templates_edit)).fetchSemanticsNodes().isNotEmpty()
+        }
+        openEditorAndWaitForTitle()
+        // Akun kedua tidak melihat draf akun pertama.
+        compose.onNodeWithText(text(R.string.templates_name)).assertTextContains("Stored")
+        compose.onNodeWithText(text(R.string.close_view)).performClick()
+
+        compose.runOnIdle { runBlocking { base.accounts.switchTo("primary") } }
+        compose.waitUntil(10_000) {
+            compose.onAllNodesWithText(text(R.string.templates_edit)).fetchSemanticsNodes().isNotEmpty()
+        }
+        openEditorAndWaitForTitle()
+        compose.onNodeWithText(text(R.string.templates_name)).assertTextContains("Primary draft")
+    }
+
+    @Test fun draftDiscardedWhenTemplateChangedWhileEditorClosed() {
+        val stored = MutableStateFlow(listOf(template))
+        compose.setContent { PromptTemplatesScreen(depsWith(stored), onBack = {}, openChat = {}) }
+        openEditorAndWaitForTitle()
+        val title = compose.onNodeWithText(text(R.string.templates_name))
+        title.performTextClearance()
+        title.performTextInput("Stale draft")
+        compose.onNodeWithText(text(R.string.close_view)).performClick()
+
+        // Templat berubah (revision naik) saat editor tertutup: draf basi
+        // berbasis revision lama harus dibuang, bukan dimuat.
+        compose.runOnIdle { stored.value = listOf(template.copy(title = "Changed elsewhere", revision = 4)) }
+        openEditorAndWaitForTitle()
+        compose.onNodeWithText(text(R.string.templates_name)).assertTextContains("Changed elsewhere")
+    }
+}
