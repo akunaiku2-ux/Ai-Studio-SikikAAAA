@@ -24,6 +24,8 @@ import app.aistudio.mobile.contract.ThinkingLevel
 import app.aistudio.mobile.contract.CoreError
 import app.aistudio.mobile.contract.PromptTemplate
 import app.aistudio.mobile.contract.RunSettings
+import app.aistudio.mobile.contract.TemplateSaveResult
+import app.aistudio.mobile.contract.TemplateDeleteResult
 import app.aistudio.mobile.contract.TemplateRepository
 import app.aistudio.mobile.contract.UiDependencies
 import kotlinx.coroutines.CompletableDeferred
@@ -174,7 +176,7 @@ class TemplateLoadRecoveryTest {
         val deps = object : UiDependencies by base {
             override val templates = object : TemplateRepository by base.templates {
                 override val templates = source
-                override suspend fun delete(id: String) { deleted.add(id) }
+                override suspend fun deleteIfUnchanged(expected: PromptTemplate): TemplateDeleteResult { deleted.add(expected.id); return TemplateDeleteResult.Deleted }
             }
         }
         compose.setContent { PromptTemplatesScreen(deps, onBack = {}, openChat = {}) }
@@ -243,13 +245,13 @@ class TemplateLoadRecoveryTest {
             stopSequences = listOf("end", "stop"), thinking = ThinkingConfig(ThinkingLevel.HIGH, 256, false),
             mediaResolution = MediaResolution.HIGH, responseMimeType = "application/json",
             responseSchemaJson = "{}", safety = listOf(SafetySetting("category", "threshold")))
-        val original = PromptTemplate("id", "Original", "Category", "System", "Prompt", settings)
+        val original = PromptTemplate("id", "Original", "Category", "System", "Prompt", settings, revision = 7)
         val source = MutableStateFlow(listOf(original))
         val saved = java.util.concurrent.CopyOnWriteArrayList<PromptTemplate>()
         val deps = object : UiDependencies by base {
             override val templates = object : TemplateRepository by base.templates {
                 override val templates = source
-                override suspend fun save(template: PromptTemplate) { saved.add(template) }
+                override suspend fun saveIfUnchanged(expected: PromptTemplate): TemplateSaveResult { saved.add(expected); return TemplateSaveResult.Saved(expected) }
             }
         }
         val restoration = StateRestorationTester(compose)
