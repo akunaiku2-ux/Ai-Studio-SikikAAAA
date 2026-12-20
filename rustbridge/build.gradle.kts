@@ -2,7 +2,6 @@ import org.jetbrains.kotlin.gradle.dsl.JvmTarget
 
 plugins {
     alias(libs.plugins.android.library)
-    alias(libs.plugins.android.builtin.kotlin)
 }
 
 val uniffiBindingsDir = layout.buildDirectory.dir("generated/source/uniffi/main/kotlin")
