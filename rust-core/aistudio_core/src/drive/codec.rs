@@ -13,6 +13,7 @@ use crate::types::{
 
 const ENV_TOP: &str = "_top";
 const ENV_RUN_SETTINGS: &str = "_runSettings";
+const ENV_RAW_RUN_SETTINGS: &str = "_rawRunSettings";
 const ENV_THINKING_SHADOW: &str = "_thinkingShadow";
 const ENV_SYSTEM_INSTRUCTION: &str = "_systemInstruction";
 const ENV_SYSTEM_PARTS: &str = "_systemParts";
@@ -73,9 +74,8 @@ pub fn parse_prompt_json(json: &str) -> CoreResult<FfiStudioPrompt> {
                     parse_run_settings(rs)
                 }
                 Some(other) => {
-                    let mut m = Map::new();
-                    m.insert("_raw".to_owned(), other);
-                    (FfiRunSettings::default(), None, m)
+                    env.insert(ENV_RAW_RUN_SETTINGS.to_owned(), other);
+                    (FfiRunSettings::default(), None, Map::new())
                 }
                 None => (FfiRunSettings::default(), None, Map::new()),
             };
@@ -177,7 +177,19 @@ pub fn serialize_prompt_json(prompt: &FfiStudioPrompt) -> CoreResult<String> {
     if let Some(Value::Object(shadow)) = env.remove(ENV_THINKING_SHADOW) {
         restore_thinking_shadow(&mut rs_obj, &prompt.settings, shadow);
     }
-    root.insert("runSettings".to_owned(), Value::Object(rs_obj));
+    if let Some(raw) = env.remove(ENV_RAW_RUN_SETTINGS) {
+        if prompt.settings != FfiRunSettings::default() {
+            return Err(CoreError::BadRequest {
+                detail: "cannot edit settings while preserving a non-object runSettings".to_owned(),
+            });
+        }
+        if let Some(model) = &prompt.model {
+            root.insert("model".to_owned(), Value::String(model.clone()));
+        }
+        root.insert("runSettings".to_owned(), raw);
+    } else {
+        root.insert("runSettings".to_owned(), Value::Object(rs_obj));
+    }
 
     let sys_extra = match env.remove(ENV_SYSTEM_INSTRUCTION) {
         Some(Value::Object(m)) => m,
@@ -2356,13 +2368,26 @@ mod tests {
             ));
         }
 
-        // Non-object runSettings must not double-wrap across round-trips.
-        let weird = parse_prompt_json(r#"{"runSettings":"raw-val"}"#).unwrap();
-        let weird_out = serialize_prompt_json(&weird).unwrap();
-        let weird_val: Value = serde_json::from_str(&weird_out).unwrap();
-        assert_eq!(weird_val["runSettings"]["_raw"], "raw-val");
-        assert!(weird_val["runSettings"].get("runSettings").is_none());
-        assert_eq!(weird, parse_prompt_json(&weird_out).unwrap());
+        // Non-object settings stay at their original path; unrelated model edits remain possible.
+        for raw in [json!(null), json!("raw-val"), json!(42), json!([1, 2])] {
+            let input = json!({"runSettings": raw, "model": "old-model"});
+            let mut parsed = parse_prompt_json(&input.to_string()).unwrap();
+            let output: Value =
+                serde_json::from_str(&serialize_prompt_json(&parsed).unwrap()).unwrap();
+            assert_eq!(output["runSettings"], input["runSettings"]);
+            assert_eq!(output["model"], "old-model");
+            assert_eq!(parsed, parse_prompt_json(&output.to_string()).unwrap());
+            parsed.model = Some("new-model".to_owned());
+            let edited: Value =
+                serde_json::from_str(&serialize_prompt_json(&parsed).unwrap()).unwrap();
+            assert_eq!(edited["runSettings"], input["runSettings"]);
+            assert_eq!(edited["model"], "new-model");
+            parsed.settings.temperature = Some(0.5);
+            assert!(matches!(
+                serialize_prompt_json(&parsed),
+                Err(CoreError::BadRequest { .. })
+            ));
+        }
 
         // Chunk-level thoughtSignature after a non-text part & unknown future enums are preserved.
         let future = r#"{
