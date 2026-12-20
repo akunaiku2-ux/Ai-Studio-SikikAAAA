@@ -448,3 +448,15 @@
 - **Konteks**: permintaan start membuat state sesi di server, sedangkan timeout atau 5xx tidak menjamin operasi belum dilakukan. Retry tanpa session URL dapat meninggalkan sesi yang tidak dapat dipulihkan; belum ada bukti bahwa sesi yatim selalu muncul.
 - **Keputusan**: #260 (`7eeb4ab`) meneruskan kegagalan start tanpa retry otomatis; query dan pemulihan offset untuk chunk dalam sesi yang diketahui tetap berlaku. Ini mengorbankan retry otomatis saat gangguan sementara demi membatasi sesi duplikat.
 - **Bukti dan batas**: mock server 503 membuktikan satu start; CI PR 5/5 dengan 123 lulus/3 ignored. Tidak membuktikan perilaku API nyata atau mengatasi semua retry di endpoint lain.
+
+
+## ADR-047: Paragraf sederhana multibahasa dan tanda baca
+
+- **Keputusan**: #266 (`f3f693`) dan #269 (`903dc87`) memperluas jalur sederhana ke huruf/angka Unicode dan tanda baca yang dibatasi; begitu sintaks/karakter lain datang kembali ke parser penuh. Uji property membandingkan setiap prefix dan transisi markup terhadap parse tunggal.
+- **Batas**: ini tidak menghilangkan salinan snapshot, tidak mengoptimalkan seluruh markup atau semua tanda baca dan tidak membuktikan kompleksitas total linier. CI #269 lulus lima check berjalan, 126 tes lulus/3 ignored; emulator smoke dilewati.
+
+## ADR-048: Redaksi URL pada pesan server
+
+- **Konteks**: sekalipun URL transport dihapus pada #251, body error dapat menggemakan URL sesi dengan token dalam path atau query bernama tak terduga.
+- **Keputusan**: #270 (`6c7dc24`) meredaksi seluruh URL HTTP(S) eksplisit dari pesan error server sebelum dipetakan/ditampilkan. Tautan bantuan yang sah juga hilang sebagai trade-off; status tetap dipertahankan.
+- **Batas**: pola selain URL eksplisit/credential yang dikenal tidak terjamin terdeteksi. Tidak mengubah atau membuktikan kepercayaan origin URL unggah. CI PR: 127 lulus/3 ignored, lima check berjalan lulus, emulator smoke dilewati.
