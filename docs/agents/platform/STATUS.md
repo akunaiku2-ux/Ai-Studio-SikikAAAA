@@ -339,3 +339,9 @@ PR [#286](https://github.com/akunaiku2-ux/Ai-Studio-SikikAAAA/pull/286) (`911261
   karena task agregasi hijau di Gradle 9.6 (CI penuh hijau). Sisa
   penutup #29: pencabutan baris plugin builtin per modul UI/RUST,
   kebersihan katalog/root, Emulator Smoke dispatch hijau.
+
+- Penutup #29 tuntas: PR [ui] #312 + [rust] #313 mencabut baris
+  plugin builtin per modul, PR platform kebersihan mencabut
+  deklarasi root + alias katalog, dan dispatch Emulator Smoke
+  hijau (run `50594378727` @ `9b558d30`, SHA main saat dispatch).
+  Issue #29 ditutup dengan bukti tersebut.
