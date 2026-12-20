@@ -327,3 +327,15 @@ PR [#286](https://github.com/akunaiku2-ux/Ai-Studio-SikikAAAA/pull/286) (`911261
   bertoken sama tidak menduplikasi pesan pengguna. Issue #283
   selesai di sisi platform; adopsi pemanggilan oleh UI adalah
   langkah pemilik UI berikutnya.
+
+## Lanjutan — Langkah final built-in Kotlin AGP 9 (D51)
+
+- Seluruh modul kini memakai built-in Kotlin AGP 9 tanpa opt-out
+  global (PR #310): `android.builtInKotlin`, `android.newDsl`, dan
+  `android.sourceset.disallowProvider` dicabut setelah langkah UI
+  (#303) dan RUST (#306). Plugin Hilt 2.56.2 terbukti tidak kompatibel
+  dengan new DSL ("Android BaseExtension not found"), sehingga Hilt
+  dinaikkan ke 2.60.1; `enableAggregatingTask=false` (D15) dicabut
+  karena task agregasi hijau di Gradle 9.6 (CI penuh hijau). Sisa
+  penutup #29: pencabutan baris plugin builtin per modul UI/RUST,
+  kebersihan katalog/root, Emulator Smoke dispatch hijau.
