@@ -573,7 +573,12 @@ fn noncanonical_system_parts(value: &Value) -> Option<Vec<Value>> {
         text.insert("text".to_owned(), Value::String(joined));
         canonical.push(Value::Object(text));
     }
-    canonical.extend(parts.iter().filter(|part| system_text_part(part).is_none()).cloned());
+    canonical.extend(
+        parts
+            .iter()
+            .filter(|part| system_text_part(part).is_none())
+            .cloned(),
+    );
     if canonical == *parts {
         None
     } else {
@@ -654,8 +659,16 @@ fn serialize_system_instruction(
     original_parts: Option<Vec<Value>>,
 ) -> Map<String, Value> {
     if let Some(original) = original_parts {
-        let joined = original.iter().filter_map(system_text_part).collect::<Vec<_>>().join("\n");
-        let previous = if joined.is_empty() { None } else { Some(joined.as_str()) };
+        let joined = original
+            .iter()
+            .filter_map(system_text_part)
+            .collect::<Vec<_>>()
+            .join("\n");
+        let previous = if joined.is_empty() {
+            None
+        } else {
+            Some(joined.as_str())
+        };
         let desired = text.filter(|t| !t.is_empty());
         let parts = if previous == desired {
             original
@@ -1205,21 +1218,36 @@ mod tests {
         assert_eq!(parsed.system_instruction.as_deref(), Some("one\ntwo"));
         let output = serialize_prompt_json(&parsed).unwrap();
         let value: Value = serde_json::from_str(&output).unwrap();
-        assert_eq!(value["systemInstruction"]["parts"], raw["systemInstruction"]["parts"]);
+        assert_eq!(
+            value["systemInstruction"]["parts"],
+            raw["systemInstruction"]["parts"]
+        );
         assert_eq!(parse_prompt_json(&output).unwrap(), parsed);
 
         parsed.system_instruction = Some("edited".to_owned());
         let output = serialize_prompt_json(&parsed).unwrap();
         let value: Value = serde_json::from_str(&output).unwrap();
-        assert_eq!(value["systemInstruction"]["parts"], json!([
-            {"future": 1}, {"text": "edited"}, {"fileData": {"uri": "x"}}, {"tail": true}
-        ]));
-        assert_eq!(parse_prompt_json(&output).unwrap().system_instruction.as_deref(), Some("edited"));
+        assert_eq!(
+            value["systemInstruction"]["parts"],
+            json!([
+                {"future": 1}, {"text": "edited"}, {"fileData": {"uri": "x"}}, {"tail": true}
+            ])
+        );
+        assert_eq!(
+            parse_prompt_json(&output)
+                .unwrap()
+                .system_instruction
+                .as_deref(),
+            Some("edited")
+        );
         parsed.system_instruction = None;
         let output: Value = serde_json::from_str(&serialize_prompt_json(&parsed).unwrap()).unwrap();
-        assert_eq!(output["systemInstruction"]["parts"], json!([
-            {"future": 1}, {"fileData": {"uri": "x"}}, {"tail": true}
-        ]));
+        assert_eq!(
+            output["systemInstruction"]["parts"],
+            json!([
+                {"future": 1}, {"fileData": {"uri": "x"}}, {"tail": true}
+            ])
+        );
     }
 
     #[test]
@@ -1229,7 +1257,10 @@ mod tests {
         assert_eq!(parsed.system_instruction, None);
         let output = serialize_prompt_json(&parsed).unwrap();
         let value: Value = serde_json::from_str(&output).unwrap();
-        assert_eq!(value["systemInstruction"]["parts"], raw["systemInstruction"]["parts"]);
+        assert_eq!(
+            value["systemInstruction"]["parts"],
+            raw["systemInstruction"]["parts"]
+        );
         assert_eq!(parse_prompt_json(&output).unwrap(), parsed);
     }
 
