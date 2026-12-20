@@ -670,6 +670,9 @@ fn serialize_system_instruction(
             Some(joined.as_str())
         };
         let desired = text.filter(|t| !t.is_empty());
+        // An empty text part prevents a preserved secondary direct text from
+        // becoming the primary instruction when the caller clears the text.
+        let replacement = desired.or_else(|| obj.get("text").and_then(Value::as_str).map(|_| ""));
         let parts = if previous == desired {
             original
         } else {
@@ -678,7 +681,7 @@ fn serialize_system_instruction(
             for item in original {
                 if system_text_part(&item).is_some() {
                     if !inserted {
-                        if let Some(t) = desired {
+                        if let Some(t) = replacement {
                             let mut part = Map::new();
                             part.insert("text".to_owned(), Value::String(t.to_owned()));
                             output.push(Value::Object(part));
@@ -714,12 +717,13 @@ fn serialize_system_instruction(
         return obj;
     }
     let mut parts = Vec::new();
-    if let Some(t) = text {
-        if !t.is_empty() {
-            let mut part = Map::new();
-            part.insert("text".to_owned(), Value::String(t.to_owned()));
-            parts.push(Value::Object(part));
-        }
+    let desired = text
+        .filter(|t| !t.is_empty())
+        .or_else(|| obj.get("text").and_then(Value::as_str).map(|_| ""));
+    if let Some(t) = desired {
+        let mut part = Map::new();
+        part.insert("text".to_owned(), Value::String(t.to_owned()));
+        parts.push(Value::Object(part));
     }
     parts.extend(extra_parts);
     if !parts.is_empty() {
@@ -1248,6 +1252,28 @@ mod tests {
                 {"future": 1}, {"fileData": {"uri": "x"}}, {"tail": true}
             ])
         );
+    }
+
+    #[test]
+    fn clearing_system_instruction_does_not_promote_secondary_direct_text() {
+        for parts in [
+            json!([{"text": "primary"}]),
+            json!([{"future": true}, {"text": "primary"}, {"text": "second"}]),
+        ] {
+            let raw = json!({"systemInstruction": {"parts": parts, "text": "secondary"}});
+            let mut parsed = parse_prompt_json(&raw.to_string()).unwrap();
+            assert!(parsed.system_instruction.is_some());
+            parsed.system_instruction = None;
+            let output = serialize_prompt_json(&parsed).unwrap();
+            let value: Value = serde_json::from_str(&output).unwrap();
+            assert_eq!(value["systemInstruction"]["text"], "secondary");
+            assert!(value["systemInstruction"]["parts"]
+                .as_array()
+                .unwrap()
+                .iter()
+                .any(|p| p == &json!({"text": ""})));
+            assert_eq!(parse_prompt_json(&output).unwrap().system_instruction, None);
+        }
     }
 
     #[test]
