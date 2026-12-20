@@ -171,18 +171,29 @@ class TemplateDraftPersistenceTest {
         attempts.set(0)
         successes.set(0)
         compose.onNodeWithText(text(R.string.templates_draft_retry)).performClick()
+        // Tahap 1: editor tetap terbuka — poll counter IO seperti harness #367.
+        val directOk = runCatching {
+            compose.waitUntil(10_000) { successes.get() > 0 }
+        }.isSuccess
+        val attR = attempts.get()
+        val loadR = store.load("retry-lease-injected", "tpl-1", 3)?.title
+        val errR = compose.onAllNodesWithText(text(R.string.templates_draft_write_failure))
+            .fetchSemanticsNodes().isNotEmpty()
+        // Tahap 2: tutup editor → flush dispose.
         compose.onNodeWithText(text(R.string.close_view)).performClick()
         compose.waitUntil(10_000) {
             compose.onAllNodesWithText(text(R.string.templates_name)).fetchSemanticsNodes().isEmpty()
         }
+        val attC = attempts.get()
+        val loadC = store.load("retry-lease-injected", "tpl-1", 3)?.title
         val files = File(RuntimeEnvironment.getApplication().filesDir, "template-drafts")
             .walkTopDown().filter { it.isFile }.joinToString(",") { "${it.name}:${it.length()}" }
         val leaseNow = store.acquireWriteLease("retry-lease-injected")
         val manual = store.save("retry-lease-injected", "tpl-1", 3, TemplateDraftData("probe", "", "", ""), lease = leaseNow)
         assertEquals(
-            "attempts=${attempts.get()} successes=${successes.get()} files=[$files] leaseNow=$leaseNow manual=$manual afterManual=${attempts.get()}/${successes.get()}",
+            "directOk=$directOk attR=$attR loadR=$loadR errR=$errR attC=$attC loadC=$loadC files=[$files] leaseNow=$leaseNow manual=$manual attEnd=${attempts.get()}",
             "Draft sebelum gagal revisi",
-            store.load("retry-lease-injected", "tpl-1", 3)?.title,
+            loadC,
         )
     }
 
