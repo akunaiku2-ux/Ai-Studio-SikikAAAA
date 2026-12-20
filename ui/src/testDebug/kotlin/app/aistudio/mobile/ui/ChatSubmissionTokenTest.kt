@@ -3,6 +3,7 @@ package app.aistudio.mobile.ui
 import androidx.compose.ui.semantics.SemanticsProperties
 import androidx.compose.ui.test.assertTextContains
 import androidx.compose.ui.test.junit4.createComposeRule
+import androidx.compose.ui.test.junit4.StateRestorationTester
 import androidx.compose.ui.test.onAllNodesWithText
 import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.onNodeWithText
@@ -122,5 +123,63 @@ class ChatSubmissionTokenTest {
         compose.waitUntil(10_000) { compose.onAllNodesWithText("Same text").fetchSemanticsNodes().size >= 2 }
         input.assertTextContains("Same text")
         events.close()
+    }
+    @Test fun pendingTokenRestoresAndAcknowledgesUnchangedDraftFromHistory() {
+        val base = FakeUiDependencies(CatalogScenario.NORMAL)
+        val history = MutableStateFlow<List<ChatMessage>>(emptyList())
+        var session = ""
+        var token = ""
+        val deps = object : UiDependencies by base {
+            override val chats = object : ChatRepository by base.chats {
+                override fun messages(sessionId: String) = history
+                override fun send(sessionId: String, text: String, attachments: List<Part>, clientSubmissionId: String) = flow<ChatUiEvent> {
+                    session = sessionId
+                    token = clientSubmissionId
+                    awaitCancellation()
+                }
+            }
+        }
+        val restoration = StateRestorationTester(compose)
+        restoration.setContent { AiStudioAppRoot(deps) }
+        compose.onNodeWithContentDescription(label(R.string.new_chat)).performClick()
+        val input = compose.onNodeWithText(label(R.string.composer_hint))
+        input.performTextInput("Restorable draft")
+        compose.onNodeWithText(label(R.string.send_chat)).performClick()
+        compose.waitUntil(10_000) { token.isNotEmpty() }
+        restoration.emulateSavedInstanceStateRestore()
+        compose.waitUntil(10_000) { compose.onAllNodesWithText(label(R.string.composer_hint)).fetchSemanticsNodes().isNotEmpty() }
+        compose.runOnIdle { history.value = listOf(ChatMessage("user", session, "user", listOf(Part.Text("Restorable draft")), null, emptyList(), 1, clientSubmissionId = token)) }
+        compose.waitUntil(10_000) { input.fetchSemanticsNode().config[SemanticsProperties.EditableText].text.isEmpty() }
+    }
+
+    @Test fun pendingTokenRestorationDoesNotEraseDraftEditedAfterSend() {
+        val base = FakeUiDependencies(CatalogScenario.NORMAL)
+        val history = MutableStateFlow<List<ChatMessage>>(emptyList())
+        var session = ""
+        var token = ""
+        val deps = object : UiDependencies by base {
+            override val chats = object : ChatRepository by base.chats {
+                override fun messages(sessionId: String) = history
+                override fun send(sessionId: String, text: String, attachments: List<Part>, clientSubmissionId: String) = flow<ChatUiEvent> {
+                    session = sessionId
+                    token = clientSubmissionId
+                    awaitCancellation()
+                }
+            }
+        }
+        val restoration = StateRestorationTester(compose)
+        restoration.setContent { AiStudioAppRoot(deps) }
+        compose.onNodeWithContentDescription(label(R.string.new_chat)).performClick()
+        val input = compose.onNodeWithText(label(R.string.composer_hint))
+        input.performTextInput("Original")
+        compose.onNodeWithText(label(R.string.send_chat)).performClick()
+        compose.waitUntil(10_000) { token.isNotEmpty() }
+        input.performTextClearance()
+        input.performTextInput("Original")
+        restoration.emulateSavedInstanceStateRestore()
+        compose.waitUntil(10_000) { compose.onAllNodesWithText(label(R.string.composer_hint)).fetchSemanticsNodes().isNotEmpty() }
+        compose.runOnIdle { history.value = listOf(ChatMessage("user", session, "user", listOf(Part.Text("Original")), null, emptyList(), 1, clientSubmissionId = token)) }
+        compose.waitUntil(10_000) { compose.onAllNodesWithText("Original").fetchSemanticsNodes().size >= 2 }
+        input.assertTextContains("Original")
     }
 }
