@@ -300,3 +300,11 @@ ditulis di `FINAL_REPORT.md` setelah CI memberi bukti.
   treaty 0004, Room v5). Penjaga observasi UI (#244) tetap berfungsi
   dan dapat dimigrasikan UI ke CAS kapan pun tanpa perubahan
   kontrak lanjutan.
+
+## Lanjutan — Migrasi built-in Kotlin per modul (D48)
+
+- Modul platform (`:contract`, `:platform`, `:app`) mulai bermigrasi ke
+  built-in Kotlin AGP 9 (PR implementasi D48) lewat jalur resmi modul-per-modul
+  (amandemen treaty 0005); opt-out global dipertahankan sampai UI
+  dan RUST menyelesaikan langkahnya. #29 tetap terbuka sampai
+  langkah final (pencabutan opt-out global) tuntas.

@@ -822,3 +822,21 @@ edit bersamaan, hapus basi, id sama/kebangkitan, ganti akun,
 restart (DB berkas dibuka ulang), pembatalan, dan migrasi v4→v5.
 Sisi platform Issue #245 tuntas; adopsi pemanggilan CAS oleh UI
 adalah tindak lanjut agen UI.
+
+## Addendum-27 — Migrasi built-in Kotlin modul platform (D48, Issue #29)
+
+Amandemen treaty 0005 menetapkan urutan migrasi built-in Kotlin
+per-modul sesuai panduan resmi: opt-out global tetap aktif selama
+transisi dan tiap modul bermigrasi dengan plugin
+`com.android.built-in-kotlin` (versi AGP) menggantikan aplikasi
+`org.jetbrains.kotlin.android`, `kotlinOptions` → `compilerOptions`
+di `:app`/`:platform`. Platform mengeksekusi langkahnya untuk
+`:contract`, `:platform`, `:app` pada PR implementasi D48 berikutnya
+dengan gerbang pipeline penuh hijau di stack
+campuran (modul platform built-in, modul lain tetap KGP di bawah
+opt-out global). Langkah `:ui`/`:designsystem` (UI) dan
+`:rustbridge` termasuk perbaikan Variant API SourceSet (RUST)
+diterbitkan sebagai issue per pemilik; langkah final — mencabut
+opt-out global, alias katalog `kotlin-android`, dan penilaian ulang
+`enableAggregatingTask` Hilt (D15) — dilakukan platform setelah
+ketiganya terkonfirmasi, dengan gerbang Emulator Smoke dispatch.
