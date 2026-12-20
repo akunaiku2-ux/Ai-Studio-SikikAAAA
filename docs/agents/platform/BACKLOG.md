@@ -393,3 +393,28 @@ uji 7 hari), AGP 9.5 treaty (Issue #29), instrumentasi emulator (B-7).
       hijau. Sisa treaty (semua agen): migrasikan built-in Kotlin
       modul-per-modul lalu cabut opt-out — dirinci di
       docs/agents/platform/TREATY_REQUEST_AGP95.md.
+
+## Lanjutan — Issue #245: CAS revisi templat atomik (D47)
+
+- [x] Amandemen treaty 0004 (PR #264): `PromptTemplate.revision` +
+      `TemplateSaveResult`/`TemplateDeleteResult` + metode CAS
+      ber-badan-default (aditif murni).
+- [x] Implementasi produksi PLATFORM (PR #265): Room v5 kolom
+      revisi, CAS SQL atomik simpan/hapus, revisi monoton termasuk
+      jalur lama, 15 tes baru hijau. Adopsi di layar templat adalah
+      tindak lanjut agen UI.
+
+## Lanjutan — Issue #29: migrasi built-in Kotlin per modul (D48)
+
+- [x] Amandemen treaty 0005: urutan migrasi per pemilik + gerbang
+      verifikasi (label treaty-amendment).
+- [ ] Modul platform (`:contract`, `:platform`, `:app`) bermigrasi ke
+      built-in Kotlin via plugin `com.android.built-in-kotlin` (PR
+      implementasi D48, segera setelah amandemen ini); opt-out global
+      TETAP untuk modul UI/RUST yang belum bermigrasi.
+- [ ] Langkah UI (`:ui`, `:designsystem`) — issue per pemilik diterbitkan.
+- [ ] Langkah RUST (`:rustbridge` + Variant API SourceSet) — issue
+      per pemilik diterbitkan.
+- [ ] Langkah final platform: cabut opt-out global + alias
+      `kotlin-android`, nilai ulang `enableAggregatingTask` Hilt (D15),
+      Emulator Smoke dispatch hijau.

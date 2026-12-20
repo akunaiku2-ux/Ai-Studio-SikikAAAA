@@ -4,16 +4,18 @@
 
 - [ ] Audit setiap subbutir master prompt dengan bukti primer dan dua putaran audit bersih setelah perbaikan.
 - [x] Hindari pemindaian ulang newline pada baris panjang, dengan tes potongan UTF-8 dan referensi retroaktif (#247).
-- [x] Hindari parse ulang paragraf awal ASCII sederhana, dengan tes property tiap prefix dan fallback (#257).
-- [ ] Tangani biaya parse ulang pending panjang pada Unicode/markup serta biaya penyalinan snapshot; ukur keduanya secara terpisah dan kaji API delta kompatibel lewat B.6 bila diperlukan.
+- [x] Hindari parse ulang paragraf awal sederhana: ASCII (#257), Unicode (#266), dan tanda baca yang dibatasi (#269), dengan tes property tiap prefix dan fallback.
+- [ ] Tangani biaya parse ulang pending panjang untuk markup/karakter di luar jalur sederhana serta biaya penyalinan snapshot; ukur keduanya terpisah dan kaji API delta kompatibel lewat B.6 bila diperlukan.
 - [x] Uji pembatalan kolektor, callback terlambat dan teks yang sudah dikonsumsi dengan fake native bridge (#248).
 - [ ] Putuskan perbedaan literal pembatalan Flow/`CoreError.Cancelled(partialText)` tanpa melanggar structured concurrency; tes fake tidak membuktikan penyelamatan teks yang belum dikonsumsi.
 - [x] Nonaktifkan replay otomatis POST Interactions/media (#235) dan `generateContent`/pembukaan stream (#240), dengan tes mock.
 - [x] Hapus URL dari galat transport reqwest untuk mencegah kebocoran query sesi pada pesan (#251).
-- [ ] Audit URL sesi unggah lintas origin dan teks body error, termasuk risiko token dan kompatibilitas SDK/API; aturan same-origin yang tidak terverifikasi tidak digabung.
+- [x] Redaksi URL HTTP(S) utuh di pesan error server termasuk path/query (#270).
+- [ ] Audit URL sesi unggah lintas origin dan rahasia pada body error di luar URL/pola dikenal; aturan same-origin yang tidak terverifikasi tidak digabung.
 - [x] Hindari retry otomatis start sesi upload resumable dan uji request tunggal (#260); recovery chunk tetap ada.
 - [ ] Audit keamanan retry endpoint lain secara menyeluruh; verifikasi layanan nyata tetap belum dilakukan.
-- [ ] Periksa CI release main terbaru, semua butir C.5 dan ukuran/ABI terhadap commit aktual; perbarui dokumen setelah terbukti.
+- [x] Catat hasil CI release main dan ukuran/ABI `.so` pada baseline kode Rust `6c7dc24`, termasuk kegagalan awal dan rerun (lihat `SIZE.md`).
+- [ ] Periksa ulang CI/ukuran pada baseline final, ukuran ZIP/AAR/APK terkini dan semua butir C.5; pembuktian pada `6c7dc24` belum mencakup perangkat nyata.
 - [ ] Verifikasi Live nyata dan perangkat di Issue #176 bila tersedia; jangan menutup berdasarkan mock.
 
 ## Riwayat (bukan bukti DoD terkini)
