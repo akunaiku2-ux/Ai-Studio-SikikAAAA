@@ -35,7 +35,7 @@ class FakeAccountSignOutTest {
         deps.accounts.signOut("primary")
         assertEquals(listOf(secondaryChat), deps.chats.sessions().first())
         assertEquals("Secondary draft", deps.chats.loadDraft(secondaryChat.id))
-        assertTrue(deps.templates.templates.first().contains(secondaryTemplate))
+        assertTrue(deps.templates.templates.first().contains(secondaryTemplate.copy(revision = 1)))
         deps.accounts.signOut("secondary")
         val activity = Robolectric.buildActivity(Activity::class.java).setup().get()
         deps.accounts.signIn(activity).getOrThrow()
