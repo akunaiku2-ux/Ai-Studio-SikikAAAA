@@ -196,6 +196,33 @@ class PlatformRepositoriesTest {
         assertTrue(cancelText.contains("teks parsial"))
     }
 
+    @Test
+    fun chatNativeCancellationPersistsOnlyConfirmedPartialSuffix() = runBlocking {
+        seedActiveAccount()
+        val deps = deps()
+        val cases = listOf(
+            Triple("Halo ", "Halo dunia 🌍", "Halo dunia 🌍"),
+            Triple("", "native saja", "native saja"),
+            Triple("sudah", "sudah", "sudah"),
+            Triple("sudah panjang", "sudah", "sudah panjang"),
+            Triple("diterima", "berbeda", "diterima"),
+        )
+        for ((delta, nativePartial, expected) in cases) {
+            fake.cancelledTextDelta = delta
+            fake.cancelledPartialText = nativePartial
+            val session = deps.chats.createSession("fake-cancel")
+            val event = deps.chats.send(session.id, "tolong", emptyList()).toList().single()
+                as ChatUiEvent.Failure
+            assertTrue(event.error is CoreError.Cancelled)
+            val eventText = event.partial?.parts?.filterIsInstance<Part.Text>()
+                ?.joinToString("") { it.text }
+            assertEquals(expected, eventText)
+            val stored = deps.chats.messages(session.id).first().last()
+            assertTrue(!stored.isStreaming)
+            assertEquals(expected, stored.parts.filterIsInstance<Part.Text>().joinToString("") { it.text })
+        }
+    }
+
     // C.5.1: switchTo mereset state akun lama — stream chat aktif dibatalkan
     // (parsial tetap tersimpan di sesi akun lama) dan sesi Live ditutup.
     @Test

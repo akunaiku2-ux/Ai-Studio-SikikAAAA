@@ -3,6 +3,11 @@
 Disusun dari master prompt bagian C, dipecah sampai tingkat PR. Hanya boleh
 kosong bila semua butir Definition of Done (C.11) hijau.
 
+## Tindak lanjut chat parsial
+
+- [x] Rekonsiliasi suffix `CoreError.Cancelled.partialText` yang konsisten dengan delta terkonsumsi dan uji event/persistensi (#286).
+- [ ] Verifikasi semantik pembatalan kolektor dan teks native yang belum terkirim lintas batas; #286 tidak menangani callback setelah Job berakhir.
+
 ## Selesai pada scaffold + platform awal
 
 - [x] Simpan master prompt di repo (`MASTER_PROMPT_2_AGEN_PLATFORM.md`)
