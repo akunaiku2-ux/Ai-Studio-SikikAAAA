@@ -16,7 +16,7 @@
 - [x] Hindari retry otomatis start sesi upload resumable (#260); jangan replay bila query offset ambigu dan dukung pembatalan query (#275).
 - [x] Validasi offset respons dan status query, tolak offset melebihi chunk atau finalisasi dengan offset eksplisit yang tidak sesuai (#305); respons final tanpa header offset masih diterima berdasarkan status final.
 - [x] Hindari cursor resume dari ID SSE pada frame belum lengkap dan uji pemulihan Interactions (#291).
-- [x] Jaga urutan frame ID SSE/JSON dan reset SSE ID kosong; uji variasi urutan dan batas potong (#299).
+- [x] Jaga urutan frame ID SSE/JSON dan reset SSE ID kosong (#299); nonaktifkan resume dari cursor lama setelah event tanpa ID untuk menghindari replay (#314).
 - [ ] Audit seluruh perilaku resume/retry endpoint lain dan batas `last_resumed_event_id`; verifikasi layanan nyata tetap belum dilakukan.
 - [x] Catat hasil CI release main dan ukuran/ABI `.so` pada baseline kode Rust `6c7dc24`, termasuk kegagalan awal dan rerun (lihat `SIZE.md`).
 - [ ] Periksa ulang CI/ukuran pada baseline final, ukuran ZIP/AAR/APK terkini dan semua butir C.5; pembuktian pada `6c7dc24` belum mencakup perangkat nyata.
