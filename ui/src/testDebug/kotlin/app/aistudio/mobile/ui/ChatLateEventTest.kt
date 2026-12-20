@@ -40,7 +40,7 @@ class ChatLateEventTest {
         val deps = object : UiDependencies by base {
             override val chats = object : ChatRepository by base.chats {
                 @OptIn(InternalCoroutinesApi::class)
-                override fun send(sessionId: String, text: String, attachments: List<Part>): Flow<ChatUiEvent> =
+                override fun send(sessionId: String, text: String, attachments: List<Part>, clientSubmissionId: String): Flow<ChatUiEvent> =
                     object : Flow<ChatUiEvent> {
                         override suspend fun collect(collector: FlowCollector<ChatUiEvent>) {
                             fun message(content: String) = ChatUiEvent.Message(ChatMessage(

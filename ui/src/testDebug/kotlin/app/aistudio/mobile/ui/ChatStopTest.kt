@@ -41,8 +41,8 @@ class ChatStopTest {
         val stopCalls = AtomicInteger(0)
         val deps = object : UiDependencies by base {
             override val chats = object : ChatRepository by base.chats {
-                override fun send(sessionId: String, text: String, attachments: List<Part>) = flow {
-                    emit(ChatUiEvent.Message(ChatMessage("user", sessionId, "user", listOf(Part.Text(text)), null, emptyList(), 1)))
+                override fun send(sessionId: String, text: String, attachments: List<Part>, clientSubmissionId: String) = flow {
+                    emit(ChatUiEvent.Message(ChatMessage("user", sessionId, "user", listOf(Part.Text(text)), null, emptyList(), 1, clientSubmissionId = clientSubmissionId)))
                     emit(ChatUiEvent.Message(ChatMessage("model", sessionId, "model", listOf(Part.Text("Partial answer")), null, emptyList(), 2, isStreaming = true)))
                     try { awaitCancellation() } finally { cancelled.set(true) }
                 }
@@ -73,7 +73,7 @@ class ChatStopTest {
         val base = FakeUiDependencies(CatalogScenario.NORMAL)
         val deps = object : UiDependencies by base {
             override val chats = object : ChatRepository by base.chats {
-                override fun send(sessionId: String, text: String, attachments: List<Part>) = flow<ChatUiEvent> {
+                override fun send(sessionId: String, text: String, attachments: List<Part>, clientSubmissionId: String) = flow<ChatUiEvent> {
                     throw CoreError.Network("offline")
                 }
             }

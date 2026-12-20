@@ -432,13 +432,12 @@ private fun ColumnScope.ActiveChat(
         }
     }
 
-    fun run(sentDraft: String? = null, sentFiles: List<PendingAttachment> = emptyList(), events: () -> Flow<ChatUiEvent>) {
+    fun run(sentDraft: String? = null, sentFiles: List<PendingAttachment> = emptyList(), submissionId: String? = null, events: () -> Flow<ChatUiEvent>) {
         if (operation != null || stopping || modelChanging || !historyReady) return
         fault = null
         timeline = timeline.copy(error = null)
         if (sentDraft != null) {
-            awaitingSend = SubmittedDraft(sentDraft, sentFiles,
-                timeline.visible.filter { it.role == "user" }.map { it.id }.toSet())
+            awaitingSend = SubmittedDraft(sentDraft, sentFiles, sessionId, requireNotNull(submissionId))
         }
         operation = scope.launch(start = kotlinx.coroutines.CoroutineStart.LAZY) {
             try {
@@ -549,7 +548,8 @@ private fun ColumnScope.ActiveChat(
                 interactionSource = sendInteraction, onClick = {
                 val text = draft.orEmpty()
                 val files = attachments
-                run(text, files) { chats.send(sessionId, text, files.map { it.part }) }
+                val submissionId = java.util.UUID.randomUUID().toString()
+                run(text, files, submissionId) { chats.send(sessionId, text, files.map { it.part }, submissionId) }
             }) { Text(stringResource(R.string.send_chat), Modifier.studioPressFeedback(sendInteraction)) }
         }
     }

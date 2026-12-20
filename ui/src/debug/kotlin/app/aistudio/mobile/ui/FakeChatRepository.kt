@@ -94,12 +94,24 @@ internal class FakeChatRepository(
             messages = it.messages - sessionId, drafts = it.drafts - sessionId)
     }
 
-    override fun send(sessionId: String, text: String, attachments: List<Part>) = flow {
+    private val submissionLock = Any()
+
+    override fun send(sessionId: String, text: String, attachments: List<Part>) =
+        sendDemo(sessionId, text, attachments, null)
+
+    override fun send(sessionId: String, text: String, attachments: List<Part>, clientSubmissionId: String) =
+        sendDemo(sessionId, text, attachments, clientSubmissionId)
+
+    private fun sendDemo(sessionId: String, text: String, attachments: List<Part>, token: String?) = flow {
         val owner = owner()
-        checkedSession(owner, sessionId)
         val generation = generation(owner)
-        val user = message(sessionId, "user", listOf(Part.Text(text)) + attachments)
-        persist(owner, user)
+        val user = synchronized(submissionLock) {
+            checkedSession(owner, sessionId)
+            val previous = token?.let { id -> state(owner).messages[sessionId].orEmpty()
+                .firstOrNull { it.role == "user" && it.clientSubmissionId == id } }
+            previous ?: message(sessionId, "user", listOf(Part.Text(text)) + attachments)
+                .copy(clientSubmissionId = token).also { persist(owner, it) }
+        }
         emit(ChatUiEvent.Message(user))
         ensureOwnerGeneration(owner, generation)
         emitAll(response(owner, generation, message(sessionId, "model", emptyList())))
