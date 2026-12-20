@@ -699,6 +699,15 @@ fn serialize_run_settings(
                 Value::Bool(tc.include_thoughts),
             );
         }
+    } else {
+        // Clearing a typed thinking config must not leave a preserved unknown
+        // value that causes the config to reappear on the next parse.
+        for key in ["thinkingLevel", "thinkingBudget", "includeThoughts"] {
+            obj.remove(key);
+            if let Some(Value::Object(nested)) = obj.get_mut("thinkingConfig") {
+                nested.remove(key);
+            }
+        }
     }
     obj
 }
@@ -1405,6 +1414,38 @@ mod tests {
             parse_prompt_json(&output).unwrap().settings.thinking,
             parsed.settings.thinking
         );
+    }
+
+    #[test]
+    fn clearing_thinking_config_removes_unrecognized_single_fields() {
+        for nested in [false, true] {
+            let settings = if nested {
+                json!({"thinkingConfig": {"thinkingLevel": "future", "thinkingBudget": "auto", "includeThoughts": "auto", "other": 1}})
+            } else {
+                json!({"thinkingLevel": "future", "thinkingBudget": "auto", "includeThoughts": "auto", "other": 1})
+            };
+            let raw = json!({"runSettings": settings});
+            let mut parsed = parse_prompt_json(&raw.to_string()).unwrap();
+            assert!(parsed.settings.thinking.is_some());
+            parsed.settings.thinking = None;
+            let output = serialize_prompt_json(&parsed).unwrap();
+            let value: Value = serde_json::from_str(&output).unwrap();
+            if nested {
+                assert_eq!(value["runSettings"]["thinkingConfig"], json!({"other": 1}));
+            } else {
+                assert_eq!(value["runSettings"], json!({"other": 1}));
+            }
+            assert_eq!(parse_prompt_json(&output).unwrap().settings.thinking, None);
+        }
+    }
+
+    #[test]
+    fn clearing_thinking_preserves_unrecognized_config_container() {
+        let raw = json!({"runSettings": {"thinkingConfig": "future"}});
+        let parsed = parse_prompt_json(&raw.to_string()).unwrap();
+        assert!(parsed.settings.thinking.is_none());
+        let output: Value = serde_json::from_str(&serialize_prompt_json(&parsed).unwrap()).unwrap();
+        assert_eq!(output["runSettings"]["thinkingConfig"], "future");
     }
 
     #[test]
