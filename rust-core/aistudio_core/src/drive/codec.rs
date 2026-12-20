@@ -253,20 +253,12 @@ fn parse_run_settings(
         Value::String(s) => Some(s),
         other => serde_json::to_string(&other).ok(),
     });
+    // Retain the original array in extras so fields and entries not represented by
+    // FfiSafetySetting survive a parse/serialize round trip.
     let safety = rs
-        .remove("safetySettings")
-        .and_then(|v| v.as_array().cloned())
-        .map(|arr| {
-            arr.into_iter()
-                .filter_map(|item| {
-                    let obj = item.as_object()?;
-                    Some(FfiSafetySetting {
-                        category: obj.get("category")?.as_str()?.to_owned(),
-                        threshold: obj.get("threshold")?.as_str()?.to_owned(),
-                    })
-                })
-                .collect()
-        })
+        .get("safetySettings")
+        .and_then(Value::as_array)
+        .map(|arr| arr.iter().filter_map(parse_safety_setting).collect())
         .unwrap_or_default();
 
     let thinking = parse_thinking_from_run_settings(&mut rs);
@@ -303,6 +295,60 @@ fn take_parsed_field<T>(
         obj.insert(key.to_owned(), value);
         None
     }
+}
+
+fn parse_safety_setting(value: &Value) -> Option<FfiSafetySetting> {
+    let obj = value.as_object()?;
+    Some(FfiSafetySetting {
+        category: obj.get("category")?.as_str()?.to_owned(),
+        threshold: obj.get("threshold")?.as_str()?.to_owned(),
+    })
+}
+
+// Match existing typed entries by exact value first, then category for threshold
+// edits. Unrecognized entries remain verbatim; newly added settings are appended.
+fn merge_safety_settings(raw: Vec<Value>, settings: &[FfiSafetySetting]) -> Vec<Value> {
+    let mut used = vec![false; settings.len()];
+    let mut output = Vec::new();
+    for item in raw {
+        let Some(original) = parse_safety_setting(&item) else {
+            output.push(item);
+            continue;
+        };
+        let exact = settings
+            .iter()
+            .enumerate()
+            .position(|(i, setting)| !used[i] && *setting == original);
+        let same_category = || {
+            settings
+                .iter()
+                .enumerate()
+                .position(|(i, setting)| !used[i] && setting.category == original.category)
+        };
+        if let Some(index) = exact.or_else(same_category) {
+            used[index] = true;
+            if let Value::Object(mut obj) = item {
+                obj.insert(
+                    "category".to_owned(),
+                    Value::String(settings[index].category.clone()),
+                );
+                obj.insert(
+                    "threshold".to_owned(),
+                    Value::String(settings[index].threshold.clone()),
+                );
+                output.push(Value::Object(obj));
+            }
+        }
+    }
+    for (index, setting) in settings.iter().enumerate() {
+        if !used[index] {
+            let mut obj = Map::new();
+            obj.insert("category".to_owned(), Value::String(setting.category.clone()));
+            obj.insert("threshold".to_owned(), Value::String(setting.threshold.clone()));
+            output.push(Value::Object(obj));
+        }
+    }
+    output
 }
 
 fn take_array_field(obj: &mut Map<String, Value>, key: &str) -> Option<Vec<Value>> {
@@ -416,18 +462,29 @@ fn serialize_run_settings(
             serde_json::from_str::<Value>(schema).unwrap_or_else(|_| Value::String(schema.clone()));
         obj.insert("responseSchema".to_owned(), val);
     }
-    if !settings.safety.is_empty() {
-        let arr = settings
-            .safety
-            .iter()
-            .map(|s| {
-                let mut m = Map::new();
-                m.insert("category".to_owned(), Value::String(s.category.clone()));
-                m.insert("threshold".to_owned(), Value::String(s.threshold.clone()));
-                Value::Object(m)
-            })
-            .collect();
-        obj.insert("safetySettings".to_owned(), Value::Array(arr));
+    if let Some(raw) = obj.remove("safetySettings") {
+        match raw {
+            Value::Array(arr) => {
+                obj.insert(
+                    "safetySettings".to_owned(),
+                    Value::Array(merge_safety_settings(arr, &settings.safety)),
+                );
+            }
+            other if settings.safety.is_empty() => {
+                obj.insert("safetySettings".to_owned(), other);
+            }
+            _ => {
+                obj.insert(
+                    "safetySettings".to_owned(),
+                    Value::Array(merge_safety_settings(Vec::new(), &settings.safety)),
+                );
+            }
+        }
+    } else if !settings.safety.is_empty() {
+        obj.insert(
+            "safetySettings".to_owned(),
+            Value::Array(merge_safety_settings(Vec::new(), &settings.safety)),
+        );
     }
     if let Some(ref tc) = settings.thinking {
         if let Some(lvl) = tc.level {
@@ -976,6 +1033,53 @@ mod tests {
         // Idempotency: parse -> serialize -> parse
         let p2 = parse_prompt_json(&serialized).unwrap();
         assert_eq!(p1, p2);
+    }
+
+    #[test]
+    fn preserves_safety_entry_extensions_and_unknown_items_during_edits() {
+        let raw = json!({"runSettings": {"safetySettings": [
+            {"category": "A", "threshold": "LOW", "future": {"v": 7}},
+            {"category": "FUTURE", "newShape": true},
+            "unknown-entry",
+            {"category": "B", "threshold": "HIGH", "metadata": [1, 2]}
+        ]}});
+        let mut parsed = parse_prompt_json(&raw.to_string()).unwrap();
+        assert_eq!(parsed.settings.safety.len(), 2);
+        let output = serialize_prompt_json(&parsed).unwrap();
+        let value: Value = serde_json::from_str(&output).unwrap();
+        assert_eq!(value["runSettings"]["safetySettings"], raw["runSettings"]["safetySettings"]);
+        assert_eq!(parse_prompt_json(&output).unwrap(), parsed);
+
+        parsed.settings.safety[0].threshold = "HIGH".to_owned();
+        parsed.settings.safety.remove(1);
+        parsed.settings.safety.push(FfiSafetySetting {
+            category: "C".to_owned(),
+            threshold: "LOW".to_owned(),
+        });
+        let edited: Value = serde_json::from_str(&serialize_prompt_json(&parsed).unwrap()).unwrap();
+        assert_eq!(edited["runSettings"]["safetySettings"], json!([
+            {"category": "A", "threshold": "HIGH", "future": {"v": 7}},
+            {"category": "FUTURE", "newShape": true},
+            "unknown-entry",
+            {"category": "C", "threshold": "LOW"}
+        ]));
+        let reparsed = parse_prompt_json(&edited.to_string()).unwrap();
+        assert_eq!(reparsed.settings.safety, parsed.settings.safety);
+    }
+
+    #[test]
+    fn preserves_non_array_safety_until_explicitly_replaced() {
+        let raw = json!({"runSettings": {"safetySettings": {"future": true}}});
+        let mut parsed = parse_prompt_json(&raw.to_string()).unwrap();
+        assert!(parsed.settings.safety.is_empty());
+        let output: Value = serde_json::from_str(&serialize_prompt_json(&parsed).unwrap()).unwrap();
+        assert_eq!(output["runSettings"]["safetySettings"], raw["runSettings"]["safetySettings"]);
+        parsed.settings.safety.push(FfiSafetySetting {
+            category: "A".to_owned(),
+            threshold: "LOW".to_owned(),
+        });
+        let output: Value = serde_json::from_str(&serialize_prompt_json(&parsed).unwrap()).unwrap();
+        assert_eq!(output["runSettings"]["safetySettings"], json!([{"category": "A", "threshold": "LOW"}]));
     }
 
     #[test]
