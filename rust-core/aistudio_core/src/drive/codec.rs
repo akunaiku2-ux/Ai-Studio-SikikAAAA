@@ -576,7 +576,10 @@ fn parse_system_instruction(val: Value) -> (Option<String>, Map<String, Value>) 
                 if joined.is_empty() {
                     // No represented text parts: retain the original array as
                     // parts instead of moving it behind a generated text part.
-                    obj.insert("parts".to_owned(), Value::Array(std::mem::take(&mut extra_parts)));
+                    obj.insert(
+                        "parts".to_owned(),
+                        Value::Array(std::mem::take(&mut extra_parts)),
+                    );
                     None
                 } else {
                     Some(joined.join("\n"))
@@ -1135,9 +1138,15 @@ mod tests {
         parsed.system_instruction = Some("changed".to_owned());
         let output = serialize_prompt_json(&parsed).unwrap();
         let value: Value = serde_json::from_str(&output).unwrap();
-        assert_eq!(value["systemInstruction"]["parts"], raw["systemInstruction"]["parts"]);
+        assert_eq!(
+            value["systemInstruction"]["parts"],
+            raw["systemInstruction"]["parts"]
+        );
         assert_eq!(value["systemInstruction"]["text"], "changed");
-        assert_eq!(parse_prompt_json(&output).unwrap().system_instruction, parsed.system_instruction);
+        assert_eq!(
+            parse_prompt_json(&output).unwrap().system_instruction,
+            parsed.system_instruction
+        );
     }
 
     #[test]
