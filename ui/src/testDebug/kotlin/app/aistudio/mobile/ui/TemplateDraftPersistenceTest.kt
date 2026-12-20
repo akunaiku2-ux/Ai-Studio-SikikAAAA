@@ -1,6 +1,7 @@
 package app.aistudio.mobile.ui
 
 import androidx.compose.runtime.mutableStateOf
+import androidx.compose.ui.semantics.SemanticsActions
 import androidx.compose.ui.test.assertTextContains
 import androidx.compose.ui.test.junit4.createComposeRule
 import androidx.compose.ui.test.onAllNodesWithText
@@ -8,6 +9,10 @@ import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performTextClearance
 import androidx.compose.ui.test.performTextInput
+import androidx.compose.ui.test.hasClickAction
+import androidx.compose.ui.test.hasText
+import androidx.compose.ui.test.onNode
+import androidx.compose.ui.test.performSemanticsAction
 import app.aistudio.mobile.contract.PromptTemplate
 import app.aistudio.mobile.contract.RunSettings
 import app.aistudio.mobile.contract.TemplateRepository
@@ -171,7 +176,10 @@ class TemplateDraftPersistenceTest {
         // draf tidak pernah tersimpan.
         attempts.set(0)
         successes.set(0)
-        compose.onNodeWithText(text(R.string.templates_draft_retry)).performClick()
+        // Klik via semantics action langsung: gesture performClick() bergantung
+        // posisi node di layar dan meleset untuk tombol di dalam area scroll Dialog.
+        compose.onNode(hasText(text(R.string.templates_draft_retry)) and hasClickAction())
+            .performSemanticsAction(SemanticsActions.OnClick)
         // Tahap 1: editor tetap terbuka — poll counter IO seperti harness #367.
         val directOk = runCatching {
             compose.waitUntil(10_000) { successes.get() > 0 }
