@@ -13,6 +13,14 @@ pub struct SseEvent {
     pub retry: Option<u64>,
 }
 
+/// Ordered parser output used by resumable consumers. An ID-only frame changes the
+/// resume cursor even though it does not dispatch an application event.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub(crate) enum SseItem {
+    Event(SseEvent),
+    IdOnly(String),
+}
+
 /// Incremental, byte-buffered WHATWG-compliant SSE parser with no line or event size cap.
 /// Safely handles arbitrary chunk splits inside multi-byte UTF-8 sequences and CRLF pairs.
 #[derive(Debug, Default)]
@@ -44,7 +52,18 @@ impl SseParser {
         self.buf.first().is_some_and(|&b| b != b':') || self.has_data || self.has_event
     }
 
-    pub fn push(&mut self, mut chunk: &[u8]) -> CoreResult<Vec<SseEvent>> {
+    pub fn push(&mut self, chunk: &[u8]) -> CoreResult<Vec<SseEvent>> {
+        Ok(self
+            .push_items(chunk)?
+            .into_iter()
+            .filter_map(|item| match item {
+                SseItem::Event(event) => Some(event),
+                SseItem::IdOnly(_) => None,
+            })
+            .collect())
+    }
+
+    pub(crate) fn push_items(&mut self, mut chunk: &[u8]) -> CoreResult<Vec<SseItem>> {
         let mut events = Vec::new();
         if chunk.is_empty() {
             return Ok(events);
@@ -91,17 +110,23 @@ impl SseParser {
         self.pending_cr = false;
         self.buf.clear();
         self.reset_event();
-        Ok(events)
+        Ok(events
+            .into_iter()
+            .filter_map(|item| match item {
+                SseItem::Event(event) => Some(event),
+                SseItem::IdOnly(_) => None,
+            })
+            .collect())
     }
 
-    fn feed_bytes(&mut self, bytes: &[u8], events: &mut Vec<SseEvent>) -> CoreResult<()> {
+    fn feed_bytes(&mut self, bytes: &[u8], events: &mut Vec<SseItem>) -> CoreResult<()> {
         for &b in bytes {
             self.feed_byte(b, events)?;
         }
         Ok(())
     }
 
-    fn feed_byte(&mut self, b: u8, events: &mut Vec<SseEvent>) -> CoreResult<()> {
+    fn feed_byte(&mut self, b: u8, events: &mut Vec<SseItem>) -> CoreResult<()> {
         if self.pending_cr {
             self.pending_cr = false;
             if b == b'\n' {
@@ -121,7 +146,7 @@ impl SseParser {
         Ok(())
     }
 
-    fn flush_line(&mut self, events: &mut Vec<SseEvent>) -> CoreResult<()> {
+    fn flush_line(&mut self, events: &mut Vec<SseItem>) -> CoreResult<()> {
         let mut line = std::mem::take(&mut self.buf);
         let res = self.process_line(&line, events);
         line.clear();
@@ -129,7 +154,7 @@ impl SseParser {
         res
     }
 
-    fn process_line(&mut self, line: &[u8], events: &mut Vec<SseEvent>) -> CoreResult<()> {
+    fn process_line(&mut self, line: &[u8], events: &mut Vec<SseItem>) -> CoreResult<()> {
         if line.is_empty() {
             if let Some(ev) = self.dispatch()? {
                 events.push(ev);
@@ -186,13 +211,14 @@ impl SseParser {
         Ok(())
     }
 
-    fn dispatch(&mut self) -> CoreResult<Option<SseEvent>> {
+    fn dispatch(&mut self) -> CoreResult<Option<SseItem>> {
         if let Some(id) = self.pending_id.as_ref() {
             self.last_event_id = Some(id.clone());
         }
         if !self.has_data {
+            let id = self.pending_id.take();
             self.reset_event();
-            return Ok(None);
+            return Ok(id.map(SseItem::IdOnly));
         }
         let data = String::from_utf8(std::mem::take(&mut self.data_buf)).map_err(|e| {
             self.reset_event();
@@ -216,12 +242,12 @@ impl SseParser {
         let id = self.pending_id.take();
         let retry = self.retry;
         self.reset_event();
-        Ok(Some(SseEvent {
+        Ok(Some(SseItem::Event(SseEvent {
             event,
             data,
             id,
             retry,
-        }))
+        })))
     }
 
     fn reset_event(&mut self) {
@@ -322,6 +348,33 @@ mod tests {
         let mut parser = SseParser::new();
         let err = parser.push(b"data: \xFF\xFE\n\n").unwrap_err();
         assert!(matches!(err, CoreError::Parse { .. }));
+    }
+
+    #[test]
+    fn ordered_items_keep_id_only_frames_in_wire_order_across_chunks() {
+        let payload = b"id: one\ndata: a\n\nid: two\n\nid:\n\ndata: b\n\n";
+        let expected = vec![
+            SseItem::Event(SseEvent {
+                event: None,
+                data: "a".into(),
+                id: Some("one".into()),
+                retry: None,
+            }),
+            SseItem::IdOnly("two".into()),
+            SseItem::IdOnly(String::new()),
+            SseItem::Event(SseEvent {
+                event: None,
+                data: "b".into(),
+                id: None,
+                retry: None,
+            }),
+        ];
+        for split in 0..=payload.len() {
+            let mut parser = SseParser::new();
+            let mut items = parser.push_items(&payload[..split]).unwrap();
+            items.extend(parser.push_items(&payload[split..]).unwrap());
+            assert_eq!(items, expected, "split at {split}");
+        }
     }
 
     #[test]
