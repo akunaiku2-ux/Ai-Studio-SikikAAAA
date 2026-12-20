@@ -117,7 +117,13 @@ class TemplateDraftPersistenceTest {
             compose.onAllNodesWithText(text(R.string.templates_draft_write_failure)).fetchSemanticsNodes().isNotEmpty()
         }
         compose.runOnIdle { check(root.delete()) }
-        compose.onNodeWithText(text(R.string.templates_draft_retry)).performClick()
+        // Klik retry via semantics action langsung: gesture performClick()
+        // bergantung posisi node di layar dan pada harness ini pernah
+        // meleset untuk tombol di area scroll Dialog (probe #365: onClick
+        // tidak pernah terpanggil) sehingga teks kegagalan tidak pernah
+        // hilang sampai timeout 60 dtk. Dispatch semantics deterministik.
+        compose.onNode(hasText(text(R.string.templates_draft_retry)) and hasClickAction())
+            .performSemanticsAction(SemanticsActions.OnClick)
         compose.waitForIdle()
         compose.waitUntil(60_000) {
             compose.onAllNodesWithText(text(R.string.templates_draft_write_failure)).fetchSemanticsNodes().isEmpty()
