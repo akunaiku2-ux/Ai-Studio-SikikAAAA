@@ -120,9 +120,17 @@ internal fun LiveStreamScreen(deps: UiDependencies, onBack: () -> Unit) {
     val permission = rememberLauncherForActivityResult(ActivityResultContracts.RequestMultiplePermissions()) { granted ->
         val config = requested
         requested = null
-        if (config != null && livePermissions(config.withVideo).all {
-                granted[it] == true || context.checkSelfPermission(it) == PackageManager.PERMISSION_GRANTED
-            }) connect(config) else if (config != null) error = R.string.live_permission_denied
+        if (config != null) {
+            val current = modelId?.let { LiveConfig(it, voiceName = voice, affectiveDialog = affective,
+                proactiveAudio = proactive, withVideo = video, manualActivityDetection = manual) }
+            when {
+                !liveRequestStillValid(config, current, liveModels) -> error = R.string.live_setup_changed
+                livePermissions(config.withVideo).all {
+                    granted[it] == true || context.checkSelfPermission(it) == PackageManager.PERMISSION_GRANTED
+                } -> connect(config)
+                else -> error = R.string.live_permission_denied
+            }
+        }
     }
     val chosen = liveModels.firstOrNull { it.id == modelId }
     val active = connection != null
@@ -198,7 +206,13 @@ internal fun LiveStreamScreen(deps: UiDependencies, onBack: () -> Unit) {
             val config = LiveConfig(model.id, voiceName = voice, affectiveDialog = affective, proactiveAudio = proactive,
                 withVideo = video, manualActivityDetection = manual)
             val missing = livePermissions(video).filter { context.checkSelfPermission(it) != PackageManager.PERMISSION_GRANTED }
-            if (missing.isEmpty()) connect(config) else { requested = config; permission.launch(missing.toTypedArray()) }
+            if (missing.isEmpty()) connect(config) else {
+                requested = config
+                if (!launchLivePermissions { permission.launch(missing.toTypedArray()) }) {
+                    requested = null
+                    error = R.string.live_permission_denied
+                }
+            }
         }) { Text(stringResource(R.string.live_start)) }
         if (active) {
             Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
@@ -300,4 +314,17 @@ internal data class LiveTranscript(
         is LiveEvent.Failed -> copy(failure = event.error)
         is LiveEvent.AudioChunk, LiveEvent.TurnComplete -> this
     }
+}
+
+/** A permission result must not authorize a configuration that is no longer selected. */
+internal fun liveRequestStillValid(requested: LiveConfig, current: LiveConfig?, models: List<ModelInfo>): Boolean =
+    requested == current && models.any { it.id == requested.model && it.supportsLive }
+
+internal inline fun launchLivePermissions(launch: () -> Unit): Boolean = try {
+    launch()
+    true
+} catch (_: android.content.ActivityNotFoundException) {
+    false
+} catch (_: SecurityException) {
+    false
 }
