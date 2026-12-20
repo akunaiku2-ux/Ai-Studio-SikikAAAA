@@ -80,6 +80,10 @@ internal class TemplateDraftStore(
             if (!validLease) return@synchronized DraftWriteResult.REVOKED
             val file = draftFile(accountId, templateId)
             val stamp = if (writeStamp < 0) nextStampLocked() else writeStamp
+            // Stamp eksplisit dari panggilan lama ikut menaikkan sequencer
+            // agar stamp terbitan berikutnya selalu lebih besar darinya,
+            // termasuk bila jam monotonik stagnan pada nilai yang sama.
+            if (stamp > lastIssuedStamp) lastIssuedStamp = stamp
             val path = file.absolutePath
             if (stamp <= (writeStamps[path] ?: Long.MIN_VALUE)) return@synchronized DraftWriteResult.SUPERSEDED
             // A failed newer attempt still prevents an older delayed write from winning.
