@@ -136,6 +136,7 @@ class TemplateDraftPersistenceTest {
             store.beginSignOut("primary")
             check(store.finishSignOut("primary", signedOut = false))
         }
+        assertEquals("gerbang harus terlepas setelah sign-out gagal", true, store.acquireWriteLease("primary") != null)
         title.performTextInput(" revisi")
         // Penulisan debounce berikut ditolak REVOKED dan kegagalan
         // ditampilkan beserta tombol retry.
@@ -147,6 +148,9 @@ class TemplateDraftPersistenceTest {
         // pemulihan lease terbukti tanpa bergantung pada penyelesaian
         // penulisan IO debounce di lingkungan suite.
         compose.onNodeWithText(text(R.string.templates_draft_retry)).performClick()
+        compose.waitUntil(10_000) {
+            store.load("primary", "tpl-1", 3)?.title == "Draft sebelum gagal revisi"
+        }
         compose.onNodeWithText(text(R.string.close_view)).performClick()
         compose.waitUntil(10_000) {
             compose.onAllNodesWithText(text(R.string.templates_name)).fetchSemanticsNodes().isEmpty()
