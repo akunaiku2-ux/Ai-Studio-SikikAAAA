@@ -971,3 +971,52 @@ Tes: `saveDraft_afterTitleUpdate_preservesTitleAndSavesDraft`,
 judul otomatis tetap diterapkan). Interleaving sejati di tengah
 panggilan tak dapat dipaksakan deterministik dengan Room in-memory —
 jaminan diberikan konstruksi UPDATE tunggal ter-scope.
+
+## D45 — Smoke emulator arm64 via workflow_dispatch (B-7 ditutup sebagian)
+
+Keputusan D20 menolak image arm64 di runner x86_64 (emulasi qemu murni,
+boot >10 menit, rapuh sebagai gerbang CI). Jalur macOS ternyata jalan
+buntu: enam dispatch percobaan membuktikan semua label macOS menolak
+boot arm64 dengan `HVF error: HV_UNSUPPORTED` (nested virtualization
+tidak tersedia di host GitHub per Desember 2026; terbaca dari log boot
+emulator sendiri, bukan tebakan). Jalur yang terbukti berhasil adalah
+`ubuntu-latest` + KVM (`sudo chmod 666 /dev/kvm`; accel-check:
+"KVM version 12 is installed and usable") menjalankan image `x86_64`
+API 35 `google_apis` yang menyertakan native bridge ARM
+(`libndk_translation.so`, `abilist=x86_64,arm64-v8a`): APK arm64-only
+terpasang dan `libaistudio_core.so` termuat lewat terjemahan, sehingga
+jalur produksi penuh MainActivity → Hilt → `RustCoreFactory.create` →
+Room benar-benar tereksekusi di runtime Android nyata. Emulator
+dikelola manual dalam skrip workflow (boot-wait action
+emulator-runner terbukti timeout tanpa visibilitas penyebab; emulator
+37.x juga menolak flag lama `-no-boot-animation`), dengan tunggu
+berbatas dan telemetri per tahap sebagai anotasi CI. Job
+`emulator-smoke` hanya berjalan dari `workflow_dispatch`: pasang APK
+debug, ukur cold start `am start -W`, verifikasi proses hidup, lalu
+`connectedDebugAndroidTest` menjalankan `MainActivitySmokeTest`;
+logcat dan laporan terunggah sebagai artefak. Run bukti pertama:
+`50537814941` success (boot ~60 dtk; cold start TotalTime 5429 ms —
+angka emulator, bukan perangkat). Job build PR juga kini mengompilasi
+`assembleDebugAndroidTest`. Job dispatch adalah verifikasi manual
+terjadwal, bukan penahan merge PR. B-7 menyisakan hanya perangkat
+fisik nyata (infrastruktur pemilik proyek).
+
+## D46 — Migrasi AGP 9.5.3 + Gradle 9.6.0 dengan opt-out beregister (sisi platform Issue #29)
+
+Platform mengeksekusi bagiannya dari migrasi treaty #29: katalog
+`agp = "9.5.3"`, wrapper Gradle 9.6.0 (pasangan minimum/default resmi
+AGP 9.5; NDK 28.2.13676358 dan Build Tools 36.0.0 sudah selaras).
+Built-in Kotlin AGP 9 menuntut penghapusan plugin
+`org.jetbrains.kotlin.android` dari semua modul — termasuk
+rustbridge/ui/designsystem milik agen lain (Treaty B.2) — sehingga
+sisi platform memakai opt-out resmi di `gradle.properties`:
+`android.builtInKotlin=false`, `android.newDsl=false`, dan
+`android.sourceset.disallowProvider=false` (pola Provider
+`rustbridge/build.gradle.kts:25` ditolak AGP 9 tanpa opt-out). Seluruh
+pipeline hijau di stack baru (tes semua modul, lint, assemble,
+config-cache, buildRust). Penghapusan opt-out adalah langkah sesi
+treaty berikutnya, dirinci di
+`docs/agents/platform/TREATY_REQUEST_AGP95.md`: cabut plugin
+kotlin-android di semua modul, migrasi `kotlinOptions` →
+`compilerOptions` (baru `:app`/`:platform`), nilai ulang
+`enableAggregatingTask` Hilt (D15).
