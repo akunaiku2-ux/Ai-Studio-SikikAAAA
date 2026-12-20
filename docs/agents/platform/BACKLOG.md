@@ -408,10 +408,10 @@ uji 7 hari), AGP 9.5 treaty (Issue #29), instrumentasi emulator (B-7).
 
 - [x] Amandemen treaty 0005: urutan migrasi per pemilik + gerbang
       verifikasi (label treaty-amendment).
-- [ ] Modul platform (`:contract`, `:platform`, `:app`) bermigrasi ke
+- [x] Modul platform (`:contract`, `:platform`, `:app`) bermigrasi ke
       built-in Kotlin via plugin `com.android.built-in-kotlin` (PR
-      implementasi D48, segera setelah amandemen ini); opt-out global
-      TETAP untuk modul UI/RUST yang belum bermigrasi.
+      implementasi D48); opt-out global TETAP untuk modul UI/RUST yang
+      belum bermigrasi.
 - [ ] Langkah UI (`:ui`, `:designsystem`) — issue per pemilik diterbitkan.
 - [ ] Langkah RUST (`:rustbridge` + Variant API SourceSet) — issue
       per pemilik diterbitkan.
