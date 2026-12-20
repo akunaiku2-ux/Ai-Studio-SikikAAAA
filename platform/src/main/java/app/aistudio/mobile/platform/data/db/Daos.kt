@@ -120,12 +120,12 @@ interface TemplateDao {
     /** CAS update (amandemen 0004/D47): 0 baris = revisi tak cocok / baris hilang. */
     @Query(
         "UPDATE templates SET title = :title, category = :category, systemInstruction = :sys, " +
-            "userPrompt = :prompt, settings = :settings, revision = :expectedRevision + 1 " +
+            "userPrompt = :prompt, settings = :settingsJson, revision = :newRevision " +
             "WHERE id = :id AND accountId = :accountId AND revision = :expectedRevision",
     )
     suspend fun updateIfRevision(
-        accountId: String, id: String, expectedRevision: Long, title: String, category: String,
-        sys: String?, prompt: String, settings: RunSettings,
+        accountId: String, id: String, expectedRevision: Long, newRevision: Long, title: String,
+        category: String, sys: String?, prompt: String, settingsJson: String,
     ): Int
 
     /** CAS delete (amandemen 0004/D47): 0 baris = revisi tak cocok / baris hilang. */

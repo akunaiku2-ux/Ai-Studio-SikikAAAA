@@ -8,6 +8,7 @@ import app.aistudio.mobile.contract.TemplateRepository
 import app.aistudio.mobile.contract.TemplateSaveResult
 import app.aistudio.mobile.platform.data.db.AiStudioDatabase
 import app.aistudio.mobile.platform.data.db.TemplateEntity
+import app.aistudio.mobile.platform.data.codec.PartCodec
 import app.aistudio.mobile.platform.data.db.TemplateTombstoneEntity
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.currentCoroutineContext
@@ -117,11 +118,12 @@ class TemplateRepositoryImpl(
                     accountId = accountId,
                     id = expected.id,
                     expectedRevision = expected.revision,
+                    newRevision = expected.revision + 1L,
                     title = expected.title,
                     category = expected.category,
                     sys = expected.systemInstruction,
                     prompt = expected.userPrompt,
-                    settings = expected.settings,
+                    settingsJson = PartCodec.encodeSettings(expected.settings),
                 )
             } else {
                 0
