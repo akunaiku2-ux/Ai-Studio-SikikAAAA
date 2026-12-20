@@ -1087,3 +1087,17 @@ ulang (legacy `save` maupun CAS) wajib melewati revisi tombstone.
 Tes: ABA jalur legacy dan CAS, tombstone rev 2 teramati, id hilang
 Conflict — di `PlatformRepositoriesTest`. Fake UI (#268) sudah
 melindungi skenario ini di sisinya; kini implementasi Room setara.
+
+## D50 — Token submisi klien untuk korelasi kirim chat (Issue #283, amandemen treaty 0006)
+
+Heuristik konten UI (#282) untuk membersihkan draf tidak dapat
+membedakan kirim identik tumpang-tindih maupun ack tertunda.
+Amandemen 0006 menambah secara aditif `ChatMessage.clientSubmissionId`
+dan overload `send(..., clientSubmissionId)` ber-badan-default.
+Implementasi produksi PLATFORM (PR berikutnya): persist token pada
+pesan pengguna (Room v6), echo di riwayat/event, idempotensi
+(sessionId, token) tanpa duplikat, token bertahan saat generasi
+dibatalkan, terisolasi per sesi/akun; token tidak masuk JSON Drive.
+Adopsi UI (generate token + korelasi eksak menggantikan heuristik)
+adalah langkah pemilik UI terpisah.
+
