@@ -494,3 +494,10 @@
 - **Konteks**: menerima offset yang lebih jauh dari chunk yang dikirim, offset final yang lebih kecil dari ukuran file, atau angka tidak valid dapat menampilkan keberhasilan pada keadaan tidak konsisten. Status query asing juga tidak cukup untuk mengonfirmasi sesi aktif.
 - **Keputusan**: #305 (`0ebb052`) menolak offset eksplisit malformed/di luar chunk, dan final dengan offset eksplisit yang tidak sama dengan panjang file. Status query selain aktif/final/cancelled atau kosong diperlakukan tidak diketahui dan tidak memicu replay.
 - **Bukti dan batas**: uji wiremock untuk offset/status yang tidak konsisten, CI #50586322028 lulus 137 tes/3 ignored serta Rustbridge; APK dan pemeriksaan lain lulus, emulator smoke dilewati. Header ukuran yang tidak ada pada final masih diasumsikan panjang penuh sesuai perilaku sebelumnya; server nyata dan kompatibilitas pembatasan belum diuji. Ini tidak memvalidasi origin URL unggah.
+
+
+## ADR-054: Jangan resume dari cursor sebelum event tanpa ID
+
+- **Konteks**: stream dapat menghasilkan delta lengkap tanpa SSE ID atau JSON event_id. Menggunakan cursor dari event terdahulu setelah putus berisiko menerima kembali delta atau side effect yang sudah diterima. Tes lama mensimulasikan resume tanpa mengulang data, sehingga tidak membuktikan keamanan replay.
+- **Keputusan**: #314 (`b4803d8`) menghapus cursor lama saat memproses event data tanpa ID sendiri; frame ber-ID berikutnya dapat menetapkan cursor baru. Tanpa cursor pada EOF bersih, status `INCOMPLETE` diberikan alih-alih resume berpotensi duplikat.
+- **Bukti dan batas**: mock memeriksa event tanpa ID/ID kosong, pemulihan ID setelahnya dan resume dari event ber-ID; CI #50591276904 lulus 138 tes/3 ignored, format/clippy/TLS, rustbridge, APK, ownership dan secret scan. Emulator smoke dilewati. Ini konservatif: server tanpa ID per event dapat kehilangan resume otomatis; belum diverifikasi pada layanan nyata.
