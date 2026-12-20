@@ -306,7 +306,10 @@ private fun ColumnScope.ActiveChat(
     var draft by rememberSaveable { mutableStateOf<String?>(null) }
     // Value equality alone cannot distinguish a new edit that happens to return
     // to the submitted text while its acknowledgment is delayed.
-    var draftEditVersion by remember { mutableLongStateOf(0L) }
+    var draftEditVersion by rememberSaveable { mutableLongStateOf(0L) }
+    // Only a draft actually restored with the pending token can be compared to
+    // history; a later provider load might be stale or belong to another edit.
+    val draftRestoredAtStart = remember { draft != null }
     var draftLoadError by remember { mutableStateOf<Int?>(null) }
     var draftLoading by remember { mutableStateOf(false) }
     var timeline by remember { mutableStateOf(ChatTimeline()) }
@@ -333,13 +336,17 @@ private fun ColumnScope.ActiveChat(
     var tokens by remember { mutableStateOf<Int?>(null) }
     var attachments by remember { mutableStateOf(emptyList<PendingAttachment>()) }
     var uploading by remember { mutableStateOf(false) }
-    var awaitingSend by remember { mutableStateOf<SubmittedDraft?>(null) }
+    var awaitingSend by rememberSaveable(sessionId, stateSaver = SubmittedDraftSaver) { mutableStateOf<SubmittedDraft?>(null) }
     LaunchedEffect(operation, stopping) { onBusyChanged(operation != null || stopping) }
     DisposableEffect(sessionId) { onDispose { onBusyChanged(false) } }
     fun acknowledge(message: ChatMessage) {
         val submitted = awaitingSend ?: return
         if (submitted.matches(message)) {
-            if (draftEditVersion == submitted.editVersion && draft == submitted.text) draft = ""
+            val sameText = submitted.text?.let { it == draft } ?: run {
+                val userText = message.parts.filterIsInstance<Part.Text>().filterNot { it.isThought }
+                draftRestoredAtStart && userText.size == 1 && userText.single().text == draft
+            }
+            if (draftEditVersion == submitted.editVersion && sameText) draft = ""
             val sentIds = submitted.files.map { it.id }.toSet()
             attachments = attachments.filterNot { it.id in sentIds }
             awaitingSend = null
