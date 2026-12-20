@@ -21,8 +21,8 @@ pub struct MarkdownLexer {
     committed_text: String,
     committed_has_bracket: bool,
     pending: String,
-    // A conservative fast path for an initial plain alphanumeric paragraph only. Once
-    // Markdown syntax or a newline arrives, permanently fall back to the full parser.
+    // A conservative fast path for an initial plain paragraph only. Once Markdown
+    // syntax or a newline arrives, permanently fall back to the full parser.
     plain_ineligible: bool,
     scan_pos: usize,
     // Start searching here on the next append; scan_pos still marks the start of the
@@ -53,7 +53,7 @@ impl MarkdownLexer {
             if self.pending.is_empty() && !chunk.chars().next().is_some_and(char::is_alphabetic) {
                 self.plain_ineligible = true;
             }
-            if !chunk.chars().all(|c| c.is_alphanumeric() || c == ' ') {
+            if !chunk.chars().all(is_plain_paragraph_char) {
                 self.plain_ineligible = true;
             }
             self.pending.push_str(chunk);
@@ -313,6 +313,13 @@ impl MarkdownLexer {
             self.advance_scanner(eof);
         }
     }
+}
+
+// These punctuation marks cannot introduce Markdown inline syntax without characters that
+// force the full parser (such as brackets, backslashes, ampersands or angle brackets).
+// Newlines and leading punctuation are also excluded by the caller.
+fn is_plain_paragraph_char(c: char) -> bool {
+    c.is_alphanumeric() || c == ' ' || ".,!?;:'\"()-/".contains(c)
 }
 
 fn markdown_options() -> Options {
@@ -968,6 +975,24 @@ mod tests {
     }
 
     #[test]
+    fn plain_punctuation_matches_every_snapshot_before_markup() {
+        for doc in [
+            "Hello, world! It is 2026-12-17.",
+            "Visit https://example.com/path?x=42!",
+            "Quote: \"Hello, friend!\" (it is safe).",
+            "你好，世界", // Non-ASCII punctuation falls back to the full parser.
+        ] {
+            let mut lexer = MarkdownLexer::new();
+            let mut prefix = String::new();
+            for c in doc.chars() {
+                prefix.push(c);
+                assert_eq!(lexer.append(&c.to_string()), parse_markdown(&prefix));
+            }
+            assert_eq!(lexer.finish(), parse_markdown(doc));
+        }
+    }
+
+    #[test]
     fn plain_paragraph_does_not_reparse_each_new_character() {
         let mut lexer = MarkdownLexer::new();
         let mut doc = String::new();
@@ -1228,6 +1253,27 @@ mod tests {
             let mut lexer = MarkdownLexer::new();
             let mut doc = String::new();
             for c in format!("A{tail}").chars() {
+                doc.push(c);
+                prop_assert_eq!(lexer.append(&c.to_string()), parse_markdown(&doc));
+            }
+            prop_assert_eq!(lexer.total_bytes_parsed, 0);
+            doc.push_str(suffix);
+            prop_assert_eq!(lexer.append(suffix), parse_markdown(&doc));
+            prop_assert_eq!(lexer.finish(), parse_markdown(&doc));
+        }
+
+        #[test]
+        fn plain_punctuation_fast_path_matches_every_snapshot(
+            chars in prop::collection::vec(
+                prop::sample::select(vec!['a', 'é', '中', '١', ' ', '.', ',', '!', '?', ';', ':', '\'', '"', '(', ')', '-', '/']),
+                0..80,
+            ),
+            suffix in prop_oneof![Just("**bold**"), Just("[link](https://e.test)"), Just("&amp;"), Just("\n# heading")],
+        ) {
+            let mut lexer = MarkdownLexer::new();
+            let mut doc = String::from("A");
+            prop_assert_eq!(lexer.append(&doc), parse_markdown(&doc));
+            for c in chars {
                 doc.push(c);
                 prop_assert_eq!(lexer.append(&c.to_string()), parse_markdown(&doc));
             }
