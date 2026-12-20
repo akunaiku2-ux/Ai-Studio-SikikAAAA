@@ -8,6 +8,7 @@ import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performTextInput
+import androidx.compose.ui.test.performTextClearance
 import app.aistudio.mobile.contract.ChatMessage
 import app.aistudio.mobile.contract.ChatRepository
 import app.aistudio.mobile.contract.ChatUiEvent
@@ -94,5 +95,32 @@ class ChatSubmissionTokenTest {
         input.assertTextContains("Pending confirmation")
         compose.runOnIdle { history.value = listOf(ChatMessage("user", session, "user", listOf(Part.Text("Pending confirmation")), null, emptyList(), 1, clientSubmissionId = token)) }
         compose.waitUntil(10_000) { input.fetchSemanticsNode().config[SemanticsProperties.EditableText].text.isEmpty() }
+    }
+    @Test fun ackDoesNotEraseAReeditedDraftThatReturnsToTheSameText() {
+        val base = FakeUiDependencies(CatalogScenario.NORMAL)
+        val events = Channel<ChatUiEvent>(Channel.UNLIMITED)
+        var session = ""
+        var token = ""
+        val deps = object : UiDependencies by base {
+            override val chats = object : ChatRepository by base.chats {
+                override fun send(sessionId: String, text: String, attachments: List<Part>, clientSubmissionId: String): kotlinx.coroutines.flow.Flow<ChatUiEvent> {
+                    session = sessionId
+                    token = clientSubmissionId
+                    return events.receiveAsFlow()
+                }
+            }
+        }
+        compose.setContent { AiStudioAppRoot(deps) }
+        compose.onNodeWithContentDescription(label(R.string.new_chat)).performClick()
+        val input = compose.onNodeWithText(label(R.string.composer_hint))
+        input.performTextInput("Same text")
+        compose.onNodeWithText(label(R.string.send_chat)).performClick()
+        compose.waitUntil(10_000) { token.isNotEmpty() }
+        input.performTextClearance()
+        input.performTextInput("Same text")
+        runBlocking { events.send(ChatUiEvent.Message(ChatMessage("user", session, "user", listOf(Part.Text("Same text")), null, emptyList(), 1, clientSubmissionId = token))) }
+        compose.waitUntil(10_000) { compose.onAllNodesWithText("Same text").fetchSemanticsNodes().size >= 2 }
+        input.assertTextContains("Same text")
+        events.close()
     }
 }
