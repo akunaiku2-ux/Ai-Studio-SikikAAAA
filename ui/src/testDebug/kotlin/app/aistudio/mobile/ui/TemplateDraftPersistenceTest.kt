@@ -167,7 +167,13 @@ class TemplateDraftPersistenceTest {
         compose.waitUntil(10_000) {
             compose.onAllNodesWithText(text(R.string.templates_name)).fetchSemanticsNodes().isEmpty()
         }
-        assertEquals("Draft sebelum gagal revisi", store.load("retry-lease-injected", "tpl-1", 3)?.title)
+        val leaseNow = store.acquireWriteLease("retry-lease-injected")
+        val manual = store.save("retry-lease-injected", "tpl-1", 3, TemplateDraftData("probe", "", "", ""), lease = leaseNow)
+        assertEquals(
+            "load3=${store.load("retry-lease-injected", "tpl-1", 3)?.title} load0=${store.load("retry-lease-injected", "tpl-1", 0)?.title} leaseNow=$leaseNow manual=$manual",
+            "Draft sebelum gagal revisi",
+            store.load("retry-lease-injected", "tpl-1", 3)?.title,
+        )
     }
 
     @Test fun successfulNewTemplateDoesNotResurrectSavedDraftOnReopen() {
