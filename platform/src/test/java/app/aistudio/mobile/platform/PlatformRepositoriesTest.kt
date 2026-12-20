@@ -43,6 +43,8 @@ import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.LifecycleRegistry
 import androidx.lifecycle.ProcessLifecycleOwner
 import app.aistudio.mobile.contract.PromptTemplate
+import app.aistudio.mobile.contract.TemplateDeleteResult
+import app.aistudio.mobile.contract.TemplateSaveResult
 import app.aistudio.mobile.contract.ToolsConfig
 import app.aistudio.mobile.platform.data.AuthProvider
 import app.aistudio.mobile.platform.data.db.ChatMessageEntity
@@ -2010,6 +2012,313 @@ class PlatformRepositoriesTest {
 
         deps.chats.updateSession(session.copy(model = "fake-smart", useInteractionsApi = true))
         assertEquals(null, db.sessionDao().getById(session.id)?.interactionId)
+    }
+
+
+    // Amandemen 0004/D47: simpan CAS templat baru (revisi 0) tersimpan di revisi 1.
+    @Test
+    fun templateSaveIfUnchanged_newTemplate_savesWithRevision1() = runBlocking {
+        seedActiveAccount()
+        val deps = deps()
+        val baru = PromptTemplate(
+            id = "t-cas-baru", title = "Baru", category = "Umum",
+            systemInstruction = null, userPrompt = "Halo", settings = RunSettings(),
+        )
+        val result = deps.templates.saveIfUnchanged(baru)
+        assertEquals(TemplateSaveResult.Saved(baru.copy(revision = 1L)), result)
+        val observed = deps.templates.templates.first().single { it.id == "t-cas-baru" }
+        assertEquals(1L, observed.revision)
+        assertEquals("Baru", observed.title)
+    }
+
+    // Amandemen 0004/D47: revisi basi (observasi sebelum simpan intervening)
+    // menghasilkan Conflict dan tidak menimpa perubahan yang lebih baru.
+    @Test
+    fun templateSaveIfUnchanged_staleRevision_conflictsWithoutOverwriting() = runBlocking {
+        seedActiveAccount()
+        val deps = deps()
+        deps.templates.save(
+            PromptTemplate(
+                id = "t-cas", title = "Versi Satu", category = "Umum",
+                systemInstruction = null, userPrompt = "X", settings = RunSettings(),
+            ),
+        )
+        val observed = deps.templates.templates.first().single { it.id == "t-cas" }
+        assertEquals(1L, observed.revision)
+        deps.templates.save(observed.copy(title = "Versi Dua intervening"))
+
+        val result = deps.templates.saveIfUnchanged(observed.copy(title = "Timpahan basi"))
+        assertEquals(TemplateSaveResult.Conflict, result)
+        val after = deps.templates.templates.first().single { it.id == "t-cas" }
+        assertEquals("Versi Dua intervening", after.title)
+        assertEquals(2L, after.revision)
+    }
+
+    // Amandemen 0004/D47: perubahan intervening dengan konten IDENTIK tetap
+    // menaikkan revisi — penjaga observasi konten UI tidak bisa
+    // mendeteksinya (#245), CAS revisi bisa.
+    @Test
+    fun templateSaveIfUnchanged_identicalInterveningChange_stillConflictsByRevision() = runBlocking {
+        seedActiveAccount()
+        val deps = deps()
+        deps.templates.save(
+            PromptTemplate(
+                id = "t-cas-sama", title = "Sama", category = "Umum",
+                systemInstruction = null, userPrompt = "X", settings = RunSettings(),
+            ),
+        )
+        val observed = deps.templates.templates.first().single { it.id == "t-cas-sama" }
+        deps.templates.save(observed)
+        val result = deps.templates.saveIfUnchanged(observed.copy(title = "Sama"))
+        assertEquals(TemplateSaveResult.Conflict, result)
+        assertEquals(2L, deps.templates.templates.first().single { it.id == "t-cas-sama" }.revision)
+    }
+
+    // Amandemen 0004/D47: templat bawaan polos teramati di revisi 0; simpan
+    // CAS pertamanya menjadi override revisi 1.
+    @Test
+    fun templateSaveIfUnchanged_plainBuiltin_savesOverrideWithRevision1() = runBlocking {
+        seedActiveAccount()
+        val deps = deps()
+        val observed = deps.templates.templates.first().single { it.id == "builtin-ringkas" }
+        assertEquals(0L, observed.revision)
+        val result = deps.templates.saveIfUnchanged(observed.copy(title = "Ringkasan Saya"))
+        assertEquals(TemplateSaveResult.Saved(observed.copy(title = "Ringkasan Saya", revision = 1L)), result)
+        val after = deps.templates.templates.first().single { it.id == "builtin-ringkas" }
+        assertEquals("Ringkasan Saya", after.title)
+        assertEquals(1L, after.revision)
+    }
+
+    // Amandemen 0004/D47: id bawaan yang tertombstone (revisi efektif 1)
+    // menolak CAS ber-revisi basi (0), tetapi dapat dibangkitkan oleh CAS
+    // yang mengamati revisi tombstone itu.
+    @Test
+    fun templateSaveIfUnchanged_tombstonedBuiltin_conflictsUntilRevisionObserved() = runBlocking {
+        seedActiveAccount()
+        val deps = deps()
+        deps.templates.delete("builtin-formal")
+        val basi = PromptTemplate(
+            id = "builtin-formal", title = "Formal versi lama", category = "Menulis",
+            systemInstruction = null, userPrompt = "Y", settings = RunSettings(), revision = 0L,
+        )
+        assertEquals(TemplateSaveResult.Conflict, deps.templates.saveIfUnchanged(basi))
+        assertTrue(deps.templates.templates.first().none { it.id == "builtin-formal" })
+
+        val bangkit = deps.templates.saveIfUnchanged(basi.copy(title = "Formal bangkit", revision = 1L))
+        assertEquals(TemplateSaveResult.Saved(basi.copy(title = "Formal bangkit", revision = 2L)), bangkit)
+        val after = deps.templates.templates.first().single { it.id == "builtin-formal" }
+        assertEquals("Formal bangkit", after.title)
+        assertEquals(2L, after.revision)
+    }
+
+    // Amandemen 0004/D47: dua simpan CAS bersamaan berdasar revisi yang sama —
+    // tepat satu yang Saved, yang lain Conflict; tidak ada timpa diam-diam.
+    @Test
+    fun templateSaveIfUnchanged_concurrentSameRevision_exactlyOneSaved() = runBlocking {
+        seedActiveAccount()
+        val deps = deps()
+        deps.templates.save(
+            PromptTemplate(
+                id = "t-balapan", title = "Awal", category = "Umum",
+                systemInstruction = null, userPrompt = "X", settings = RunSettings(),
+            ),
+        )
+        val observed = deps.templates.templates.first().single { it.id == "t-balapan" }
+        val first = async { deps.templates.saveIfUnchanged(observed.copy(title = "Pemenang A")) }
+        val second = async { deps.templates.saveIfUnchanged(observed.copy(title = "Pemenang B")) }
+        val results = listOf(first.await(), second.await())
+        assertEquals(1, results.count { it is TemplateSaveResult.Saved })
+        assertEquals(1, results.count { it == TemplateSaveResult.Conflict })
+        val winner = results.filterIsInstance<TemplateSaveResult.Saved>().single().template
+        val after = deps.templates.templates.first().single { it.id == "t-balapan" }
+        assertEquals(winner.title, after.title)
+        assertEquals(2L, after.revision)
+    }
+
+    // Amandemen 0004/D47: CAS berdasar observasi akun lain tidak bocor —
+    // bagi akun aktif baru id itu absen (revisi efektif 0), harapan revisi 1
+    // asal adalah Conflict; data akun asal tidak tersentuh.
+    @Test
+    fun templateSaveIfUnchanged_afterAccountSwitch_conflictsWithoutTouchingOrigin() = runBlocking {
+        seedActiveAccount()
+        insertAccount("acc-2", "dua@contoh.id", active = false)
+        val deps = deps()
+        deps.templates.save(
+            PromptTemplate(
+                id = "t-lintas-akun", title = "Milik akun satu", category = "Umum",
+                systemInstruction = null, userPrompt = "X", settings = RunSettings(),
+            ),
+        )
+        val observed = deps.templates.templates.first().single { it.id == "t-lintas-akun" }
+
+        deps.accounts.switchTo("acc-2")
+        assertEquals(TemplateSaveResult.Conflict, deps.templates.saveIfUnchanged(observed.copy(title = "Bocor?")))
+        assertTrue(deps.templates.templates.first().none { it.id == "t-lintas-akun" })
+
+        deps.accounts.switchTo("acc-1")
+        val back = deps.templates.templates.first().single { it.id == "t-lintas-akun" }
+        assertEquals("Milik akun satu", back.title)
+        assertEquals(1L, back.revision)
+    }
+
+    // Amandemen 0004/D47: hapus CAS atas bawaan polos (revisi 0) menulis
+    // tombstone revisi 1; pengulangan berdasar revisi 0 lalu Conflict.
+    @Test
+    fun templateDeleteIfUnchanged_plainBuiltin_tombstonesAtRevision1() = runBlocking {
+        seedActiveAccount()
+        val deps = deps()
+        val observed = deps.templates.templates.first().single { it.id == "builtin-belajar" }
+        assertEquals(0L, observed.revision)
+        assertEquals(TemplateDeleteResult.Deleted, deps.templates.deleteIfUnchanged(observed))
+        assertTrue(deps.templates.templates.first().none { it.id == "builtin-belajar" })
+        assertEquals(TemplateDeleteResult.Conflict, deps.templates.deleteIfUnchanged(observed))
+    }
+
+    // Amandemen 0004/D47: hapus CAS dengan revisi basi Conflict dan templat
+    // yang lebih baru tetap utuh.
+    @Test
+    fun templateDeleteIfUnchanged_staleRevision_conflictsAndKeepsTemplate() = runBlocking {
+        seedActiveAccount()
+        val deps = deps()
+        deps.templates.save(
+            PromptTemplate(
+                id = "t-hapus-cas", title = "Satu", category = "Umum",
+                systemInstruction = null, userPrompt = "X", settings = RunSettings(),
+            ),
+        )
+        val observed = deps.templates.templates.first().single { it.id == "t-hapus-cas" }
+        deps.templates.save(observed.copy(title = "Dua intervening"))
+        assertEquals(TemplateDeleteResult.Conflict, deps.templates.deleteIfUnchanged(observed))
+        val after = deps.templates.templates.first().single { it.id == "t-hapus-cas" }
+        assertEquals("Dua intervening", after.title)
+        assertEquals(2L, after.revision)
+    }
+
+    // Amandemen 0004/D47: hapus CAS atas override bawaan menombstone di
+    // revisi override+1; kebangkitan menuntut revisi tombstone itu.
+    @Test
+    fun templateDeleteIfUnchanged_builtinOverride_tombstonesAboveOverrideRevision() = runBlocking {
+        seedActiveAccount()
+        val deps = deps()
+        deps.templates.save(
+            PromptTemplate(
+                id = "builtin-koding", title = "Koding Saya", category = "Koding",
+                systemInstruction = null, userPrompt = "Z", settings = RunSettings(),
+            ),
+        )
+        val observed = deps.templates.templates.first().single { it.id == "builtin-koding" }
+        assertEquals(1L, observed.revision)
+        assertEquals(TemplateDeleteResult.Deleted, deps.templates.deleteIfUnchanged(observed))
+        assertTrue(deps.templates.templates.first().none { it.id == "builtin-koding" })
+        assertEquals(TemplateSaveResult.Conflict, deps.templates.saveIfUnchanged(observed.copy(title = "Coba bangkit")))
+        val revived = deps.templates.saveIfUnchanged(observed.copy(title = "Koding pulih", revision = 2L))
+        assertEquals(TemplateSaveResult.Saved(observed.copy(title = "Koding pulih", revision = 3L)), revived)
+    }
+
+    // Amandemen 0004/D47: templat pengguna yang sudah terhapus — CAS dengan
+    // revisi teramati Conflict, sedangkan revisi 0 tetap Deleted idempoten.
+    @Test
+    fun templateDeleteIfUnchanged_deletedUserTemplate_conflictsButRev0Idempotent() = runBlocking {
+        seedActiveAccount()
+        val deps = deps()
+        deps.templates.save(
+            PromptTemplate(
+                id = "t-sudah-hilang", title = "Hilang", category = "Umum",
+                systemInstruction = null, userPrompt = "X", settings = RunSettings(),
+            ),
+        )
+        val observed = deps.templates.templates.first().single { it.id == "t-sudah-hilang" }
+        deps.templates.delete("t-sudah-hilang")
+        assertEquals(TemplateDeleteResult.Conflict, deps.templates.deleteIfUnchanged(observed))
+        assertEquals(TemplateDeleteResult.Deleted, deps.templates.deleteIfUnchanged(observed.copy(revision = 0L)))
+    }
+
+    // Amandemen 0004/D47: tanpa akun aktif, simpan CAS gagal seperti save()
+    // dan hapus CAS melaporkan Conflict (tidak ada yang terhapus).
+    @Test
+    fun templateCas_noActiveAccount_saveThrowsDeleteConflicts() = runBlocking {
+        val deps = deps()
+        val contoh = PromptTemplate(
+            id = "t-tanpa-akun", title = "X", category = "Umum",
+            systemInstruction = null, userPrompt = "X", settings = RunSettings(),
+        )
+        try {
+            deps.templates.saveIfUnchanged(contoh)
+            fail("saveIfUnchanged tanpa akun aktif harus gagal seperti save()")
+        } catch (e: IllegalStateException) {
+            // Diharapkan, konsisten dengan save().
+        }
+        assertEquals(TemplateDeleteResult.Conflict, deps.templates.deleteIfUnchanged(contoh))
+    }
+
+    // Amandemen 0004/D47: batal sebelum simpan CAS tidak menulis apa pun.
+    @Test
+    fun templateSaveIfUnchanged_preCancelled_throwsAndWritesNothing() = runBlocking {
+        seedActiveAccount()
+        val deps = deps()
+        deps.templates.save(
+            PromptTemplate(
+                id = "t-batal-cas", title = "Utuh", category = "Umum",
+                systemInstruction = null, userPrompt = "X", settings = RunSettings(),
+            ),
+        )
+        val observed = deps.templates.templates.first().single { it.id == "t-batal-cas" }
+        val cancelledJob = Job().apply { cancel() }
+        try {
+            withContext(cancelledJob) { deps.templates.saveIfUnchanged(observed.copy(title = "Harus batal")) }
+            fail("saveIfUnchanged pada coroutine yang sudah batal harus gagal")
+        } catch (e: CancellationException) {
+            // Diharapkan: pembatalan diteruskan apa adanya.
+        }
+        val after = deps.templates.templates.first().single { it.id == "t-batal-cas" }
+        assertEquals("Utuh", after.title)
+        assertEquals(1L, after.revision)
+    }
+
+    // Amandemen 0004/D47: revisi tersimpan di DB berkas bertahan melintasi
+    // penutupan/pembukaan ulang (simulasi kematian proses, #245), dan CAS
+    // tetap bekerja terhadap nilai yang dipulihkan itu.
+    @Test
+    fun templateRevision_survivesDatabaseReopen() = runBlocking {
+        val dbFile = java.io.File(context.cacheDir, "template-restart-test.db")
+        dbFile.delete()
+        java.io.File(dbFile.absolutePath + "-journal").delete()
+        java.io.File(dbFile.absolutePath + "-wal").delete()
+        var fileDb = Room.databaseBuilder(context, AiStudioDatabase::class.java, dbFile.absolutePath)
+            .allowMainThreadQueries()
+            .build()
+        fileDb.accountDao().upsert(
+            AccountEntity(
+                id = "acc-1",
+                displayName = "satu",
+                email = "satu@contoh.id",
+                avatarUrl = null,
+                driveLinked = true,
+                driveScopeMode = "FULL_DRIVE",
+                isActive = true,
+                createdAtMillis = System.currentTimeMillis(),
+            ),
+        )
+        val deps1 = PlatformFactory.createUiDependencies(context, fake, fileDb, secure)
+        deps1.templates.save(
+            PromptTemplate(
+                id = "t-restart", title = "Sebelum mati", category = "Umum",
+                systemInstruction = null, userPrompt = "X", settings = RunSettings(),
+            ),
+        )
+        val before = deps1.templates.templates.first().single { it.id == "t-restart" }
+        assertEquals(1L, before.revision)
+        fileDb.close()
+
+        fileDb = Room.databaseBuilder(context, AiStudioDatabase::class.java, dbFile.absolutePath)
+            .allowMainThreadQueries()
+            .build()
+        val deps2 = PlatformFactory.createUiDependencies(context, fake, fileDb, secure)
+        val after = deps2.templates.templates.first().single { it.id == "t-restart" }
+        assertEquals(before, after)
+        val saved = deps2.templates.saveIfUnchanged(after.copy(title = "Sesudah bangkit"))
+        assertEquals(TemplateSaveResult.Saved(after.copy(title = "Sesudah bangkit", revision = 2L)), saved)
+        fileDb.close()
     }
 
     private fun app.aistudio.mobile.platform.data.db.ChatSessionEntity.toDomain() =

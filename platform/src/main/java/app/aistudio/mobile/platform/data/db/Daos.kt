@@ -114,6 +114,24 @@ interface TemplateDao {
     @Insert(onConflict = OnConflictStrategy.REPLACE)
     suspend fun upsert(template: TemplateEntity)
 
+    @Query("SELECT revision FROM templates WHERE id = :id AND accountId = :accountId")
+    suspend fun revisionOf(accountId: String, id: String): Long?
+
+    /** CAS update (amandemen 0004/D47): 0 baris = revisi tak cocok / baris hilang. */
+    @Query(
+        "UPDATE templates SET title = :title, category = :category, systemInstruction = :sys, " +
+            "userPrompt = :prompt, settings = :settingsJson, revision = :newRevision " +
+            "WHERE id = :id AND accountId = :accountId AND revision = :expectedRevision",
+    )
+    suspend fun updateIfRevision(
+        accountId: String, id: String, expectedRevision: Long, newRevision: Long, title: String,
+        category: String, sys: String?, prompt: String, settingsJson: String,
+    ): Int
+
+    /** CAS delete (amandemen 0004/D47): 0 baris = revisi tak cocok / baris hilang. */
+    @Query("DELETE FROM templates WHERE id = :id AND accountId = :accountId AND revision = :expectedRevision")
+    suspend fun deleteIfRevision(accountId: String, id: String, expectedRevision: Long): Int
+
     @Query("DELETE FROM templates WHERE id = :id AND accountId = :accountId")
     suspend fun deleteForAccountAndId(accountId: String, id: String)
 
@@ -125,6 +143,9 @@ interface TemplateDao {
 
     @Insert(onConflict = OnConflictStrategy.REPLACE)
     suspend fun upsertTombstone(tombstone: TemplateTombstoneEntity)
+
+    @Query("SELECT revision FROM template_tombstones WHERE accountId = :accountId AND templateId = :templateId")
+    suspend fun tombstoneRevisionOf(accountId: String, templateId: String): Long?
 
     @Query("DELETE FROM template_tombstones WHERE accountId = :accountId AND templateId = :templateId")
     suspend fun deleteTombstone(accountId: String, templateId: String)
