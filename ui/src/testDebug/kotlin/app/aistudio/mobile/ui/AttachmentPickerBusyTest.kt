@@ -143,13 +143,30 @@ class AttachmentPickerBusyTest {
         }
         // Simulasi pengiriman hasil ke callback yang sedang terdaftar:
         // register() bersifat final sehingga requestCode terkini dibaca
-        // dari peta internal registry. Pasca-restore hanya ada satu entri.
+        // dari peta internal registry (nama field internal bervariasi
+        // antar versi androidx, jadi dicari dari tipe Map<String, Int>).
+        // Kedua launcher (dokumen+kamera) terdaftar; dispatch ke semua
+        // kode aman karena callback produksi menyaring berdasarkan
+        // pending==kind.
         fun dispatchCanceledToCurrent() {
-            val field = ActivityResultRegistry::class.java.getDeclaredField("mKeyToRequestCode")
-            field.isAccessible = true
-            @Suppress("UNCHECKED_CAST")
-            val codes = (field.get(this) as Map<*, *>).values
-            dispatchResult(codes.single() as Int, Activity.RESULT_CANCELED, null as Intent?)
+            for (requestCode in currentRequestCodes()) {
+                dispatchResult(requestCode, Activity.RESULT_CANCELED, null as Intent?)
+            }
+        }
+
+        private fun currentRequestCodes(): List<Int> {
+            var cls: Class<*>? = ActivityResultRegistry::class.java
+            while (cls != null) {
+                for (field in cls.declaredFields) {
+                    if (!Map::class.java.isAssignableFrom(field.type)) continue
+                    runCatching { field.isAccessible = true }.onFailure { continue }
+                    val map = runCatching { field.get(this) as? Map<*, *> }.getOrNull() ?: continue
+                    val ints = map.values.filterIsInstance<Int>()
+                    if (ints.isNotEmpty() && ints.size == map.size) return ints
+                }
+                cls = cls.superclass
+            }
+            throw IllegalStateException("ActivityResultRegistry request-code map not found")
         }
     }
 }
