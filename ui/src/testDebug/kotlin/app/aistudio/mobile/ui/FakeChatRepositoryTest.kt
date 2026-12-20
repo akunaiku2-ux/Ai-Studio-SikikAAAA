@@ -7,6 +7,9 @@ import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.toList
 import kotlinx.coroutines.runBlocking
+import kotlinx.coroutines.async
+import kotlinx.coroutines.awaitAll
+import kotlinx.coroutines.Dispatchers
 import org.junit.Assert.*
 import org.junit.Test
 
@@ -92,5 +95,16 @@ class FakeChatRepositoryTest {
         assertEquals(1, second.size)
         assertEquals("token", first.single().clientSubmissionId)
         assertEquals("token", second.single().clientSubmissionId)
+    }
+    @Test fun concurrentTokenRetriesPersistOneUserMessageAndSurviveCancellation() = runBlocking {
+        val fake = FakeChatRepository(MutableStateFlow<String?>("first"), CatalogScenario.SLOW)
+        val session = fake.createSession("demo")
+        val events = (1..8).map {
+            async(Dispatchers.Default) { fake.send(session.id, "same", emptyList(), "token").first() }
+        }.awaitAll()
+        val user = fake.messages(session.id).first().filter { it.role == "user" }
+        assertEquals(1, user.size)
+        assertEquals("token", user.single().clientSubmissionId)
+        assertTrue(events.all { it is ChatUiEvent.Message && it.message.id == user.single().id })
     }
 }
