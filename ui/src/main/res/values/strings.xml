@@ -269,4 +269,22 @@
     <string name="templates_draft_retry">Coba simpan draf lagi</string>
     <string name="templates_draft_revision_conflict">Draf dari revisi lain dipertahankan dan tidak ditimpa. Penyimpanan otomatis untuk revisi ini tidak tersedia; Anda masih dapat menyimpan templat.</string>
     <string name="attachment_picker_waiting_old">Pemilih sebelumnya masih menunggu hasil. Jenis pemilih tersebut dinonaktifkan sampai hasil lama tiba; Anda tetap dapat mengirim pesan.</string>
+    <string name="catalog_components_open">Galeri komponen</string>
+    <string name="catalog_components_back">Kembali ke katalog</string>
+    <string name="catalog_components_title">Galeri komponen</string>
+    <string name="catalog_components_enabled">Komponen aktif</string>
+    <string name="catalog_components_reduce_motion">Kurangi gerakan</string>
+    <string name="catalog_components_segments">Pilihan tersegmen</string>
+    <string name="catalog_components_option_one">Pilihan satu</string>
+    <string name="catalog_components_option_two">Pilihan dua</string>
+    <string name="catalog_components_option_three">Pilihan tiga</string>
+    <string name="catalog_components_actions">Aksi</string>
+    <string name="catalog_components_icon">Uji ikon tambah</string>
+    <string name="catalog_components_clicked">Ikon diaktifkan</string>
+    <string name="catalog_components_sheet_open">Buka panel contoh</string>
+    <string name="catalog_components_sheet_body">Panel contoh katalog</string>
+    <string name="catalog_components_progress">Progres</string>
+    <string name="catalog_components_progress_known">Progres terukur</string>
+    <string name="catalog_components_progress_unknown">Progres belum diketahui</string>
+    <string name="catalog_components_code">Contoh kode</string>
 </resources>

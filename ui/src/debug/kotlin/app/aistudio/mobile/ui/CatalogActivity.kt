@@ -33,6 +33,7 @@ private fun Catalog() {
     var palette by rememberSaveable { mutableStateOf(StudioPalette.LIGHT) }
     var secondAccount by rememberSaveable { mutableStateOf(false) }
     var preview by rememberSaveable { mutableStateOf(false) }
+    var components by rememberSaveable { mutableStateOf(false) }
     val context = LocalContext.current.applicationContext
     val deps = remember(scenario, context) { FakeUiDependencies(scenario, context) }
     LaunchedEffect(deps, palette, secondAccount) {
@@ -43,8 +44,10 @@ private fun Catalog() {
         deps.preferences.update { it.copy(themeMode = mode) }
         if (scenario != CatalogScenario.EMPTY) deps.accounts.switchTo(if (secondAccount) "secondary" else "primary")
     }
-    BackHandler(enabled = preview) { preview = false }
-    if (preview) {
+    BackHandler(enabled = preview || components) { preview = false; components = false }
+    if (components) {
+        CatalogComponents(palette = palette, onBack = { components = false })
+    } else if (preview) {
         AiStudioAppRoot(deps)
     } else AiStudioTheme(palette = palette, dynamicColor = false) {
         Surface(Modifier.fillMaxSize()) {
@@ -78,6 +81,9 @@ private fun Catalog() {
                     Switch(secondAccount, { secondAccount = it })
                 }
                 TabularText(stringResource(R.string.token_count, 1280))
+                TextButton(onClick = { components = true }) {
+                    Text(stringResource(R.string.catalog_components_open))
+                }
                 Button(onClick = { preview = true }) {
                     Text(stringResource(R.string.catalog_open))
                 }
