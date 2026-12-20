@@ -127,7 +127,7 @@ class TemplateDraftPersistenceTest {
             TemplateEditor(
                 template = template, busy = false, failed = false, loading = false,
                 loadFailed = false, missing = false, changed = false,
-                draftStore = store, accountId = "primary", templateId = "tpl-1",
+                draftStore = store, accountId = "retry-lease-injected", templateId = "tpl-1",
                 baselineRevision = 3, discardDraftOnDispose = discard,
                 onRetry = {}, onClose = {}, onSave = {},
             )
@@ -143,10 +143,10 @@ class TemplateDraftPersistenceTest {
         // sehingga lease editor lama basi, tetapi akun tetap aktif dan
         // lease baru dapat diperoleh.
         compose.runOnIdle {
-            store.beginSignOut("primary")
-            check(store.finishSignOut("primary", signedOut = false))
+            store.beginSignOut("retry-lease-injected")
+            check(store.finishSignOut("retry-lease-injected", signedOut = false))
         }
-        assertEquals("gerbang harus terlepas setelah sign-out gagal", true, store.acquireWriteLease("primary") != null)
+        assertEquals("gerbang harus terlepas setelah sign-out gagal", true, store.acquireWriteLease("retry-lease-injected") != null)
         title.performTextInput(" revisi")
         // Penulisan debounce berikut ditolak REVOKED dan kegagalan
         // ditampilkan beserta tombol retry.
@@ -159,7 +159,7 @@ class TemplateDraftPersistenceTest {
         compose.waitUntil(60_000) {
             compose.onAllNodesWithText(text(R.string.templates_draft_write_failure)).fetchSemanticsNodes().isEmpty()
         }
-        assertEquals("Draft sebelum gagal revisi", store.load("primary", "tpl-1", 3)?.title)
+        assertEquals("Draft sebelum gagal revisi", store.load("retry-lease-injected", "tpl-1", 3)?.title)
     }
 
     @Test fun successfulNewTemplateDoesNotResurrectSavedDraftOnReopen() {
