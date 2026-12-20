@@ -88,6 +88,22 @@ class TemplateDraftStoreTest {
         assertEquals(draft, store.load("acc-a", "tpl-1", 7))
     }
 
+    @Test fun atomicWriteFailureDuringReplacementKeepsPreviousBytes() {
+        val file = File(context.filesDir, "atomic-draft-test")
+        file.writeText("original")
+        try {
+            writeDraftAtomically(file, "replacement".toByteArray()) { stream, bytes ->
+                stream.write(bytes, 0, 3)
+                throw java.io.IOException("simulated partial write")
+            }
+            throw AssertionError("expected write failure")
+        } catch (_: java.io.IOException) {
+            assertEquals("original", file.readText())
+        } finally {
+            file.delete()
+        }
+    }
+
     @Test fun delayedWriteCannotResurrectDeletedDraftButNewWriteCanProceed() {
         val beforeDelete = System.nanoTime()
         store.save("acc-a", "tpl-1", 7, draft, writeStamp = beforeDelete)

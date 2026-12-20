@@ -34,7 +34,7 @@ internal enum class DraftWriteResult { SAVED, SUPERSEDED, TOO_LARGE, FAILED }
  */
 internal class TemplateDraftStore(
     private val context: Context,
-    private val writeFile: (File, ByteArray) -> Unit = ::writeDraftAtomically,
+    private val writeFile: (File, ByteArray) -> Unit = { file, bytes -> writeDraftAtomically(file, bytes) },
 ) {
     private val lock = Any()
     // Stamp nanoTime dari tulis terakhir per berkas: tulis debounce yang
@@ -182,11 +182,15 @@ internal class TemplateDraftStore(
 }
 
 /** Restore the previous file if any part of the replacement fails. */
-private fun writeDraftAtomically(file: File, bytes: ByteArray) {
+internal fun writeDraftAtomically(
+    file: File,
+    bytes: ByteArray,
+    write: (java.io.FileOutputStream, ByteArray) -> Unit = { stream, content -> stream.write(content) },
+) {
     val atomic = AtomicFile(file)
     val stream = atomic.startWrite()
     try {
-        stream.write(bytes)
+        write(stream, bytes)
         atomic.finishWrite(stream)
     } catch (error: Exception) {
         atomic.failWrite(stream)
