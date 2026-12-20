@@ -66,7 +66,7 @@ internal class TemplateDraftStore(
                     prompt = json.optString("prompt"),
                 )
             }
-        }
+        }.onFailure { if (it is kotlinx.coroutines.CancellationException) throw it }
 
     fun save(
         accountId: String,

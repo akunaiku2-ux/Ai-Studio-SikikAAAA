@@ -51,6 +51,12 @@ class TemplateDraftStoreTest {
         assertNull(store.load("acc-a", "tpl-1", 7))
     }
 
+    @Test(expected = kotlinx.coroutines.CancellationException::class)
+    fun cancelledReadIsNotReportedAsStorageFailure() {
+        val cancelling = TemplateDraftStore(context, beforeLoad = { throw kotlinx.coroutines.CancellationException("cancel") })
+        cancelling.loadForEditor("acc-a", "x", 7)
+    }
+
     @Test fun malformedExistingDraftReportsReadFailureAndPreservesBytes() {
         store.save("acc-a", "bad-read", 7, draft)
         val file = File(context.filesDir, "template-drafts").walkTopDown()
