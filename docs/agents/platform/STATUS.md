@@ -12,6 +12,10 @@ sandbox sesi tidak memiliki JDK/Android SDK sehingga bukti build diambil
 dari GitHub Actions (B.8.6) — status akhir (hijau/merah + tautan run)
 ditulis di `FINAL_REPORT.md` setelah CI memberi bukti.
 
+## Addendum — teks parsial pada pembatalan native
+
+PR [#286](https://github.com/akunaiku2-ux/Ai-Studio-SikikAAAA/pull/286) (`911261c`) menambahkan pemulihan suffix dari `CoreError.Cancelled.partialText` bila teks yang telah dikonsumsi adalah prefix-nya. Snapshot berbeda atau lebih pendek tidak menimpa teks yang sudah diterima. Tes repositori memeriksa event dan persistensi Room untuk lima kasus; [Android Build #50576869677](https://github.com/akunaiku2-ux/Ai-Studio-SikikAAAA/actions/runs/50576869677) lulus unit test semua modul, build APK, ownership dan secret scan; emulator smoke khusus dispatch dilewati. Ini tidak menyelamatkan callback native yang datang setelah pembatalan kolektor Kotlin dan bukan bukti perangkat/layanan nyata. Issue #176 tetap terbuka untuk verifikasi lintas komponen.
+
 ## Status akhir (17 Des 2026) — SELESAI
 
 - PR #2 **ter-merge ke `main`** (`c7962c4`); CI push-to-main hijau penuh:
