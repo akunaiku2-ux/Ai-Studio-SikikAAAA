@@ -19,8 +19,6 @@ import androidx.compose.ui.test.junit4.createComposeRule
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
 import app.aistudio.mobile.designsystem.AiStudioTheme
-import androidx.activity.result.ActivityResultCallback
-import androidx.activity.result.ActivityResultLauncher
 import org.junit.Assert.assertEquals
 import org.junit.Rule
 import org.junit.Test
@@ -136,15 +134,6 @@ class AttachmentPickerBusyTest {
 
     private class RecordingRegistry(private val failLaunch: Boolean = false) : ActivityResultRegistry() {
         private var code: Int? = null
-        private var currentCallback: ActivityResultCallback<*>? = null
-        override fun <I : Any, O : Any> register(
-            key: String,
-            contract: ActivityResultContract<I, O>,
-            callback: ActivityResultCallback<O>,
-        ): ActivityResultLauncher<I> {
-            currentCallback = callback
-            return super.register(key, contract, callback)
-        }
         override fun <I, O> onLaunch(requestCode: Int, contract: ActivityResultContract<I, O>, input: I, options: ActivityOptionsCompat?) {
             if (failLaunch) throw ActivityNotFoundException()
             code = requestCode
@@ -152,11 +141,15 @@ class AttachmentPickerBusyTest {
         fun cancel() {
             check(dispatchResult(checkNotNull(code), Activity.RESULT_CANCELED, null as Intent?))
         }
-        // Simulasi pengiriman hasil ke callback yang sedang terdaftar
-        // (pasca-restore requestCode lama tidak lagi relevan).
-        @Suppress("UNCHECKED_CAST")
+        // Simulasi pengiriman hasil ke callback yang sedang terdaftar:
+        // register() bersifat final sehingga requestCode terkini dibaca
+        // dari peta internal registry. Pasca-restore hanya ada satu entri.
         fun dispatchCanceledToCurrent() {
-            (currentCallback as? ActivityResultCallback<Any?>)?.onActivityResult(null)
+            val field = ActivityResultRegistry::class.java.getDeclaredField("mKeyToRequestCode")
+            field.isAccessible = true
+            @Suppress("UNCHECKED_CAST")
+            val codes = (field.get(this) as Map<*, *>).values
+            dispatchResult(codes.single() as Int, Activity.RESULT_CANCELED, null as Intent?)
         }
     }
 }
