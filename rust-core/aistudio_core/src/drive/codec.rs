@@ -578,9 +578,15 @@ fn parse_system_instruction(val: Value) -> (Option<String>, Map<String, Value>) 
             if !extra_parts.is_empty() {
                 obj.insert("_extraParts".to_owned(), Value::Array(extra_parts));
             }
-            let text_direct = obj
-                .remove("text")
-                .and_then(|v| v.as_str().map(ToOwned::to_owned));
+            // If parts already supplies the typed instruction, a simultaneous
+            // direct text field is independent data and must remain in extras.
+            let text_direct = if text_from_parts.is_some() {
+                None
+            } else {
+                take_parsed_field(&mut obj, "text", |v| {
+                    v.as_str().map(ToOwned::to_owned)
+                })
+            };
             let text = text_from_parts.or(text_direct).filter(|s| !s.is_empty());
             (text, obj)
         }
@@ -1068,6 +1074,34 @@ mod tests {
         // Idempotency: parse -> serialize -> parse
         let p2 = parse_prompt_json(&serialized).unwrap();
         assert_eq!(p1, p2);
+    }
+
+    #[test]
+    fn preserves_direct_system_text_when_parts_take_precedence() {
+        let raw = json!({"systemInstruction": {
+            "parts": [{"text": "primary"}], "text": "secondary", "future": 9
+        }});
+        let mut parsed = parse_prompt_json(&raw.to_string()).unwrap();
+        assert_eq!(parsed.system_instruction.as_deref(), Some("primary"));
+        let output = serialize_prompt_json(&parsed).unwrap();
+        let value: Value = serde_json::from_str(&output).unwrap();
+        assert_eq!(value["systemInstruction"], raw["systemInstruction"]);
+        assert_eq!(parse_prompt_json(&output).unwrap(), parsed);
+        parsed.system_instruction = Some("edited".to_owned());
+        let value: Value = serde_json::from_str(&serialize_prompt_json(&parsed).unwrap()).unwrap();
+        assert_eq!(value["systemInstruction"]["text"], "secondary");
+        assert_eq!(value["systemInstruction"]["parts"][0]["text"], "edited");
+    }
+
+    #[test]
+    fn preserves_unrecognized_direct_system_text() {
+        let raw = json!({"systemInstruction": {"text": {"future": true}}});
+        let parsed = parse_prompt_json(&raw.to_string()).unwrap();
+        assert_eq!(parsed.system_instruction, None);
+        let output = serialize_prompt_json(&parsed).unwrap();
+        let value: Value = serde_json::from_str(&output).unwrap();
+        assert_eq!(value["systemInstruction"]["text"], raw["systemInstruction"]["text"]);
+        assert_eq!(parse_prompt_json(&output).unwrap(), parsed);
     }
 
     #[test]
