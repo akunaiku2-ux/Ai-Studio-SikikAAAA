@@ -495,8 +495,8 @@ async fn query_upload_offset(
     if !status.is_empty() && !status.eq_ignore_ascii_case("active") && !is_final {
         return Ok(QueryUploadState::Unknown);
     }
-    let offset = reported_upload_offset(resp.headers())?
-        .or_else(|| is_final.then_some(total_bytes));
+    let offset =
+        reported_upload_offset(resp.headers())?.or_else(|| is_final.then_some(total_bytes));
     let Some(offset) = offset else {
         return Ok(QueryUploadState::Unknown);
     };
@@ -686,7 +686,9 @@ mod tests {
             )
             .await;
             assert!(matches!(result, Err(CoreError::Parse { .. })));
-            assert!(!events.iter().any(|event| matches!(event, FfiUploadEvent::Done { .. })));
+            assert!(!events
+                .iter()
+                .any(|event| matches!(event, FfiUploadEvent::Done { .. })));
         }
     }
 
