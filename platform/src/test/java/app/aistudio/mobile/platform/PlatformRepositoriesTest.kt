@@ -2242,10 +2242,11 @@ class PlatformRepositoriesTest {
         assertEquals(TemplateSaveResult.Saved(observed.copy(title = "Koding pulih", revision = 3L)), revived)
     }
 
-    // Amandemen 0004/D47: templat pengguna yang sudah terhapus — CAS dengan
-    // revisi teramati Conflict, sedangkan revisi 0 tetap Deleted idempoten.
+    // D49/Issue #276: templat pengguna yang terhapus meninggalkan tombstone
+    // berrevisi (rev 2); CAS berdasar revisi teramati MAUPUN 0 sama-sama
+    // Conflict — revisi penghapusan tidak hilang bersama barisnya.
     @Test
-    fun templateDeleteIfUnchanged_deletedUserTemplate_conflictsButRev0Idempotent() = runBlocking {
+    fun templateDeleteIfUnchanged_deletedUserTemplate_conflictsWithTombstoneRevision() = runBlocking {
         seedActiveAccount()
         val deps = deps()
         deps.templates.save(
@@ -2256,8 +2257,83 @@ class PlatformRepositoriesTest {
         )
         val observed = deps.templates.templates.first().single { it.id == "t-sudah-hilang" }
         deps.templates.delete("t-sudah-hilang")
+        assertEquals(2L, db.templateDao().tombstoneRevisionOf("acc-1", "t-sudah-hilang") ?: -1L)
         assertEquals(TemplateDeleteResult.Conflict, deps.templates.deleteIfUnchanged(observed))
-        assertEquals(TemplateDeleteResult.Deleted, deps.templates.deleteIfUnchanged(observed.copy(revision = 0L)))
+        assertEquals(TemplateDeleteResult.Conflict, deps.templates.deleteIfUnchanged(observed.copy(revision = 0L)))
+    }
+
+    // D49/Issue #276 (ABA jalur legacy): hapus lalu buat ulang id yang sama
+    // lewat save() lama — revisi naik melewati tombstone (bukan kembali ke
+    // 1), sehingga snapshot basi sebelum penghapusan tetap Conflict untuk
+    // simpan maupun hapus CAS.
+    @Test
+    fun templateCas_abaLegacyRecreate_staleSnapshotConflicts() = runBlocking {
+        seedActiveAccount()
+        val deps = deps()
+        deps.templates.save(
+            PromptTemplate(
+                id = "t-aba", title = "Asli", category = "Umum",
+                systemInstruction = null, userPrompt = "X", settings = RunSettings(),
+            ),
+        )
+        val observed = deps.templates.templates.first().single { it.id == "t-aba" }
+        assertEquals(1L, observed.revision)
+        deps.templates.delete("t-aba")
+        deps.templates.save(observed.copy(title = "Pengganti"))
+        val recreated = deps.templates.templates.first().single { it.id == "t-aba" }
+        assertEquals(3L, recreated.revision)
+        assertEquals(TemplateSaveResult.Conflict, deps.templates.saveIfUnchanged(observed.copy(title = "Timpa basi")))
+        assertEquals(TemplateDeleteResult.Conflict, deps.templates.deleteIfUnchanged(observed))
+        val after = deps.templates.templates.first().single { it.id == "t-aba" }
+        assertEquals("Pengganti", after.title)
+        assertEquals(3L, after.revision)
+    }
+
+    // D49/Issue #276 (ABA jalur CAS): hapus kondisional lalu buat ulang —
+    // pembuatan ulang menuntut revisi tombstone; snapshot pra-hapus tidak
+    // bisa menimpa maupun menghapus penggantinya.
+    @Test
+    fun templateCas_abaConditionalRecreate_requiresTombstoneRevision() = runBlocking {
+        seedActiveAccount()
+        val deps = deps()
+        deps.templates.save(
+            PromptTemplate(
+                id = "t-aba-cam", title = "Asli", category = "Umum",
+                systemInstruction = null, userPrompt = "X", settings = RunSettings(),
+            ),
+        )
+        val observed = deps.templates.templates.first().single { it.id == "t-aba-cam" }
+        assertEquals(TemplateDeleteResult.Deleted, deps.templates.deleteIfUnchanged(observed))
+        assertEquals(
+            TemplateSaveResult.Conflict,
+            deps.templates.saveIfUnchanged(observed.copy(title = "Pengganti")),
+        )
+        assertEquals(
+            TemplateSaveResult.Conflict,
+            deps.templates.saveIfUnchanged(observed.copy(title = "Pengganti", revision = 0L)),
+        )
+        val saved = deps.templates.saveIfUnchanged(observed.copy(title = "Pengganti", revision = 2L))
+        assertEquals(TemplateSaveResult.Saved(observed.copy(title = "Pengganti", revision = 3L)), saved)
+        assertEquals(
+            TemplateSaveResult.Conflict,
+            deps.templates.saveIfUnchanged(observed.copy(title = "Basi")),
+        )
+        assertEquals(TemplateDeleteResult.Conflict, deps.templates.deleteIfUnchanged(observed))
+    }
+
+    // D49/Issue #276: id yang tidak pernah ada adalah Conflict (tidak ada
+    // penghapusan yang terjadi) dan tidak menulis tombstone.
+    @Test
+    fun templateDeleteIfUnchanged_missingId_conflictsWithoutTombstone() = runBlocking {
+        seedActiveAccount()
+        val deps = deps()
+        val hantu = PromptTemplate(
+            id = "t-tidak-pernah-ada", title = "Hantu", category = "Umum",
+            systemInstruction = null, userPrompt = "X", settings = RunSettings(),
+        )
+        assertEquals(TemplateDeleteResult.Conflict, deps.templates.deleteIfUnchanged(hantu))
+        assertTrue(deps.templates.templates.first().none { it.id == "t-tidak-pernah-ada" })
+        assertEquals(null, db.templateDao().tombstoneRevisionOf("acc-1", "t-tidak-pernah-ada"))
     }
 
     // Amandemen 0004/D47: tanpa akun aktif, simpan CAS gagal seperti save()
@@ -2346,6 +2422,82 @@ class PlatformRepositoriesTest {
         val saved = deps2.templates.saveIfUnchanged(after.copy(title = "Sesudah bangkit"))
         assertEquals(TemplateSaveResult.Saved(after.copy(title = "Sesudah bangkit", revision = 2L)), saved)
         fileDb.close()
+    }
+
+
+    // Amandemen 0006/D50: token submisi terpersist pada pesan pengguna dan
+    // ter-echo di riwayat; pesan model tetap null.
+    @Test
+    fun chatSendWithToken_persistsTokenOnUserMessage() = runBlocking {
+        seedActiveAccount()
+        val deps = deps()
+        val session = deps.chats.createSession("fake-fast")
+        deps.chats.send(session.id, "Halo token", emptyList(), "tok-1").toList()
+        val history = deps.chats.messages(session.id).first()
+        val userMessages = history.filter { it.role == "user" }
+        assertEquals(1, userMessages.size)
+        assertEquals("tok-1", userMessages.single().clientSubmissionId)
+        assertTrue(history.filter { it.role == "model" }.all { it.clientSubmissionId == null })
+    }
+
+    // Amandemen 0006/D50: dua kirim identik ber-token berbeda tetap dua
+    // pesan pengguna terpisah dengan token masing-masing (korelasi eksak
+    // menggantikan heuristik konten #282).
+    @Test
+    fun chatSendWithToken_overlappingIdenticalSends_keepDistinctTokens() = runBlocking {
+        seedActiveAccount()
+        val deps = deps()
+        val session = deps.chats.createSession("fake-fast")
+        deps.chats.send(session.id, "Sama persis", emptyList(), "tok-a").toList()
+        deps.chats.send(session.id, "Sama persis", emptyList(), "tok-b").toList()
+        val tokens = deps.chats.messages(session.id).first()
+            .filter { it.role == "user" }
+            .map { it.clientSubmissionId }
+        assertEquals(listOf("tok-a", "tok-b"), tokens)
+    }
+
+    // Amandemen 0006/D50: kirim ulang token yang sama idempoten — tanpa
+    // pesan pengguna duplikat, generasi tetap berjalan.
+    @Test
+    fun chatSendWithToken_retrySameToken_noDuplicateUserMessage() = runBlocking {
+        seedActiveAccount()
+        val deps = deps()
+        val session = deps.chats.createSession("fake-fast")
+        deps.chats.send(session.id, "Sekali saja", emptyList(), "tok-retry").toList()
+        deps.chats.send(session.id, "Sekali saja", emptyList(), "tok-retry").toList()
+        val history = deps.chats.messages(session.id).first()
+        assertEquals(1, history.count { it.role == "user" && it.clientSubmissionId == "tok-retry" })
+        assertEquals(2, history.count { it.role == "model" })
+    }
+
+    // Amandemen 0006/D50: pembatalan generasi tidak menghapus token —
+    // pesan pengguna terlanjur terpersist sebelum streaming dimulai.
+    @Test
+    fun chatSendWithToken_cancelledGeneration_tokenSurvivesInHistory() = runBlocking {
+        seedActiveAccount()
+        val deps = deps()
+        val session = deps.chats.createSession("fake-slow")
+        val sendJob = async { deps.chats.send(session.id, "Halo lambat", emptyList(), "tok-batal").toList() }
+        withTimeout(5_000) {
+            while (db.messageDao().listForSession(session.id).none { it.isStreaming }) delay(10)
+        }
+        deps.chats.stop(session.id)
+        runCatching { withTimeout(5_000) { sendJob.await() } }
+        assertTrue(sendJob.isCancelled)
+        val history = deps.chats.messages(session.id).first()
+        assertEquals("tok-batal", history.single { it.role == "user" }.clientSubmissionId)
+    }
+
+    // Amandemen 0006/D50: token terisolasi per sesi.
+    @Test
+    fun chatSendWithToken_scopedToSession() = runBlocking {
+        seedActiveAccount()
+        val deps = deps()
+        val first = deps.chats.createSession("fake-fast")
+        val second = deps.chats.createSession("fake-fast")
+        deps.chats.send(first.id, "Milik sesi satu", emptyList(), "tok-sesi-1").toList()
+        assertTrue(deps.chats.messages(first.id).first().any { it.clientSubmissionId == "tok-sesi-1" })
+        assertTrue(deps.chats.messages(second.id).first().none { it.clientSubmissionId == "tok-sesi-1" })
     }
 
     private fun app.aistudio.mobile.platform.data.db.ChatSessionEntity.toDomain() =

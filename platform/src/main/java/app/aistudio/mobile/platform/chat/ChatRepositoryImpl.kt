@@ -177,6 +177,22 @@ class ChatRepositoryImpl(
     override fun send(sessionId: String, text: String, attachments: List<Part>): Flow<ChatUiEvent> =
         generationFlow(sessionId = sessionId, appendUserMessage = true, userText = text, attachments = attachments)
 
+    // Amandemen 0006/D50: kirim bertoken — token terpersist pada pesan
+    // pengguna (idempoten per sesi) dan ter-echo lewat riwayat/event.
+    override fun send(
+        sessionId: String,
+        text: String,
+        attachments: List<Part>,
+        clientSubmissionId: String,
+    ): Flow<ChatUiEvent> =
+        generationFlow(
+            sessionId = sessionId,
+            appendUserMessage = true,
+            userText = text,
+            attachments = attachments,
+            clientSubmissionId = clientSubmissionId,
+        )
+
     override fun regenerate(sessionId: String, messageId: String): Flow<ChatUiEvent> = flow {
         db.messageDao().getById(messageId)
             ?: throw IllegalStateException("Pesan tidak ditemukan.")
@@ -339,6 +355,7 @@ class ChatRepositoryImpl(
         appendUserMessage: Boolean,
         userText: String,
         attachments: List<Part>,
+        clientSubmissionId: String? = null,
     ): Flow<ChatUiEvent> = flow {
         val job = currentCoroutineContext()[Job]
         if (job != null) activeJobs[sessionId] = job
@@ -353,20 +370,29 @@ class ChatRepositoryImpl(
         }
         val nowStart = System.currentTimeMillis()
         if (appendUserMessage) {
-            val lastMillis = db.messageDao().listForSession(sessionId).lastOrNull()?.createdAtMillis ?: 0L
-            db.messageDao().upsert(
-                ChatMessageEntity(
-                    id = UUID.randomUUID().toString(),
-                    sessionId = sessionId,
-                    accountId = session.accountId,
-                    role = ROLE_USER,
-                    parts = attachments + Part.Text(userText),
-                    usage = null,
-                    citations = emptyList(),
-                    createdAtMillis = maxOf(nowStart, lastMillis + 1),
-                    isStreaming = false,
-                ),
-            )
+            val existing = db.messageDao().listForSession(sessionId)
+            val lastMillis = existing.lastOrNull()?.createdAtMillis ?: 0L
+            // Idempotensi token (amandemen 0006/D50): pengiriman ulang dengan
+            // token yang sudah terpersist tidak meng-append pesan pengguna
+            // duplikat; generasi berjalan di atas riwayat yang ada.
+            val tokenAlreadyPersisted =
+                clientSubmissionId != null && existing.any { it.clientSubmissionId == clientSubmissionId }
+            if (!tokenAlreadyPersisted) {
+                db.messageDao().upsert(
+                    ChatMessageEntity(
+                        id = UUID.randomUUID().toString(),
+                        sessionId = sessionId,
+                        accountId = session.accountId,
+                        role = ROLE_USER,
+                        parts = attachments + Part.Text(userText),
+                        usage = null,
+                        citations = emptyList(),
+                        createdAtMillis = maxOf(nowStart, lastMillis + 1),
+                        isStreaming = false,
+                        clientSubmissionId = clientSubmissionId,
+                    ),
+                )
+            }
         }
 
         val history = db.messageDao().listForSession(sessionId).filter { !it.isStreaming }
@@ -562,6 +588,7 @@ class ChatRepositoryImpl(
         citations = citations,
         createdAtMillis = createdAtMillis,
         isStreaming = isStreaming,
+        clientSubmissionId = clientSubmissionId,
     )
 
     private companion object {

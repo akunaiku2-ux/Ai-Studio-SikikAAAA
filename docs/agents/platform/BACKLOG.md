@@ -423,3 +423,18 @@ uji 7 hari), AGP 9.5 treaty (Issue #29), instrumentasi emulator (B-7).
 - [ ] Langkah final platform: cabut opt-out global + alias
       `kotlin-android`, nilai ulang `enableAggregatingTask` Hilt (D15),
       Emulator Smoke dispatch hijau.
+
+## Lanjutan — Issue #276: anti-ABA CAS templat (D49)
+
+- [x] Tombstone untuk semua id terhapus (legacy + CAS), revisi
+      penghapusan dipertahankan; `deleteIfUnchanged` id hilang =
+      Conflict tanpa tombstone; 4 tes regresi Room hijau.
+
+## Lanjutan — Issue #283: token submisi klien chat (D50)
+
+- [x] Amandemen treaty 0006 (PR #295): `ChatMessage.clientSubmissionId`
+      + overload `send` bertoken ber-badan-default.
+- [x] Implementasi produksi PLATFORM (PR ini): Room v6 kolom token,
+      persist+echo, idempotensi (sessionId, token), bertahan saat
+      batal; 5 tes chat + 1 tes migrasi hijau. Adopsi UI (korelasi
+      eksak menggantikan heuristik #282) — issue pemilik diterbitkan.

@@ -1072,3 +1072,32 @@ mencabut opt-out global + alias `kotlin-android` dan menilai ulang
 penuh hijau; langkah final wajib Emulator Smoke dispatch hijau.
 Bagian platform dikerjakan pada PR implementasi D48; langkah UI/RUST
 diterbitkan sebagai issue per pemilik agar B.2 tetap utuh.
+
+## D49 — Revisi penghapusan dipertahankan untuk semua id (anti-ABA CAS, Issue #276)
+
+Tinjauan atas D47 menemukan lubang ABA: `delete()`/`deleteIfUnchanged()`
+lama hanya menombstone id bawaan, sehingga templat pengguna non-bawaan
+yang dihapus lalu dibuat ulang menerima revisi 1 lagi — snapshot basi
+ber-revisi 1 dari sebelum penghapusan dapat menimpa/menghapus
+penggantinya, melanggar monotonisitas amandemen 0004. Perbaikan:
+tombstone ditulis untuk SETIAP penghapusan berhasil (legacy maupun
+CAS) di revisi efektif + 1; `deleteIfUnchanged` atas id yang tidak
+pernah ada kini `Conflict` dan tidak menulis tombstone. Pembuatan
+ulang (legacy `save` maupun CAS) wajib melewati revisi tombstone.
+Tes: ABA jalur legacy dan CAS, tombstone rev 2 teramati, id hilang
+Conflict — di `PlatformRepositoriesTest`. Fake UI (#268) sudah
+melindungi skenario ini di sisinya; kini implementasi Room setara.
+
+## D50 — Token submisi klien untuk korelasi kirim chat (Issue #283, amandemen treaty 0006)
+
+Heuristik konten UI (#282) untuk membersihkan draf tidak dapat
+membedakan kirim identik tumpang-tindih maupun ack tertunda.
+Amandemen 0006 menambah secara aditif `ChatMessage.clientSubmissionId`
+dan overload `send(..., clientSubmissionId)` ber-badan-default.
+Implementasi produksi PLATFORM (PR berikutnya): persist token pada
+pesan pengguna (Room v6), echo di riwayat/event, idempotensi
+(sessionId, token) tanpa duplikat, token bertahan saat generasi
+dibatalkan, terisolasi per sesi/akun; token tidak masuk JSON Drive.
+Adopsi UI (generate token + korelasi eksak menggantikan heuristik)
+adalah langkah pemilik UI terpisah.
+

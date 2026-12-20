@@ -43,6 +43,21 @@ import kotlinx.coroutines.withTimeoutOrNull
 
 @Composable
 internal fun LiveStreamScreen(deps: UiDependencies, onBack: () -> Unit) {
+    val account by deps.accounts.active.collectAsState(null)
+    // A channel, pending permission result and transcript belong to one account.
+    // Disposing this subtree cancels startup/collection on account switch.
+    key(account?.id) {
+        if (account == null) {
+            Column(Modifier.fillMaxSize().safeDrawingPadding().padding(16.dp)) {
+                TextButton(onClick = onBack) { Text(stringResource(R.string.back_to_chat)) }
+                Text(stringResource(R.string.no_active_account))
+            }
+        } else AccountLiveStreamScreen(deps, onBack)
+    }
+}
+
+@Composable
+private fun AccountLiveStreamScreen(deps: UiDependencies, onBack: () -> Unit) {
     val repository = deps.live
     val context = LocalContext.current
     val owner = LocalActivity.current as? LifecycleOwner
