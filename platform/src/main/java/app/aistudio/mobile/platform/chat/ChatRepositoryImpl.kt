@@ -502,7 +502,13 @@ class ChatRepositoryImpl(
             emit(ChatUiEvent.Message(buildMessage(streaming = false)))
         } catch (e: CoreError.Cancelled) {
             withContext(NonCancellable) {
-                if (e.partialText.isNotEmpty() && partialText.isEmpty()) partialText.append(e.partialText)
+                // Native cancellation can contain text beyond the deltas consumed by this
+                // collector. Append only a confirmed suffix; never overwrite or concatenate
+                // unrelated text if a different gateway reports an inconsistent snapshot.
+                val consumed = partialText.toString()
+                if (e.partialText.startsWith(consumed)) {
+                    partialText.append(e.partialText.substring(consumed.length))
+                }
                 persist(streaming = false)
                 finalizeSession()
             }
