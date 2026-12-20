@@ -253,10 +253,6 @@ private fun AccountTemplatesScreen(deps: UiDependencies, onBack: () -> Unit, ope
 
 private data class OpenedTemplateDraft(val data: TemplateDraftData, val lease: Long?)
 
-internal object DraftRetryProbe {
-    val events = java.util.concurrent.CopyOnWriteArrayList<String>()
-}
-
 @Composable
 internal fun TemplateEditor(
     template: PromptTemplate?, busy: Boolean, failed: Boolean, loading: Boolean, loadFailed: Boolean, missing: Boolean, changed: Boolean,
@@ -319,7 +315,6 @@ internal fun TemplateEditor(
         // Retry menyimpan langsung nilai field terkini di sini, di dalam
         // efek yang di-restart oleh klik Retry. Jalur ini tidak bergantung
         // pada emisi awal snapshotFlow pasca-restart.
-        DraftRetryProbe.events.add("effect counter=$draftWriteRetry lease=${draftLeaseState.value} discard=${discardDraftOnDispose.value}")
         if (draftWriteRetry > 0 && !discardDraftOnDispose.value) {
             val result = withContext(Dispatchers.IO) {
                 store.save(
@@ -328,7 +323,6 @@ internal fun TemplateEditor(
                     writeStamp = store.newWriteStamp(), lease = draftLeaseState.value,
                 )
             }
-            DraftRetryProbe.events.add("direct result=$result leaseNow=${draftLeaseState.value}")
             if (result != DraftWriteResult.SUPERSEDED) {
                 draftWriteError = result.takeUnless { it == DraftWriteResult.SAVED }
             }
@@ -357,16 +351,14 @@ internal fun TemplateEditor(
     // pemeriksaan revisi saat pemulihan.
     DisposableEffect(templateId, ownerAccount) {
         onDispose {
-            DraftRetryProbe.events.add("onDispose discard=${discardDraftOnDispose.value}")
             if (store != null && ownerAccount != null && !discardDraftOnDispose.value) {
                 runCatching {
-                    val flushResult = store.save(
+                    store.save(
                         ownerAccount, templateId, baselineRevision,
                         TemplateDraftData(title, category, system, prompt),
                         writeStamp = store.newWriteStamp(), lease = draftLeaseState.value,
                     )
-                    DraftRetryProbe.events.add("flush result=$flushResult lease=${draftLeaseState.value}")
-                }.onFailure { DraftRetryProbe.events.add("flush threw $it") }
+                }
             }
         }
     }
@@ -395,14 +387,10 @@ internal fun TemplateEditor(
                         // already been disposed by the account change. The
                         // retry counter then re-runs the debounce save with
                         // the refreshed lease and a fresh monotonic stamp.
-                        DraftRetryProbe.events.add("click entered store=${store != null} owner=$ownerAccount leaseBefore=${draftLeaseState.value}")
                         if (store != null && ownerAccount != null) {
-                            val acquired = store.acquireWriteLease(ownerAccount)
-                            DraftRetryProbe.events.add("click acquired=$acquired")
-                            draftLease = acquired
+                            draftLease = store.acquireWriteLease(ownerAccount)
                         }
                         draftWriteRetry++
-                        DraftRetryProbe.events.add("click done lease=${draftLeaseState.value}")
                     }) { Text(stringResource(R.string.templates_draft_retry)) }
                 }
                 if (missing) Text(stringResource(R.string.templates_missing), Modifier.politeStatus(), color = MaterialTheme.colorScheme.error)

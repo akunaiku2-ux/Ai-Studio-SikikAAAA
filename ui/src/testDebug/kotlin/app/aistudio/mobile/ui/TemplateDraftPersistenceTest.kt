@@ -125,14 +125,11 @@ class TemplateDraftPersistenceTest {
     }
 
     @Test fun retryReacquiresLeaseAfterFailedSignOutInvalidation() {
-        val attempts = java.util.concurrent.atomic.AtomicInteger()
         val successes = java.util.concurrent.atomic.AtomicInteger()
         val store = TemplateDraftStore(RuntimeEnvironment.getApplication(), writeFile = { file, bytes ->
-            attempts.incrementAndGet()
             writeDraftAtomically(file, bytes)
             successes.incrementAndGet()
         })
-        DraftRetryProbe.events.clear()
         val discard = mutableStateOf(false)
         val showEditor = mutableStateOf(true)
         compose.setContent {
@@ -167,42 +164,19 @@ class TemplateDraftPersistenceTest {
         compose.waitUntil(60_000) {
             compose.onAllNodesWithText(text(R.string.templates_draft_write_failure)).fetchSemanticsNodes().isNotEmpty()
         }
-        // Retry memperbarui lease editor ke generasi terkini. Penutupan
-        // editor kemudian memicu flush dispose sinkron dengan lease
-        // terbaru, sehingga pemulihan lease terbukti dari file tersimpan
-        // tanpa bergantung pada jadwal debounce/IO lingkungan tes.
-        // Pada kode sebelum perbaikan, flush memakai lease basi dan
-        // draf tidak pernah tersimpan.
-        attempts.set(0)
-        successes.set(0)
-        // Klik via semantics action langsung: gesture performClick() bergantung
-        // posisi node di layar dan meleset untuk tombol di dalam area scroll Dialog.
+        // Retry memperbarui lease editor ke generasi terkini lalu efek
+        // menyimpan langsung nilai field saat ini. Klik via semantics
+        // action langsung: gesture performClick() bergantung posisi node
+        // di layar dan meleset untuk tombol di area scroll Dialog pada
+        // harness ini. Pada kode sebelum perbaikan, lease basi membuat
+        // penulisan retry ditolak REVOKED selamanya dan draf hilang.
         compose.onNode(hasText(text(R.string.templates_draft_retry)) and hasClickAction())
             .performSemanticsAction(SemanticsActions.OnClick)
-        // Tahap 1: editor tetap terbuka — poll counter IO seperti harness #367.
-        val directOk = runCatching {
-            compose.waitUntil(10_000) { successes.get() > 0 }
-        }.isSuccess
-        val attR = attempts.get()
-        val loadR = store.load("retry-lease-injected", "tpl-1", 3)?.title
-        val errR = compose.onAllNodesWithText(text(R.string.templates_draft_write_failure))
-            .fetchSemanticsNodes().isNotEmpty()
-        // Tahap 2: tutup editor → flush dispose.
-        compose.onNodeWithText(text(R.string.close_view)).performClick()
-        compose.waitUntil(10_000) {
-            compose.onAllNodesWithText(text(R.string.templates_name)).fetchSemanticsNodes().isEmpty()
+        compose.waitUntil(60_000) {
+            successes.get() > 0 && compose.onAllNodesWithText(text(R.string.templates_draft_write_failure))
+                .fetchSemanticsNodes().isEmpty()
         }
-        val attC = attempts.get()
-        val loadC = store.load("retry-lease-injected", "tpl-1", 3)?.title
-        val files = File(RuntimeEnvironment.getApplication().filesDir, "template-drafts")
-            .walkTopDown().filter { it.isFile }.joinToString(",") { "${it.name}:${it.length()}" }
-        val leaseNow = store.acquireWriteLease("retry-lease-injected")
-        val manual = store.save("retry-lease-injected", "tpl-1", 3, TemplateDraftData("probe", "", "", ""), lease = leaseNow)
-        assertEquals(
-            "directOk=$directOk attR=$attR loadR=$loadR errR=$errR attC=$attC loadC=$loadC files=[$files] leaseNow=$leaseNow manual=$manual attEnd=${attempts.get()} events=[${DraftRetryProbe.events.joinToString(" | ")}]",
-            "Draft sebelum gagal revisi",
-            loadC,
-        )
+        assertEquals("Draft sebelum gagal revisi", store.load("retry-lease-injected", "tpl-1", 3)?.title)
     }
 
     @Test fun successfulNewTemplateDoesNotResurrectSavedDraftOnReopen() {
