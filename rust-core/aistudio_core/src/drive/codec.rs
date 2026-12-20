@@ -922,20 +922,31 @@ fn parse_chunks_array(arr: Vec<Value>) -> (Vec<FfiStudioChunk>, Vec<Value>) {
 }
 
 fn parse_chunk(mut obj: Map<String, Value>) -> (FfiStudioChunk, Map<String, Value>) {
-    let raw_role = obj
-        .remove("role")
-        .and_then(|v| v.as_str().map(ToOwned::to_owned))
+    let raw_role = obj.remove("role");
+    let role = raw_role
+        .as_ref()
+        .and_then(Value::as_str)
+        .map(normalize_role)
         .unwrap_or_else(|| "user".to_owned());
-    let role = normalize_role(&raw_role);
+    if let Some(raw) = raw_role {
+        let known = raw.as_str().is_some_and(|s| {
+            matches!(
+                s.trim().to_ascii_lowercase().as_str(),
+                "user" | "human" | "model" | "assistant" | "gemini" | "bot"
+            )
+        });
+        if !known {
+            obj.insert("role".to_owned(), raw);
+        }
+    }
 
-    let text = obj
-        .remove("text")
-        .and_then(|v| v.as_str().map(ToOwned::to_owned));
-    let is_thought = obj
-        .remove("isThought")
-        .or_else(|| obj.remove("thought"))
-        .and_then(|v| v.as_bool())
-        .unwrap_or(false);
+    let text = take_parsed_field(&mut obj, "text", |v| v.as_str().map(ToOwned::to_owned));
+    let thought_key = if obj.contains_key("isThought") {
+        "isThought"
+    } else {
+        "thought"
+    };
+    let is_thought = take_parsed_field(&mut obj, thought_key, Value::as_bool).unwrap_or(false);
     let chunk_sig = obj
         .remove("thoughtSignature")
         .and_then(|v| v.as_str().map(ToOwned::to_owned));
@@ -954,7 +965,7 @@ fn parse_chunk(mut obj: Map<String, Value>) -> (FfiStudioChunk, Map<String, Valu
                 }
             }
             other => {
-                obj.insert("_rawParts".to_owned(), other);
+                obj.insert("parts".to_owned(), other);
             }
         }
     }
@@ -1004,7 +1015,18 @@ fn parse_chunk(mut obj: Map<String, Value>) -> (FfiStudioChunk, Map<String, Valu
 }
 
 fn serialize_chunk(chunk: &FfiStudioChunk, mut obj: Map<String, Value>) -> Map<String, Value> {
-    obj.insert("role".to_owned(), Value::String(chunk.role.clone()));
+    // Unknown roles fall back to user in the typed model. An explicit typed
+    // role different from that fallback replaces the raw value.
+    let preserve_role = obj.get("role").is_some_and(|raw| {
+        let fallback = raw
+            .as_str()
+            .map(normalize_role)
+            .unwrap_or_else(|| "user".to_owned());
+        chunk.role == fallback
+    });
+    if !preserve_role {
+        obj.insert("role".to_owned(), Value::String(chunk.role.clone()));
+    }
     if let Some(ref text) = chunk.text {
         obj.insert("text".to_owned(), Value::String(text.clone()));
     }
@@ -1369,6 +1391,60 @@ mod tests {
             let reparsed = parse_prompt_json(&output).unwrap();
             assert_eq!(reparsed.system_instruction.as_deref(), Some("edited"));
         }
+    }
+
+    #[test]
+    fn preserves_unknown_chunk_scalars_and_non_array_parts_with_typed_edits() {
+        for role in [
+            json!("future-agent"),
+            json!({"future": "role"}),
+            json!(null),
+        ] {
+            let raw = json!({"chunkedPrompt": {"chunks": [{
+                "role": role, "text": {"future": "text"}, "isThought": "auto",
+                "parts": {"future": [1, 2]}, "other": "keep"
+            }]}});
+            let mut parsed = parse_prompt_json(&raw.to_string()).unwrap();
+            let chunk = &parsed.chunks[0];
+            assert_eq!(chunk.role, "user");
+            assert_eq!(chunk.text, None);
+            assert!(!chunk.is_thought);
+            assert!(chunk.parts.is_empty());
+            let output = serialize_prompt_json(&parsed).unwrap();
+            let value: Value = serde_json::from_str(&output).unwrap();
+            assert_eq!(
+                value["chunkedPrompt"]["chunks"][0],
+                raw["chunkedPrompt"]["chunks"][0]
+            );
+            assert_eq!(parse_prompt_json(&output).unwrap(), parsed);
+
+            parsed.chunks[0].role = "model".to_owned();
+            parsed.chunks[0].text = Some("edited".to_owned());
+            parsed.chunks[0].is_thought = true;
+            let output = serialize_prompt_json(&parsed).unwrap();
+            let value: Value = serde_json::from_str(&output).unwrap();
+            let chunk = &value["chunkedPrompt"]["chunks"][0];
+            assert_eq!(chunk["role"], "model");
+            assert_eq!(chunk["text"], "edited");
+            assert_eq!(chunk["isThought"], true);
+            assert_eq!(chunk["parts"], raw["chunkedPrompt"]["chunks"][0]["parts"]);
+            assert_eq!(chunk["other"], "keep");
+            let reparsed = parse_prompt_json(&output).unwrap();
+            assert_eq!(reparsed.chunks[0].role, "model");
+            assert_eq!(reparsed.chunks[0].text.as_deref(), Some("edited"));
+            assert!(reparsed.chunks[0].is_thought);
+        }
+    }
+
+    #[test]
+    fn preserves_unrecognized_legacy_thought_field() {
+        let raw = json!({"chunkedPrompt": {"chunks": [{"thought": {"future": true}}]}});
+        let parsed = parse_prompt_json(&raw.to_string()).unwrap();
+        let output: Value = serde_json::from_str(&serialize_prompt_json(&parsed).unwrap()).unwrap();
+        assert_eq!(
+            output["chunkedPrompt"]["chunks"][0]["thought"],
+            raw["chunkedPrompt"]["chunks"][0]["thought"]
+        );
     }
 
     #[test]
