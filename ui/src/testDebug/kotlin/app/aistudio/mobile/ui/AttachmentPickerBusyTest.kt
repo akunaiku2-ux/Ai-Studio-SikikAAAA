@@ -20,6 +20,7 @@ import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
 import app.aistudio.mobile.designsystem.AiStudioTheme
 import androidx.activity.result.ActivityResultCallback
+import androidx.activity.result.ActivityResultLauncher
 import org.junit.Assert.assertEquals
 import org.junit.Rule
 import org.junit.Test
@@ -135,14 +136,14 @@ class AttachmentPickerBusyTest {
 
     private class RecordingRegistry(private val failLaunch: Boolean = false) : ActivityResultRegistry() {
         private var code: Int? = null
+        private var currentCallback: ActivityResultCallback<*>? = null
         override fun <I : Any, O : Any> register(
             key: String,
             contract: ActivityResultContract<I, O>,
             callback: ActivityResultCallback<O>,
-        ): Int {
-            val assigned = super.register(key, contract, callback)
-            code = assigned
-            return assigned
+        ): ActivityResultLauncher<I> {
+            currentCallback = callback
+            return super.register(key, contract, callback)
         }
         override fun <I, O> onLaunch(requestCode: Int, contract: ActivityResultContract<I, O>, input: I, options: ActivityOptionsCompat?) {
             if (failLaunch) throw ActivityNotFoundException()
@@ -151,8 +152,11 @@ class AttachmentPickerBusyTest {
         fun cancel() {
             check(dispatchResult(checkNotNull(code), Activity.RESULT_CANCELED, null as Intent?))
         }
+        // Simulasi pengiriman hasil ke callback yang sedang terdaftar
+        // (pasca-restore requestCode lama tidak lagi relevan).
+        @Suppress("UNCHECKED_CAST")
         fun dispatchCanceledToCurrent() {
-            dispatchResult(checkNotNull(code), Activity.RESULT_CANCELED, null as Intent?)
+            (currentCallback as? ActivityResultCallback<Any?>)?.onActivityResult(null)
         }
     }
 }
