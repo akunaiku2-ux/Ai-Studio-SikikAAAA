@@ -50,6 +50,8 @@ import javax.crypto.spec.SecretKeySpec
 class FakeCoreGateway : CoreGateway {
 
     var streamDelayMillis: Long = 0L
+    var cancelledTextDelta: String = "teks parsial"
+    var cancelledPartialText: String = "teks parsial"
 
     /** Semua GenerateRequest yang masuk streamGenerate (untuk asersi tes). */
     val generateRequests = mutableListOf<GenerateRequest>()
@@ -127,8 +129,8 @@ class FakeCoreGateway : CoreGateway {
             throw CoreError.RateLimited(retryAfterSeconds = 30)
         }
         if (req.model == "fake-cancel") {
-            emit(StreamEvent.TextDelta("teks parsial"))
-            throw CoreError.Cancelled("teks parsial")
+            emit(StreamEvent.TextDelta(cancelledTextDelta))
+            throw CoreError.Cancelled(cancelledPartialText)
         }
         if (req.model == "fake-slow") {
             emit(StreamEvent.TextDelta("stream lambat"))
