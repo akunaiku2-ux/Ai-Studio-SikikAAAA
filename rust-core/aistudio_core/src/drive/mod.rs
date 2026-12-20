@@ -767,12 +767,17 @@ mod tests {
         let mut edited = prompt.clone();
         edited.chunks[0].text = Some("changed".to_owned());
         for id in [None, Some("existing")] {
-            let result = client.write_prompt(&auth(), id, "folder", "test.json", &edited).await;
+            let result = client
+                .write_prompt(&auth(), id, "folder", "test.json", &edited)
+                .await;
             assert!(matches!(result, Err(CoreError::BadRequest { .. })));
         }
         assert!(server.received_requests().await.unwrap().is_empty());
 
-        for (verb, route) in [("POST", "/upload/drive/v3/files"), ("PATCH", "/upload/drive/v3/files/existing")] {
+        for (verb, route) in [
+            ("POST", "/upload/drive/v3/files"),
+            ("PATCH", "/upload/drive/v3/files/existing"),
+        ] {
             Mock::given(method(verb))
                 .and(path(route))
                 .respond_with(ResponseTemplate::new(200).set_body_json(json!({
@@ -782,8 +787,14 @@ mod tests {
                 .mount(&server)
                 .await;
         }
-        client.write_prompt(&auth(), None, "folder", "test.json", &prompt).await.unwrap();
-        client.write_prompt(&auth(), Some("existing"), "folder", "test.json", &prompt).await.unwrap();
+        client
+            .write_prompt(&auth(), None, "folder", "test.json", &prompt)
+            .await
+            .unwrap();
+        client
+            .write_prompt(&auth(), Some("existing"), "folder", "test.json", &prompt)
+            .await
+            .unwrap();
         let requests = server.received_requests().await.unwrap();
         assert_eq!(requests.len(), 2);
         for req in requests {
