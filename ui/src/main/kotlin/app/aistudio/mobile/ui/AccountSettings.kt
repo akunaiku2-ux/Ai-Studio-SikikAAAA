@@ -7,6 +7,7 @@ import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.input.PasswordVisualTransformation
 import androidx.compose.ui.text.input.KeyboardType
@@ -18,11 +19,14 @@ import app.aistudio.mobile.contract.UiDependencies
 import app.aistudio.mobile.designsystem.SegmentedGroup
 import app.aistudio.mobile.designsystem.StudioProgress
 import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 
 @Composable
 internal fun AccountSettings(deps: UiDependencies, account: Account?) {
     val activity = LocalActivity.current
+    val context = LocalContext.current
     val coroutine = rememberCoroutineScope()
     var keyInput by remember(account?.id) { mutableStateOf("") } // Do not write secrets into saved instance state.
     var driveMode by rememberSaveable(account?.id) { mutableStateOf(DriveScopeMode.DRIVE_FILE_ONLY) }
@@ -93,7 +97,19 @@ internal fun AccountSettings(deps: UiDependencies, account: Account?) {
         TextButton(enabled = !pending, onClick = { confirmSignOut = true }) { Text(stringResource(R.string.settings_sign_out)) }
         if (confirmSignOut) AlertDialog(onDismissRequest = { confirmSignOut = false },
             title = { Text(stringResource(R.string.settings_sign_out_confirm)) },
-            confirmButton = { TextButton(onClick = { confirmSignOut = false; act(null) { deps.accounts.signOut(account.id) } }) {
+            confirmButton = { TextButton(onClick = { confirmSignOut = false; act(null) {
+                try { deps.accounts.signOut(account.id) } finally {
+                    // Cabut draf templat akun ini segera (#352), juga bila
+                    // sign-out gagal: epoch editor lama dinaikkan dan file
+                    // draf dihapus di bawah lock store yang sama, sehingga
+                    // penulisan yang sedang berjalan tidak dapat
+                    // menghidupkan kembali draf akun yang sudah keluar.
+                    // Akun lain tidak tersentuh.
+                    withContext(Dispatchers.IO) {
+                        TemplateDraftStore(context.applicationContext).deleteAccount(account.id)
+                    }
+                }
+            } }) {
                 Text(stringResource(R.string.settings_sign_out))
             } }, dismissButton = { TextButton(onClick = { confirmSignOut = false }) { Text(stringResource(R.string.close_view)) } })
     }

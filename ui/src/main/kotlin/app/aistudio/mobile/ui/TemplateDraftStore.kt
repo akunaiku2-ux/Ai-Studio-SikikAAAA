@@ -14,7 +14,7 @@ internal data class TemplateDraftData(
     val prompt: String,
 )
 
-internal enum class DraftWriteResult { SAVED, SUPERSEDED, TOO_LARGE, CONFLICT, FAILED }
+internal enum class DraftWriteResult { SAVED, SUPERSEDED, TOO_LARGE, CONFLICT, FAILED, REVOKED }
 
 /**
  * Penyimpanan durable draf editor templat (Issue #252): satu file JSON
@@ -31,6 +31,18 @@ internal enum class DraftWriteResult { SAVED, SUPERSEDED, TOO_LARGE, CONFLICT, F
  * AtomicFile mempertahankan salinan sebelumnya saat penulisan gagal;
  * operasi diserialisasi antar-instance dalam proses ini, bukan antarproses.
  * Kegagalan penulisan dan ukuran melebihi batas dilaporkan ke editor.
+ *
+ * Pencabutan akun (#352): [deleteAccount] menaikkan epoch pencabutan
+ * per-akun (proses-global, di bawah lock yang sama dengan penulisan) dan
+ * menghapus file akun tersebut. Editor mengikat epoch lewat
+ * [accountEpoch] saat dibuka dan meneruskannya sebagai `expectedEpoch`
+ * ke [save]; epoch yang sudah usang ditolak sebagai REVOKED tanpa
+ * menyentuh disk, termasuk flush dispose setelah sign-out. User yang
+ * sign-in ulang dengan akun sama memakai editor baru ber-epoch baru,
+ * sedangkan editor lama tetap tertolak. Switch akun biasa tidak
+ * mencabut epoch. Registrasi epoch hanya hidup dalam proses; file yang
+ * sudah terhapus tetap tidak ada setelah restart, dan
+ * [cleanupOrphanAccounts] tetap menjadi fallback bila penghapusan gagal.
  */
 internal class TemplateDraftStore(
     private val context: Context,
@@ -68,8 +80,16 @@ internal class TemplateDraftStore(
         baselineRevision: Long,
         draft: TemplateDraftData,
         writeStamp: Long = -1L,
+        expectedEpoch: Long? = null,
     ): DraftWriteResult = synchronized(lock) {
         try {
+            // Pemeriksaan di dalam lock yang sama dengan deleteAccount:
+            // penulisan yang sedang berjalan selesai lebih dulu lalu
+            // dihapus oleh pencabutan, dan penulis basi sesudahnya
+            // ditolak di sini tanpa celah di antaranya (#352).
+            if (expectedEpoch != null && expectedEpoch != (accountEpochs[accountId] ?: 0L)) {
+                return@synchronized DraftWriteResult.REVOKED
+            }
             val file = draftFile(accountId, templateId)
             val stamp = if (writeStamp < 0) System.nanoTime() else writeStamp
             val path = file.absolutePath
@@ -115,14 +135,26 @@ internal class TemplateDraftStore(
         }
     }
 
+    /**
+     * Cabut semua draf akun ini (#352): naikkan epoch akun sehingga editor
+     * lama ditolak sebagai REVOKED, lalu hapus file fisiknya. Dipanggil
+     * segera saat sign-out. Akun lain tidak berubah; editor baru untuk
+     * akun yang sama (sign-in ulang) memakai epoch baru.
+     */
     fun deleteAccount(accountId: String) {
         synchronized(lock) {
+            accountEpochs[accountId] = (accountEpochs[accountId] ?: 0L) + 1
             runCatching {
                 val dir = accountDir(accountId)
                 writeStamps.keys.retainAll { !it.startsWith(dir.absolutePath) }
                 dir.deleteRecursively()
             }
         }
+    }
+
+    /** Epoch pencabutan akun saat ini; editor mengikatnya saat dibuka. */
+    fun accountEpoch(accountId: String): Long = synchronized(lock) {
+        accountEpochs[accountId] ?: 0L
     }
 
     /** Hapus direktori akun yang tidak ada di [keep] (cleanup sign-out yang tertunda). */
@@ -191,6 +223,7 @@ internal class TemplateDraftStore(
         // cannot overwrite or resurrect a newer editor's work after disposal.
         val lock = Any()
         val writeStamps = mutableMapOf<String, Long>()
+        val accountEpochs = mutableMapOf<String, Long>()
         const val ROOT_DIR = "template-drafts"
         const val MAX_DRAFT_BYTES = 16L * 1024 * 1024
     }

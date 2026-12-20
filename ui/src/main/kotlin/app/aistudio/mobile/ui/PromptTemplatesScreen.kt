@@ -56,8 +56,9 @@ private fun AccountTemplatesScreen(deps: UiDependencies, onBack: () -> Unit, ope
     val account by deps.accounts.active.collectAsState(null)
     val context = LocalContext.current
     val draftStore = remember(context.applicationContext) { TemplateDraftStore(context.applicationContext) }
-    // Direktori draf milik akun yang sudah tidak ada (mis. sign-out terjadi
-    // saat layar ini tidak terkomposisi) dibersihkan saat layar dibuka.
+    // Direktori draf milik akun yang sudah tidak ada dibersihkan saat layar
+    // dibuka sebagai fallback; sign-out normal mencabut epoch dan menghapus
+    // draf akun tersebut segera lewat AccountSettings (#352).
     LaunchedEffect(draftStore) {
         val keep = deps.accounts.accounts.first().map { it.id }.toSet()
         withContext(Dispatchers.IO) { draftStore.cleanupOrphanAccounts(keep) }
@@ -280,6 +281,14 @@ private fun TemplateEditor(
     var prompt by remember(templateId, accountId) { mutableStateOf(initialDraft.prompt) }
     val store = draftStore
     val ownerAccount = accountId
+    // Epoch pencabutan akun saat editor dibuka (#352). Bila akun keluar
+    // (sign-out) selagi editor hidup, AccountSettings menaikkan epoch
+    // lewat deleteAccount sehingga debounce maupun flush dispose di
+    // bawah ditolak sebagai REVOKED dan draf akun yang sudah keluar
+    // tidak ditulis ulang. Switch akun biasa tidak mencabut epoch.
+    val editorEpoch = remember(templateId, ownerAccount) {
+        if (store != null && ownerAccount != null) store.accountEpoch(ownerAccount) else null
+    }
     var draftWriteError by remember(templateId, accountId) { mutableStateOf<DraftWriteResult?>(null) }
     var draftWriteRetry by remember(templateId, accountId) { mutableIntStateOf(0) }
     // Tulis terdebounce saat mengetik (menutup process-death di tengah edit)…
@@ -295,9 +304,10 @@ private fun TemplateEditor(
                     ownerAccount, templateId, baselineRevision,
                     TemplateDraftData(values[0], values[1], values[2], values[3]),
                     writeStamp = stamp,
+                    expectedEpoch = editorEpoch,
                 )
             }
-            if (result != DraftWriteResult.SUPERSEDED) {
+            if (result != DraftWriteResult.SUPERSEDED && result != DraftWriteResult.REVOKED) {
                 draftWriteError = result.takeUnless { it == DraftWriteResult.SAVED }
             }
         }
@@ -315,6 +325,7 @@ private fun TemplateEditor(
                         ownerAccount, templateId, baselineRevision,
                         TemplateDraftData(title, category, system, prompt),
                         writeStamp = System.nanoTime(),
+                        expectedEpoch = editorEpoch,
                     )
                 }
             }
