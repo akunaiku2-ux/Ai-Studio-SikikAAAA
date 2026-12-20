@@ -623,7 +623,11 @@ mod tests {
         let body = serde_json::json!({
             "error": {"status": "INVALID_ARGUMENT", "message": msg}
         });
-        let error = CoreError::from_http(StatusCode::BAD_REQUEST, &HeaderMap::new(), &body.to_string());
+        let error = CoreError::from_http(
+            StatusCode::BAD_REQUEST,
+            &HeaderMap::new(),
+            &body.to_string(),
+        );
         let text = format!("{error:?} {error}");
         assert!(!text.contains("private-session"));
         assert!(!text.contains("secret"));
