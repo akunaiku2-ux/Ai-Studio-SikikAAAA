@@ -2,6 +2,7 @@ package app.aistudio.mobile.ui
 
 import android.app.Activity
 import android.content.Intent
+import android.content.ActivityNotFoundException
 import androidx.activity.compose.LocalActivityResultRegistryOwner
 import androidx.activity.result.ActivityResultRegistry
 import androidx.activity.result.ActivityResultRegistryOwner
@@ -50,9 +51,29 @@ class AttachmentPickerBusyTest {
         compose.onNodeWithText("picker idle").assertIsDisplayed()
     }
 
-    private class RecordingRegistry : ActivityResultRegistry() {
+    @Test fun unavailablePickerReleasesBusyAndShowsError() {
+        val registry = RecordingRegistry(failLaunch = true)
+        val owner = object : ActivityResultRegistryOwner { override val activityResultRegistry = registry }
+        var busy by mutableStateOf(false)
+        val deps = FakeUiDependencies(CatalogScenario.NORMAL)
+        compose.setContent {
+            CompositionLocalProvider(LocalActivityResultRegistryOwner provides owner) {
+                AiStudioTheme(dynamicColor = false, reduceAnimations = true) {
+                    AttachmentPicker(deps.chats, enabled = true, onUploaded = {}, onBusy = { busy = it })
+                    Text(if (busy) "picker busy" else "picker idle")
+                }
+            }
+        }
+        compose.onNodeWithText(text(R.string.attachment_add)).performClick()
+        compose.onNodeWithText(text(R.string.attachment_gallery)).performClick()
+        compose.onNodeWithText("picker idle").assertIsDisplayed()
+        compose.onNodeWithText(text(R.string.attachment_error)).assertIsDisplayed()
+    }
+
+    private class RecordingRegistry(private val failLaunch: Boolean = false) : ActivityResultRegistry() {
         private var code: Int? = null
         override fun <I, O> onLaunch(requestCode: Int, contract: ActivityResultContract<I, O>, input: I, options: ActivityOptionsCompat?) {
+            if (failLaunch) throw ActivityNotFoundException()
             code = requestCode
         }
         fun cancel() {
