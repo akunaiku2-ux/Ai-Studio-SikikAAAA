@@ -269,4 +269,22 @@
     <string name="templates_draft_retry">Retry saving draft</string>
     <string name="templates_draft_revision_conflict">A draft from another revision was retained and not overwritten. Autosave for this revision is unavailable; you can still save the template.</string>
     <string name="attachment_picker_waiting_old">The previous picker is still awaiting a result. That picker type is unavailable until the old result arrives; you can still send a message.</string>
+    <string name="catalog_components_open">Component gallery</string>
+    <string name="catalog_components_back">Back to catalog</string>
+    <string name="catalog_components_title">Component gallery</string>
+    <string name="catalog_components_enabled">Components enabled</string>
+    <string name="catalog_components_reduce_motion">Reduce motion</string>
+    <string name="catalog_components_segments">Segmented choices</string>
+    <string name="catalog_components_option_one">Option one</string>
+    <string name="catalog_components_option_two">Option two</string>
+    <string name="catalog_components_option_three">Option three</string>
+    <string name="catalog_components_actions">Actions</string>
+    <string name="catalog_components_icon">Test add icon</string>
+    <string name="catalog_components_clicked">Icon activated</string>
+    <string name="catalog_components_sheet_open">Open sample sheet</string>
+    <string name="catalog_components_sheet_body">Sample catalog sheet</string>
+    <string name="catalog_components_progress">Progress</string>
+    <string name="catalog_components_progress_known">Determinate progress</string>
+    <string name="catalog_components_progress_unknown">Indeterminate progress</string>
+    <string name="catalog_components_code">Code example</string>
 </resources>
