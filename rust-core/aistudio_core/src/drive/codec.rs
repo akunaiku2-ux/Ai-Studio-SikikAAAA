@@ -1003,11 +1003,15 @@ mod tests {
 
         parsed.settings.temperature = Some(0.5);
         parsed.settings.top_k = Some(8);
-        let updated: Value = serde_json::from_str(&serialize_prompt_json(&parsed).unwrap()).unwrap();
+        let updated: Value =
+            serde_json::from_str(&serialize_prompt_json(&parsed).unwrap()).unwrap();
         assert_eq!(updated["runSettings"]["temperature"], json!(0.5));
         assert_eq!(updated["runSettings"]["topK"], json!(8));
         assert_eq!(updated["runSettings"]["topP"], raw["runSettings"]["topP"]);
-        assert_eq!(updated["runSettings"]["futureField"], raw["runSettings"]["futureField"]);
+        assert_eq!(
+            updated["runSettings"]["futureField"],
+            raw["runSettings"]["futureField"]
+        );
     }
 
     #[test]
