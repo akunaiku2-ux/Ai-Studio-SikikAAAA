@@ -306,7 +306,7 @@ private fun ColumnScope.ActiveChat(
     var draft by rememberSaveable { mutableStateOf<String?>(null) }
     // Value equality alone cannot distinguish a new edit that happens to return
     // to the submitted text while its acknowledgment is delayed.
-    var draftEditVersion by rememberSaveable { mutableLongStateOf(0L) }
+    var draftEditVersion by rememberSaveable { mutableStateOf(java.util.UUID.randomUUID().toString()) }
     // Only a draft actually restored with the pending token can be compared to
     // history; a later provider load might be stale or belong to another edit.
     val draftRestoredAtStart = remember { draft != null }
@@ -533,7 +533,7 @@ private fun ColumnScope.ActiveChat(
     }
     Row(Modifier.fillMaxWidth().padding(12.dp), verticalAlignment = Alignment.CenterVertically) {
         OutlinedTextField(draft.orEmpty(), { next ->
-            if (next != draft) { draftEditVersion++; draft = next }
+            if (next != draft) { draftEditVersion = java.util.UUID.randomUUID().toString(); draft = next }
         }, Modifier.weight(1f), enabled = draft != null,
             maxLines = 5, label = { Text(stringResource(R.string.composer_hint)) })
         if (operation != null || stopping) {
