@@ -79,7 +79,11 @@ internal class TemplateDraftStore(
             }
             if (!validLease) return@synchronized DraftWriteResult.REVOKED
             val file = draftFile(accountId, templateId)
-            val stamp = if (writeStamp < 0) System.nanoTime() else writeStamp
+            val stamp = if (writeStamp < 0) nextStampLocked() else writeStamp
+            // Stamp eksplisit dari panggilan lama ikut menaikkan sequencer
+            // agar stamp terbitan berikutnya selalu lebih besar darinya,
+            // termasuk bila jam monotonik stagnan pada nilai yang sama.
+            if (stamp > lastIssuedStamp) lastIssuedStamp = stamp
             val path = file.absolutePath
             if (stamp <= (writeStamps[path] ?: Long.MIN_VALUE)) return@synchronized DraftWriteResult.SUPERSEDED
             // A failed newer attempt still prevents an older delayed write from winning.
@@ -114,13 +118,32 @@ internal class TemplateDraftStore(
             runCatching {
                 val file = draftFile(accountId, templateId)
                 // A delayed debounce captured before this delete must not recreate it.
-                writeStamps[file.absolutePath] = System.nanoTime()
+                writeStamps[file.absolutePath] = nextStampLocked()
                 if (baselineRevision == null || !file.isFile || draftMatches(file, accountId, templateId, baselineRevision)) {
                     file.delete()
                 }
                 deleteMatchingLegacyDraft(accountId, templateId, baselineRevision)
             }
         }
+    }
+
+    /**
+     * Terbitkan stamp penulisan yang monoton ketat dalam proses ini.
+     * nanoTime mentah dapat stagnan (mis. jam virtual lingkungan tes)
+     * sehingga stamp retry/flush yang sah akan sama dengan stamp tercatat
+     * dan ditolak sebagai SUPERSEDED selamanya. Sequencer ini menjamin
+     * setiap stamp yang diterbitkan lebih besar dari semua stamp sebelumnya,
+     * sementara stamp explicit lama dari panggilan lama tetap ditolak.
+     * Pemanggil memegang lock internal; fungsi ini hanya untuk pemakaian
+     * internal store (editor memperolehnya lewat [newWriteStamp]).
+     */
+    internal fun newWriteStamp(): Long = synchronized(lock) { nextStampLocked() }
+
+    private fun nextStampLocked(): Long {
+        val now = System.nanoTime()
+        val next = maxOf(now, if (lastIssuedStamp == Long.MAX_VALUE) Long.MAX_VALUE else lastIssuedStamp + 1)
+        lastIssuedStamp = next
+        return next
     }
 
     /** Capture once when an editor opens; old editors cannot write after sign-out. */
@@ -233,6 +256,7 @@ internal class TemplateDraftStore(
         val gateLock = Any()
         val accountGates = mutableMapOf<String, AccountGate>()
         val writeStamps = mutableMapOf<String, Long>()
+        var lastIssuedStamp = Long.MIN_VALUE
         const val ROOT_DIR = "template-drafts"
         const val MAX_DRAFT_BYTES = 16L * 1024 * 1024
     }
