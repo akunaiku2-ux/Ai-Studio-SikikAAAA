@@ -209,16 +209,14 @@ fn parse_run_settings(
             None
         }
     };
-    let temperature = rs.remove("temperature").and_then(|v| v.as_f64());
-    let top_p = rs.remove("topP").and_then(|v| v.as_f64());
-    let top_k = rs
-        .remove("topK")
-        .and_then(|v| v.as_i64())
-        .and_then(|n| i32::try_from(n).ok());
-    let max_output_tokens = rs
-        .remove("maxOutputTokens")
-        .and_then(|v| v.as_i64())
-        .and_then(|n| i32::try_from(n).ok());
+    let temperature = take_parsed_field(&mut rs, "temperature", Value::as_f64);
+    let top_p = take_parsed_field(&mut rs, "topP", Value::as_f64);
+    let top_k = take_parsed_field(&mut rs, "topK", |v| {
+        v.as_i64().and_then(|n| i32::try_from(n).ok())
+    });
+    let max_output_tokens = take_parsed_field(&mut rs, "maxOutputTokens", |v| {
+        v.as_i64().and_then(|n| i32::try_from(n).ok())
+    });
     let stop_sequences = rs
         .remove("stopSequences")
         .and_then(|v| v.as_array().cloned())
@@ -247,9 +245,9 @@ fn parse_run_settings(
             FfiMediaResolution::Unspecified
         }
     };
-    let response_mime_type = rs
-        .remove("responseMimeType")
-        .and_then(|v| v.as_str().map(ToOwned::to_owned));
+    let response_mime_type = take_parsed_field(&mut rs, "responseMimeType", |v| {
+        v.as_str().map(ToOwned::to_owned)
+    });
     let response_schema_json = rs.remove("responseSchema").and_then(|v| match v {
         Value::Null => None,
         Value::String(s) => Some(s),
@@ -289,6 +287,22 @@ fn parse_run_settings(
         model,
         rs,
     )
+}
+
+// Preserve unrecognized values of known fields just like unknown fields. A later
+// explicitly supplied typed value still wins when serializing the prompt.
+fn take_parsed_field<T>(
+    obj: &mut Map<String, Value>,
+    key: &str,
+    parse: impl FnOnce(&Value) -> Option<T>,
+) -> Option<T> {
+    let value = obj.remove(key)?;
+    if let Some(parsed) = parse(&value) {
+        Some(parsed)
+    } else {
+        obj.insert(key.to_owned(), value);
+        None
+    }
 }
 
 fn take_array_field(obj: &mut Map<String, Value>, key: &str) -> Option<Vec<Value>> {
@@ -873,6 +887,7 @@ fn decode_envelope(raw: &str) -> CoreResult<Map<String, Value>> {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use serde_json::json;
 
     const RICH_FIXTURE: &str = r#"{
       "title": "Demo Chat",
@@ -961,6 +976,42 @@ mod tests {
         // Idempotency: parse -> serialize -> parse
         let p2 = parse_prompt_json(&serialized).unwrap();
         assert_eq!(p1, p2);
+    }
+
+    #[test]
+    fn preserves_unrecognized_scalar_run_settings_and_allows_explicit_edits() {
+        let raw = json!({
+            "runSettings": {
+                "temperature": {"mode": "auto"},
+                "topP": "future-policy",
+                "topK": 2147483648_u64,
+                "maxOutputTokens": ["future"],
+                "responseMimeType": 42,
+                "futureField": {"nested": true}
+            }
+        });
+        let mut parsed = parse_prompt_json(&raw.to_string()).unwrap();
+        assert_eq!(parsed.settings.temperature, None);
+        assert_eq!(parsed.settings.top_p, None);
+        assert_eq!(parsed.settings.top_k, None);
+        assert_eq!(parsed.settings.max_output_tokens, None);
+        assert_eq!(parsed.settings.response_mime_type, None);
+        let output = serialize_prompt_json(&parsed).unwrap();
+        let value: Value = serde_json::from_str(&output).unwrap();
+        assert_eq!(value["runSettings"], raw["runSettings"]);
+        assert_eq!(parse_prompt_json(&output).unwrap(), parsed);
+
+        parsed.settings.temperature = Some(0.5);
+        parsed.settings.top_k = Some(8);
+        let updated: Value =
+            serde_json::from_str(&serialize_prompt_json(&parsed).unwrap()).unwrap();
+        assert_eq!(updated["runSettings"]["temperature"], json!(0.5));
+        assert_eq!(updated["runSettings"]["topK"], json!(8));
+        assert_eq!(updated["runSettings"]["topP"], raw["runSettings"]["topP"]);
+        assert_eq!(
+            updated["runSettings"]["futureField"],
+            raw["runSettings"]["futureField"]
+        );
     }
 
     #[test]
