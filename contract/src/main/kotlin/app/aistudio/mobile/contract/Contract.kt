@@ -206,6 +206,8 @@ interface PreferencesRepository { val ui: Flow<UiPreferences>; suspend fun updat
 data class ChatMessage(
     val id: String, val sessionId: String, val role: String, val parts: List<Part>,
     val usage: UsageInfo?, val citations: List<Citation>, val createdAtMillis: Long, val isStreaming: Boolean = false,
+    /** Token submisi klien (amandemen 0006, Issue #283): diisi hanya pada pesan pengguna hasil kirim bertoken; null untuk pesan model/legacy/impor. */
+    val clientSubmissionId: String? = null,
 )
 data class ChatSession(
     val id: String, val title: String, val model: String, val systemInstruction: String?,
@@ -224,6 +226,18 @@ interface ChatRepository {
     suspend fun updateSession(session: ChatSession)
     suspend fun deleteSession(sessionId: String)
     fun send(sessionId: String, text: String, attachments: List<Part>): Flow<ChatUiEvent>
+    /**
+     * Kirim dengan token submisi klien (amandemen 0006, Issue #283).
+     * Token unik per percobaan submisi dalam satu sesi; implementasi
+     * produksi WAJIB meng-override untuk mempersist token pada pesan
+     * pengguna (ter-echo di riwayat/event), mengolah pengiriman ulang
+     * bertoken sama secara idempoten (tanpa pesan pengguna duplikat),
+     * dan mempertahankannya saat generasi dibatalkan. Badan default
+     * mendelegasikan ke [send] 3-argumen demi kompatibilitas
+     * implementer lama (token diabaikan).
+     */
+    fun send(sessionId: String, text: String, attachments: List<Part>, clientSubmissionId: String): Flow<ChatUiEvent> =
+        send(sessionId, text, attachments)
     fun regenerate(sessionId: String, messageId: String): Flow<ChatUiEvent>
     suspend fun editAndRerun(sessionId: String, messageId: String, newText: String): Flow<ChatUiEvent>
     suspend fun stop(sessionId: String)
