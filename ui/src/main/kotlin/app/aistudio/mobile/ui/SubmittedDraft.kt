@@ -11,7 +11,7 @@ internal data class SubmittedDraft(
     val files: List<PendingAttachment>,
     val sessionId: String,
     val submissionId: String,
-    val editVersion: Long,
+    val editVersion: String,
 ) {
     fun matches(message: ChatMessage): Boolean = message.role == "user" &&
         message.sessionId == sessionId && message.clientSubmissionId == submissionId
@@ -21,17 +21,23 @@ internal data class SubmittedDraft(
 internal val SubmittedDraftSaver = Saver<SubmittedDraft?, Bundle>(
     save = { pending -> Bundle().apply {
         if (pending != null && pending.sessionId.length in 1..256 &&
-            pending.submissionId.length in 1..256 && pending.editVersion >= 0) {
+            pending.submissionId.length in 1..256 && isEditVersion(pending.editVersion)) {
             putString("session", pending.sessionId)
             putString("token", pending.submissionId)
-            putLong("version", pending.editVersion)
+            putString("version", pending.editVersion)
         }
     } },
     restore = { saved ->
-        val session = saved.getString("session")
-        val token = saved.getString("token")
-        if (session.isNullOrBlank() || session.length > 256 || token.isNullOrBlank() || token.length > 256 ||
-            !saved.containsKey("version") || saved.getLong("version") < 0) null
-        else SubmittedDraft(null, emptyList(), session, token, saved.getLong("version"))
+        runCatching {
+            val session = saved.getString("session")
+            val token = saved.getString("token")
+            val version = saved.getString("version")
+            if (session.isNullOrBlank() || session.length > 256 || token.isNullOrBlank() || token.length > 256 ||
+                version == null || !isEditVersion(version)) null
+            else SubmittedDraft(null, emptyList(), session, token, version)
+        }.getOrNull()
     },
 )
+
+private fun isEditVersion(value: String): Boolean = value.length == 36 &&
+    runCatching { java.util.UUID.fromString(value).toString() == value }.getOrDefault(false)
