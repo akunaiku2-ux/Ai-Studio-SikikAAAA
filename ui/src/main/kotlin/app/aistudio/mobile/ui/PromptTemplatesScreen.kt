@@ -185,11 +185,14 @@ private fun AccountTemplatesScreen(deps: UiDependencies, onBack: () -> Unit, ope
         // oleh `changed` (revision) dan penjaga CAS di bawah sehingga
         // settings versi lama tidak pernah menimpa perubahan lain.
         val editorTemplate = if (editorSnapshotValue?.isLightBaseline() == true) existing else editorSnapshotValue
-        val draftKey = if (editId.isEmpty()) "new" else editId
+        // Empty is reserved for a new editor; an existing id may literally be "new".
+        val draftKey = editId
         val draftBaselineRevision = editorSnapshotValue?.revision ?: 0L
+        // Shared with the dispose callback, which must not resurrect a saved draft.
+        val discardDraftOnDispose = remember { mutableStateOf(false) }
         TemplateEditor(editorTemplate, busy, failed, loading, loadFailed, missing, changed || editorConflict,
             draftStore = draftStore, accountId = account?.id, templateId = draftKey,
-            baselineRevision = draftBaselineRevision,
+            baselineRevision = draftBaselineRevision, discardDraftOnDispose = discardDraftOnDispose,
             onRetry = { loadTemplates() }, onClose = { editor = null }) { updated ->
             val current = templates.firstOrNull { it.id == editId }
             val unchanged = if (editorSnapshotValue?.isLightBaseline() == true) {
@@ -201,8 +204,9 @@ private fun AccountTemplatesScreen(deps: UiDependencies, onBack: () -> Unit, ope
                     coroutineContext.ensureActive()
                     when (result) {
                         is TemplateSaveResult.Saved -> {
+                            discardDraftOnDispose.value = true
                             val owner = account?.id
-                            if (owner != null) withContext(Dispatchers.IO) { draftStore.delete(owner, draftKey) }
+                            if (owner != null) withContext(NonCancellable + Dispatchers.IO) { draftStore.delete(owner, draftKey) }
                             editor = null
                         }
                         TemplateSaveResult.Conflict -> editorConflict = true
@@ -251,14 +255,14 @@ private fun AccountTemplatesScreen(deps: UiDependencies, onBack: () -> Unit, ope
 private fun TemplateEditor(
     template: PromptTemplate?, busy: Boolean, failed: Boolean, loading: Boolean, loadFailed: Boolean, missing: Boolean, changed: Boolean,
     draftStore: TemplateDraftStore? = null, accountId: String? = null, templateId: String = "new",
-    baselineRevision: Long = 0L,
+    baselineRevision: Long = 0L, discardDraftOnDispose: State<Boolean>,
     onRetry: () -> Unit, onClose: () -> Unit, onSave: (PromptTemplate) -> Unit,
 ) {
     // Draf dipegang store durable per-(akun, templat) (Issue #252), bukan
     // rememberSaveable: payload ketikan tidak masuk Bundle sama sekali.
     // Muat sekali saat editor dibuka untuk pasangan ini; file yang
-    // baseline revision-nya usang dibuang store dan field jatuh ke
-    // nilai templat terkini.
+    // baseline revision-nya usang tidak dimuat dan field jatuh ke
+    // nilai templat terkini; edit berikutnya dapat menimpanya.
     val initialDraft = remember(templateId, accountId) {
         val persisted = if (draftStore != null && accountId != null) {
             draftStore.load(accountId, templateId, baselineRevision)
@@ -280,8 +284,10 @@ private fun TemplateEditor(
     LaunchedEffect(templateId, ownerAccount) {
         if (store == null || ownerAccount == null) return@LaunchedEffect
         snapshotFlow { arrayOf(title, category, system, prompt) }.collectLatest { values ->
+            if (discardDraftOnDispose.value) return@collectLatest
             val stamp = System.nanoTime()
             delay(250)
+            if (discardDraftOnDispose.value) return@collectLatest
             withContext(Dispatchers.IO) {
                 runCatching {
                     store.save(
@@ -295,12 +301,12 @@ private fun TemplateEditor(
     }
     // …dan flush sinkron saat komposisi dibuang (rotasi/recreation/close),
     // sehingga edit terakhir termasuk yang belum sempat terdebounce aman.
-    // Setelah simpan berhasil pun flush ini tidak berbahaya: baseline
-    // revision file menjadi basi terhadap revisi baru dan dibuang saat
-    // dimuat berikutnya.
+    // Simpan berhasil menandai draf untuk dibuang sebelum editor ditutup;
+    // khusus editor baru revisinya tetap 0 sehingga tidak aman mengandalkan
+    // pemeriksaan revisi saat pemulihan.
     DisposableEffect(templateId, ownerAccount) {
         onDispose {
-            if (store != null && ownerAccount != null) {
+            if (store != null && ownerAccount != null && !discardDraftOnDispose.value) {
                 runCatching {
                     store.save(
                         ownerAccount, templateId, baselineRevision,

@@ -33,17 +33,53 @@ class TemplateDraftStoreTest {
         assertNull(store.load("acc-a", "tpl-2", 7))
     }
 
-    @Test fun revisionMismatchDiscardsDraftFile() {
+    @Test fun revisionMismatchDoesNotShowOrDeleteDraft() {
         store.save("acc-a", "tpl-1", 7, draft)
         assertNull(store.load("acc-a", "tpl-1", 8))
-        // Berkas basi sudah dibuang: memuat dengan revision lama pun kosong.
-        assertNull(store.load("acc-a", "tpl-1", 7))
+        // Preserve unsaved content rather than silently deleting it.
+        assertEquals(draft, store.load("acc-a", "tpl-1", 7))
     }
 
     @Test fun staleStampedWriteDoesNotOverwriteNewerWrite() {
         store.save("acc-a", "tpl-1", 7, draft.copy(title = "new"), writeStamp = 200)
         store.save("acc-a", "tpl-1", 7, draft.copy(title = "stale"), writeStamp = 100)
         assertEquals("new", store.load("acc-a", "tpl-1", 7)?.title)
+    }
+
+    @Test fun distinctIdsWithSameLegacySafeNameRemainIsolated() {
+        val first = draft.copy(title = "slash")
+        val second = draft.copy(title = "underscore")
+        store.save("acc-a", "a/b", 7, first)
+        store.save("acc-a", "a_b", 7, second)
+        store.save("acc-a", "new", 0, draft.copy(title = "existing new"))
+        store.save("acc-a", "", 0, draft.copy(title = "new editor"))
+        assertEquals(first, store.load("acc-a", "a/b", 7))
+        assertEquals(second, store.load("acc-a", "a_b", 7))
+        assertEquals("existing new", store.load("acc-a", "new", 0)?.title)
+        assertEquals("new editor", store.load("acc-a", "", 0)?.title)
+        store.delete("acc-a", "a/b")
+        assertEquals(second, store.load("acc-a", "a_b", 7))
+    }
+
+    @Test fun matchingLegacyDraftMigratesButCollisionDoesNotDeleteIt() {
+        store.save("acc-a", "a/b", 7, draft)
+        val v2 = File(context.filesDir, "template-drafts").walkTopDown()
+            .first { it.isFile && it.name.endsWith(".draft") }
+        val legacy = File(v2.parentFile, "a_b.draft")
+        check(v2.renameTo(legacy))
+        assertNull(store.load("acc-a", "a_b", 7))
+        assertEquals(draft, store.load("acc-a", "a/b", 7))
+        assertEquals(draft, store.load("acc-a", "a/b", 7))
+    }
+
+    @Test fun delayedWriteCannotResurrectDeletedDraftButNewWriteCanProceed() {
+        val beforeDelete = System.nanoTime()
+        store.save("acc-a", "tpl-1", 7, draft, writeStamp = beforeDelete)
+        store.delete("acc-a", "tpl-1")
+        store.save("acc-a", "tpl-1", 7, draft.copy(title = "stale"), writeStamp = beforeDelete)
+        assertNull(store.load("acc-a", "tpl-1", 7))
+        store.save("acc-a", "tpl-1", 7, draft.copy(title = "fresh"))
+        assertEquals("fresh", store.load("acc-a", "tpl-1", 7)?.title)
     }
 
     @Test fun deleteAccountAndOrphanCleanupRemoveOnlyTheirFiles() {

@@ -25,7 +25,7 @@ import org.robolectric.annotation.Config
 
 /**
  * Issue #252: draf editor templat persisten di store per-(akun, templat),
- * terisolasi antar akun dan dibuang saat revision baseline berubah.
+ * terisolasi antar akun dan tidak dimuat saat revision baseline berubah.
  */
 @RunWith(RobolectricTestRunner::class)
 @Config(sdk = [34])
@@ -92,6 +92,24 @@ class TemplateDraftPersistenceTest {
         compose.onNodeWithText(text(R.string.templates_name)).assertTextContains("Primary draft")
     }
 
+    @Test fun successfulNewTemplateDoesNotResurrectSavedDraftOnReopen() {
+        val stored = MutableStateFlow(emptyList<PromptTemplate>())
+        compose.setContent { PromptTemplatesScreen(depsWith(stored), onBack = {}, openChat = {}) }
+        compose.waitUntil(10_000) {
+            compose.onAllNodesWithText(text(R.string.templates_new)).fetchSemanticsNodes().isNotEmpty()
+        }
+        compose.onNodeWithText(text(R.string.templates_new)).performClick()
+        compose.onNodeWithText(text(R.string.templates_name)).performTextInput("Saved new title")
+        compose.onNodeWithText(text(R.string.composer_hint)).performTextInput("Saved new prompt")
+        compose.onNodeWithText(text(R.string.run_save)).performClick()
+        compose.waitUntil(10_000) {
+            compose.onAllNodesWithText(text(R.string.templates_name)).fetchSemanticsNodes().isEmpty()
+        }
+        compose.onNodeWithText(text(R.string.templates_new)).performClick()
+        compose.onNodeWithText(text(R.string.templates_name)).assertTextContains("", substring = false)
+        compose.onNodeWithText(text(R.string.composer_hint)).assertTextContains("", substring = false)
+    }
+
     @Test fun draftDiscardedWhenTemplateChangedWhileEditorClosed() {
         val stored = MutableStateFlow(listOf(template))
         compose.setContent { PromptTemplatesScreen(depsWith(stored), onBack = {}, openChat = {}) }
@@ -102,7 +120,7 @@ class TemplateDraftPersistenceTest {
         compose.onNodeWithText(text(R.string.close_view)).performClick()
 
         // Templat berubah (revision naik) saat editor tertutup: draf basi
-        // berbasis revision lama harus dibuang, bukan dimuat.
+        // berbasis revision lama tidak boleh dimuat.
         compose.runOnIdle { stored.value = listOf(template.copy(title = "Changed elsewhere", revision = 4)) }
         openEditorAndWaitForTitle()
         compose.onNodeWithText(text(R.string.templates_name)).assertTextContains("Changed elsewhere")
