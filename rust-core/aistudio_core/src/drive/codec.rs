@@ -553,9 +553,13 @@ fn parse_system_instruction(val: Value) -> (Option<String>, Map<String, Value>) 
             let mut extra_parts = Vec::new();
             let text_from_parts = obj.remove("parts").and_then(|v| {
                 let Value::Array(arr) = v else {
-                    obj.insert("_rawParts".to_owned(), v);
+                    obj.insert("parts".to_owned(), v);
                     return None;
                 };
+                if arr.is_empty() {
+                    obj.insert("parts".to_owned(), Value::Array(arr));
+                    return None;
+                }
                 let mut joined = Vec::new();
                 for item in arr {
                     if let Some(s) = item
@@ -608,6 +612,16 @@ fn serialize_system_instruction(
         }
         None => Vec::new(),
     };
+    // An unrecognized or empty parts value occupies the parts key. Preserve
+    // it and express an explicitly edited instruction in the direct text key.
+    if obj.contains_key("parts") && extra_parts.is_empty() {
+        if let Some(t) = text {
+            if !t.is_empty() {
+                obj.insert("text".to_owned(), Value::String(t.to_owned()));
+            }
+        }
+        return obj;
+    }
     let mut parts = Vec::new();
     if let Some(t) = text {
         if !t.is_empty() {
@@ -1072,6 +1086,38 @@ mod tests {
         // Idempotency: parse -> serialize -> parse
         let p2 = parse_prompt_json(&serialized).unwrap();
         assert_eq!(p1, p2);
+    }
+
+    #[test]
+    fn preserves_empty_or_unrecognized_system_parts_and_text_edits() {
+        for parts in [json!([]), json!({"future": [1, 2]}), json!(null), json!("future")] {
+            let raw = json!({"systemInstruction": {"parts": parts, "text": "original"}});
+            let mut parsed = parse_prompt_json(&raw.to_string()).unwrap();
+            assert_eq!(parsed.system_instruction.as_deref(), Some("original"));
+            let output = serialize_prompt_json(&parsed).unwrap();
+            let value: Value = serde_json::from_str(&output).unwrap();
+            assert_eq!(value["systemInstruction"], raw["systemInstruction"]);
+            assert_eq!(parse_prompt_json(&output).unwrap(), parsed);
+
+            parsed.system_instruction = Some("edited".to_owned());
+            let output = serialize_prompt_json(&parsed).unwrap();
+            let value: Value = serde_json::from_str(&output).unwrap();
+            assert_eq!(value["systemInstruction"]["parts"], raw["systemInstruction"]["parts"]);
+            assert_eq!(value["systemInstruction"]["text"], "edited");
+            let reparsed = parse_prompt_json(&output).unwrap();
+            assert_eq!(reparsed.system_instruction.as_deref(), Some("edited"));
+        }
+    }
+
+    #[test]
+    fn preserves_unrecognized_system_parts_without_typed_instruction() {
+        let raw = json!({"systemInstruction": {"parts": {"future": true}}});
+        let parsed = parse_prompt_json(&raw.to_string()).unwrap();
+        assert_eq!(parsed.system_instruction, None);
+        let output = serialize_prompt_json(&parsed).unwrap();
+        let value: Value = serde_json::from_str(&output).unwrap();
+        assert_eq!(value["systemInstruction"], raw["systemInstruction"]);
+        assert_eq!(parse_prompt_json(&output).unwrap(), parsed);
     }
 
     #[test]
