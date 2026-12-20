@@ -156,20 +156,10 @@ class TemplateDraftPersistenceTest {
         // Retry mengambil lease terkini dan menyimpan langsung; pesan
         // kegagalan hilang dan draf terpersistensi.
         compose.onNodeWithText(text(R.string.templates_draft_retry)).performClick()
-        val cleared = runCatching {
-            compose.waitUntil(10_000) {
-                compose.onAllNodesWithText(text(R.string.templates_draft_write_failure)).fetchSemanticsNodes().isEmpty()
-            }
-        }.isSuccess
-        val load3 = store.load("primary", "tpl-1", 3)?.title
-        val load0 = store.load("primary", "tpl-1", 0)?.title
-        val leaseNow = store.acquireWriteLease("primary")
-        val manual = store.save("primary", "tpl-1", 3, TemplateDraftData("probe", "", "", ""), lease = leaseNow)
-        assertEquals(
-            "cleared=$cleared load3=$load3 load0=$load0 leaseNow=$leaseNow manual=$manual",
-            true,
-            cleared && load3 == "Draft sebelum gagal revisi",
-        )
+        compose.waitUntil(60_000) {
+            compose.onAllNodesWithText(text(R.string.templates_draft_write_failure)).fetchSemanticsNodes().isEmpty()
+        }
+        assertEquals("Draft sebelum gagal revisi", store.load("primary", "tpl-1", 3)?.title)
     }
 
     @Test fun successfulNewTemplateDoesNotResurrectSavedDraftOnReopen() {

@@ -308,9 +308,9 @@ internal fun TemplateEditor(
     }
     val latestDraftLease by rememberUpdatedState(draftLease)
     var draftWriteError by remember(templateId, accountId) { mutableStateOf<DraftWriteResult?>(null) }
-    val editorScope = rememberCoroutineScope()
+    var draftWriteRetry by remember(templateId, accountId) { mutableIntStateOf(0) }
     // Tulis terdebounce saat mengetik (menutup process-death di tengah edit)…
-    LaunchedEffect(templateId, ownerAccount, draftLease) {
+    LaunchedEffect(templateId, ownerAccount, draftWriteRetry, draftLease) {
         if (store == null || ownerAccount == null) return@LaunchedEffect
         snapshotFlow { arrayOf(title, category, system, prompt) }.collectLatest { values ->
             if (discardDraftOnDispose.value) return@collectLatest
@@ -363,29 +363,19 @@ internal fun TemplateEditor(
                     }
                     Text(stringResource(message), Modifier.politeStatus(), color = MaterialTheme.colorScheme.error)
                     TextButton(onClick = {
-                        // Retry saves the current field values directly with a
-                        // freshly acquired lease. Null means a sign-out is in
-                        // flight (the store still rejects the write); a new
-                        // lease is only issued while the account is active,
-                        // and an editor whose account signed out has already
-                        // been disposed by the account change.
+                        // Refresh the lease first: a failed sign-out attempt
+                        // bumped the gate generation, leaving the captured
+                        // lease permanently stale. Null means a sign-out is
+                        // in flight (the store still rejects the write); a
+                        // new lease is only issued while the account is
+                        // active, and an editor whose account signed out has
+                        // already been disposed by the account change. The
+                        // retry counter then re-runs the debounce save with
+                        // the refreshed lease and a fresh monotonic stamp.
                         if (store != null && ownerAccount != null) {
                             draftLease = store.acquireWriteLease(ownerAccount)
-                            val retryLease = draftLease
-                            val retryDraft = TemplateDraftData(title, category, system, prompt)
-                            val retryStamp = store.newWriteStamp()
-                            editorScope.launch {
-                                val result = withContext(Dispatchers.IO) {
-                                    store.save(
-                                        ownerAccount, templateId, baselineRevision, retryDraft,
-                                        writeStamp = retryStamp, lease = retryLease,
-                                    )
-                                }
-                                if (result != DraftWriteResult.SUPERSEDED) {
-                                    draftWriteError = result.takeUnless { it == DraftWriteResult.SAVED }
-                                }
-                            }
                         }
+                        draftWriteRetry++
                     }) { Text(stringResource(R.string.templates_draft_retry)) }
                 }
                 if (missing) Text(stringResource(R.string.templates_missing), Modifier.politeStatus(), color = MaterialTheme.colorScheme.error)
