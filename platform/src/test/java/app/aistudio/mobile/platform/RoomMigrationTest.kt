@@ -227,5 +227,61 @@ class RoomMigrationTest {
                 "`supportsMediaResolution` INTEGER NOT NULL DEFAULT 0, " +
                 "`supportsSafetySettings` INTEGER NOT NULL DEFAULT 0, " +
                 "PRIMARY KEY(`cacheKey`))"
+
+        // DDL v4 persis dari skema terekspor 4.json (templates + template_tombstones).
+        const val SCHEMA_V4 = 4
+        const val V4_TEMPLATES =
+            "CREATE TABLE IF NOT EXISTS `templates` (`id` TEXT NOT NULL, `accountId` TEXT NOT NULL, " +
+                "`title` TEXT NOT NULL, `category` TEXT NOT NULL, `systemInstruction` TEXT, " +
+                "`userPrompt` TEXT NOT NULL, `settings` TEXT NOT NULL, PRIMARY KEY(`id`, `accountId`))"
+        const val V4_TOMBSTONES =
+            "CREATE TABLE IF NOT EXISTS `template_tombstones` (`accountId` TEXT NOT NULL, " +
+                "`templateId` TEXT NOT NULL, PRIMARY KEY(`accountId`, `templateId`))"
+    }
+
+    /**
+     * Migrasi Room v4 -> v5 (Issue #245/D47, amandemen 0004): kolom revisi
+     * CAS ditambahkan ke templates dan template_tombstones — baris lama
+     * mulai di revisi 1 dan data lain utuh.
+     */
+    @Test
+    fun migration4to5_addsRevisionColumnsDefaultingToOne() {
+        val context = ApplicationProvider.getApplicationContext<Context>()
+        context.deleteDatabase(DB_NAME)
+        val helper = FrameworkSQLiteOpenHelperFactory().create(
+            SupportSQLiteOpenHelper.Configuration.builder(context)
+                .name(DB_NAME)
+                .callback(object : SupportSQLiteOpenHelper.Callback(SCHEMA_V4) {
+                    override fun onCreate(db: SupportSQLiteDatabase) {
+                        db.execSQL(V4_TEMPLATES)
+                        db.execSQL(V4_TOMBSTONES)
+                    }
+
+                    override fun onUpgrade(db: SupportSQLiteDatabase, oldVersion: Int, newVersion: Int) = Unit
+                })
+                .build(),
+        )
+        try {
+            val db = helper.writableDatabase
+            db.execSQL(
+                "INSERT INTO templates (id, accountId, title, category, systemInstruction, userPrompt, settings) " +
+                    "VALUES ('t1','a1','Judul Satu','Umum',NULL,'Prompt satu','{}')",
+            )
+            db.execSQL("INSERT INTO template_tombstones (accountId, templateId) VALUES ('a1','builtin-ringkas')")
+
+            Migrations.MIGRATION_4_5.migrate(db)
+
+            assertEquals(1, queryInt(db, "SELECT revision FROM templates WHERE id='t1' AND accountId='a1'"))
+            assertEquals("Judul Satu", queryString(db, "SELECT title FROM templates WHERE id='t1' AND accountId='a1'"))
+            assertEquals(
+                1,
+                queryInt(db, "SELECT revision FROM template_tombstones WHERE accountId='a1' AND templateId='builtin-ringkas'"),
+            )
+            db.execSQL("UPDATE templates SET revision = 7 WHERE id='t1' AND accountId='a1'")
+            assertEquals(7, queryInt(db, "SELECT revision FROM templates WHERE id='t1' AND accountId='a1'"))
+        } finally {
+            helper.close()
+            context.deleteDatabase(DB_NAME)
+        }
     }
 }

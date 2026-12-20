@@ -91,7 +91,19 @@ object Migrations {
         }
     }
 
-    val ALL: Array<Migration> = arrayOf(MIGRATION_1_2, MIGRATION_2_3, MIGRATION_3_4)
+    /**
+     * v4 -> v5 (Issue #245/D47, amandemen 0004): kolom revisi CAS pada
+     * templates dan template_tombstones. Baris lama mulai di revisi 1
+     * (satu mutasi historis tak tercatat); tombstone lama = revisi 1.
+     */
+    val MIGRATION_4_5 = object : Migration(4, 5) {
+        override fun migrate(db: SupportSQLiteDatabase) {
+            db.execSQL("ALTER TABLE templates ADD COLUMN revision INTEGER NOT NULL DEFAULT 1")
+            db.execSQL("ALTER TABLE template_tombstones ADD COLUMN revision INTEGER NOT NULL DEFAULT 1")
+        }
+    }
+
+    val ALL: Array<Migration> = arrayOf(MIGRATION_1_2, MIGRATION_2_3, MIGRATION_3_4, MIGRATION_4_5)
 }
 
 @Database(
@@ -105,7 +117,7 @@ object Migrations {
         ModelEntity::class,
         ArtifactEntity::class,
     ],
-    version = 4,
+    version = 5,
     exportSchema = true,
 )
 @TypeConverters(Converters::class)

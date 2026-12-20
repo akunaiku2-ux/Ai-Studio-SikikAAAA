@@ -292,3 +292,11 @@ ditulis di `FINAL_REPORT.md` setelah CI memberi bukti.
   kompatibel tanpa menyentuh wilayah agen lain. #29 sisi platform
   selesai; sisa treaty = built-in Kotlin per modul (request treaty
   diterbitkan, issue tetap terbuka untuk sesi treaty).
+
+## Lanjutan — CAS revisi templat (D47)
+
+- Deteksi konflik templat kini atomik di sisi platform: token
+  revisi per (akun, id) + simpan/hapus kondisional (amandemen
+  treaty 0004, Room v5). Penjaga observasi UI (#244) tetap berfungsi
+  dan dapat dimigrasikan UI ke CAS kapan pun tanpa perubahan
+  kontrak lanjutan.

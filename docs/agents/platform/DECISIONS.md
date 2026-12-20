@@ -1020,3 +1020,40 @@ treaty berikutnya, dirinci di
 kotlin-android di semua modul, migrasi `kotlinOptions` →
 `compilerOptions` (baru `:app`/`:platform`), nilai ulang
 `enableAggregatingTask` Hilt (D15).
+
+## D47 — CAS revisi templat atomik + Room v5 (Issue #245, amandemen treaty 0004)
+
+Amandemen treaty 0004 (PR #264, label `treaty-amendment`) menambah
+`PromptTemplate.revision` (default 0 = belum tersimpan / bawaan polos),
+tipe hasil `TemplateSaveResult`/`TemplateDeleteResult`, dan metode
+interface `saveIfUnchanged`/`deleteIfUnchanged` dengan badan default
+non-atomik agar implementer lama tetap kompilasi. Implementasi
+produksi PLATFORM (PR #265) meng-override secara atomik:
+
+- Room v4 → v5 (`MIGRATION_4_5`): kolom `revision` pada `templates`
+  dan `template_tombstones`, default 1 untuk baris lama. Berkas
+  `5.json` belum dikomit — identity hash Room tidak dapat
+  direproduksi manual dari sandbox; akan digenerate build lokal
+  berikutnya. Tes migrasi memakai DDL persis 4.json.
+- Revisi naik monoton (+1 di atas revisi efektif, termasuk
+  tombstone) pada setiap mutasi, juga di jalur lama `save`/`delete`,
+  sehingga perubahan intervening apa pun — termasuk yang kembali
+  identik kontennya — terdeteksi sebagai `Conflict` oleh CAS.
+- `saveIfUnchanged`: SQL CAS dalam satu transaksi; jalur insert
+  hanya bila revisi efektif (tombstone, atau 0 bila absen penuh)
+  sama dengan harapan (pembuatan baru / kebangkitan teramati).
+- `deleteIfUnchanged`: CAS SQL untuk override; bawaan polos
+  ditombstone tepat bila harapan 0; tombstone adalah `Conflict`;
+  tanpa akun aktif `Conflict` (tidak mengklaim Deleted palsu).
+
+Pelajaran CI: binding parameter bertipe converter (`RunSettings`)
+langsung di `@Query` UPDATE memicu KSP `PROCESSING_ERROR`;
+DAO meneruskan JSON string ter-encode (`PartCodec.encodeSettings`)
+dan revisi baru dihitung di Kotlin. Diagnostik workflow kini juga
+menangkap baris `[ksp]`/`Caused by:` pada komentar PR.
+
+Tes: 14 tes baru `PlatformRepositoriesTest` (balapan bersamaan,
+basi, identik-konten, ganti akun, restart DB berkas, batal,
+tanpa akun, kebangkitan id) + 1 tes migrasi v4→v5. Adopsi metode
+CAS oleh UI adalah tindak lanjut agen UI; metode lama tak berubah
+semantiknya.
