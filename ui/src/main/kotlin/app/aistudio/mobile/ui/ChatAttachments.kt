@@ -54,12 +54,13 @@ internal fun AttachmentPicker(
     // until it returns so a late result cannot land on an already-sent draft.
     var pendingPicker by rememberSaveable { mutableStateOf<String?>(null) }
     SideEffect { onBusy(pendingPicker != null || job != null) }
-    // A pending value restored without a launch in this composition/process
-    // means its result was lost across process death (the platform never
-    // redelivered it): the composer would otherwise stay locked forever.
-    // Offer an explicit recovery instead of guessing — clearing the pending
-    // kind also makes any late stale callback mismatch and be ignored, so an
-    // old callback can never be accepted as a new request (Issue #335).
+    // Restored pending state may still receive a result after rotation or process
+    // recreation; it does not prove that the platform lost the callback.
+    // Recovery releases send, but quarantine that picker kind until its old
+    // callback arrives. Reusing its launcher sooner could misattribute a stale
+    // result to a new request, because ActivityResult carries no request token.
+    var abandonedDocument by rememberSaveable { mutableStateOf(false) }
+    var abandonedCamera by rememberSaveable { mutableStateOf(false) }
     var pickerLaunchedHere by remember { mutableStateOf(false) }
     var showPickerRecovery by remember { mutableStateOf(false) }
     LaunchedEffect(Unit) {
@@ -110,21 +111,26 @@ internal fun AttachmentPicker(
     }
 
     val document = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
-        if (pendingPicker == "document") {
+        if (abandonedDocument) {
+            abandonedDocument = false
+        } else if (pendingPicker == "document") {
             val accept = acceptAttachmentPickerResult(pendingPicker, "document", enabled, uri != null)
             pendingPicker = null
             if (accept && uri != null) upload(AttachmentSource.Document(uri)) else onBusy(job != null)
         }
     }
     val camera = rememberLauncherForActivityResult(ActivityResultContracts.TakePicturePreview()) { bitmap ->
-        if (pendingPicker == "camera") {
+        if (abandonedCamera) {
+            abandonedCamera = false
+        } else if (pendingPicker == "camera") {
             val accept = acceptAttachmentPickerResult(pendingPicker, "camera", enabled, bitmap != null)
             pendingPicker = null
             if (accept && bitmap != null) upload(AttachmentSource.Photo(bitmap)) else onBusy(job != null)
         }
     }
     fun launchPicker(kind: String, failure: Int, launch: () -> Unit) {
-        if (pendingPicker != null || job != null || !enabled) return
+        if (pendingPicker != null || job != null || !enabled ||
+            (kind == "document" && abandonedDocument) || (kind == "camera" && abandonedCamera)) return
         pendingPicker = kind
         pickerLaunchedHere = true
         showPickerRecovery = false
@@ -147,11 +153,19 @@ internal fun AttachmentPicker(
         }
         if (showPickerRecovery && pendingPicker != null) {
             TextButton(onClick = {
+                when (pendingPicker) {
+                    "document" -> abandonedDocument = true
+                    "camera" -> abandonedCamera = true
+                }
                 pendingPicker = null
                 showPickerRecovery = false
                 error = null
                 onBusy(job != null)
             }) { Text(stringResource(R.string.attachment_picker_recover)) }
+        }
+        if (abandonedDocument || abandonedCamera) {
+            Text(stringResource(R.string.attachment_picker_waiting_old), Modifier.politeStatus(),
+                color = MaterialTheme.colorScheme.error)
         }
         if (job != null) {
             StudioProgress(Modifier.fillMaxWidth(), fraction = progress)
@@ -162,12 +176,12 @@ internal fun AttachmentPicker(
     if (show) AiModalSheet({ show = false }) {
         val close = LocalSheetClose.current
         Column(Modifier.padding(horizontal = 16.dp, vertical = 8.dp)) {
-            TextButton(onClick = { close(); openDocument(arrayOf("image/*")) }) { Text(stringResource(R.string.attachment_gallery)) }
-            TextButton(onClick = { close(); openDocument(arrayOf("application/pdf", "text/*", "application/json")) }) {
+            TextButton(enabled = !abandonedDocument, onClick = { close(); openDocument(arrayOf("image/*")) }) { Text(stringResource(R.string.attachment_gallery)) }
+            TextButton(enabled = !abandonedDocument, onClick = { close(); openDocument(arrayOf("application/pdf", "text/*", "application/json")) }) {
                 Text(stringResource(R.string.attachment_document))
             }
-            TextButton(onClick = { close(); openDocument(arrayOf("audio/*")) }) { Text(stringResource(R.string.attachment_audio)) }
-            TextButton(onClick = {
+            TextButton(enabled = !abandonedDocument, onClick = { close(); openDocument(arrayOf("audio/*")) }) { Text(stringResource(R.string.attachment_audio)) }
+            TextButton(enabled = !abandonedCamera, onClick = {
                 close()
                 launchPicker("camera", R.string.attachment_camera_unavailable) { camera.launch(null) }
             }) { Text(stringResource(R.string.attachment_camera)) }

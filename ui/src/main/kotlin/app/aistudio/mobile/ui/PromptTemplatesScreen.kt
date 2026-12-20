@@ -206,7 +206,7 @@ private fun AccountTemplatesScreen(deps: UiDependencies, onBack: () -> Unit, ope
                         is TemplateSaveResult.Saved -> {
                             discardDraftOnDispose.value = true
                             val owner = account?.id
-                            if (owner != null) withContext(NonCancellable + Dispatchers.IO) { draftStore.delete(owner, draftKey) }
+                            if (owner != null) withContext(NonCancellable + Dispatchers.IO) { draftStore.delete(owner, draftKey, draftBaselineRevision) }
                             editor = null
                         }
                         TemplateSaveResult.Conflict -> editorConflict = true
@@ -262,7 +262,7 @@ private fun TemplateEditor(
     // rememberSaveable: payload ketikan tidak masuk Bundle sama sekali.
     // Muat sekali saat editor dibuka untuk pasangan ini; file yang
     // baseline revision-nya usang tidak dimuat dan field jatuh ke
-    // nilai templat terkini; edit berikutnya dapat menimpanya.
+    // nilai templat terkini. Draf lama tidak ditimpa otomatis.
     val initialDraft = remember(templateId, accountId) {
         val persisted = if (draftStore != null && accountId != null) {
             draftStore.load(accountId, templateId, baselineRevision)
@@ -329,8 +329,12 @@ private fun TemplateEditor(
                 OutlinedTextField(system, { system = it }, enabled = !busy, label = { Text(stringResource(R.string.run_system_instruction)) }, maxLines = 4)
                 OutlinedTextField(prompt, { prompt = it }, enabled = !busy, label = { Text(stringResource(R.string.composer_hint)) }, maxLines = 5)
                 draftWriteError?.let { issue ->
-                    Text(stringResource(if (issue == DraftWriteResult.TOO_LARGE) R.string.templates_draft_too_large else R.string.templates_draft_write_failure),
-                        Modifier.politeStatus(), color = MaterialTheme.colorScheme.error)
+                    val message = when (issue) {
+                        DraftWriteResult.TOO_LARGE -> R.string.templates_draft_too_large
+                        DraftWriteResult.CONFLICT -> R.string.templates_draft_revision_conflict
+                        else -> R.string.templates_draft_write_failure
+                    }
+                    Text(stringResource(message), Modifier.politeStatus(), color = MaterialTheme.colorScheme.error)
                     TextButton(onClick = { draftWriteRetry++ }) { Text(stringResource(R.string.templates_draft_retry)) }
                 }
                 if (missing) Text(stringResource(R.string.templates_missing), Modifier.politeStatus(), color = MaterialTheme.colorScheme.error)

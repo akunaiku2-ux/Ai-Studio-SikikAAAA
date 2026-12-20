@@ -14,6 +14,8 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.test.assertIsDisplayed
+import androidx.compose.ui.test.assertIsEnabled
+import androidx.compose.ui.test.assertIsNotEnabled
 import androidx.compose.ui.test.junit4.StateRestorationTester
 import androidx.compose.ui.test.junit4.createComposeRule
 import androidx.compose.ui.test.onNodeWithText
@@ -99,10 +101,15 @@ class AttachmentPickerBusyTest {
         compose.onNodeWithText("picker busy").assertIsDisplayed()
         compose.onNodeWithText(text(R.string.attachment_picker_recover)).performClick()
         compose.onNodeWithText("picker idle").assertIsDisplayed()
-        // Callback basi yang terlambat tiba kini tidak cocok dengan
-        // pending mana pun dan harus diabaikan.
+        // The old document launcher cannot be reused while its result is
+        // outstanding. The independent camera picker remains available.
+        compose.onNodeWithText(text(R.string.attachment_add)).performClick()
+        compose.onNodeWithText(text(R.string.attachment_gallery)).assertIsNotEnabled()
+        compose.onNodeWithText(text(R.string.attachment_document)).assertIsNotEnabled()
+        compose.onNodeWithText(text(R.string.attachment_camera)).assertIsEnabled()
         registry.dispatchCanceledToCurrent()
         compose.onNodeWithText("picker idle").assertIsDisplayed()
+        compose.onNodeWithText(text(R.string.attachment_gallery)).assertIsEnabled()
         assertEquals(0, uploaded)
     }
 
