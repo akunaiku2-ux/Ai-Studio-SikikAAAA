@@ -46,6 +46,16 @@ class TemplateDraftStoreTest {
         assertEquals("new", store.load("acc-a", "tpl-1", 7)?.title)
     }
 
+    @Test fun delayedWriteCannotResurrectDeletedDraftButNewWriteCanProceed() {
+        val beforeDelete = System.nanoTime()
+        store.save("acc-a", "tpl-1", 7, draft, writeStamp = beforeDelete)
+        store.delete("acc-a", "tpl-1")
+        store.save("acc-a", "tpl-1", 7, draft.copy(title = "stale"), writeStamp = beforeDelete)
+        assertNull(store.load("acc-a", "tpl-1", 7))
+        store.save("acc-a", "tpl-1", 7, draft.copy(title = "fresh"))
+        assertEquals("fresh", store.load("acc-a", "tpl-1", 7)?.title)
+    }
+
     @Test fun deleteAccountAndOrphanCleanupRemoveOnlyTheirFiles() {
         store.save("acc-a", "tpl-1", 7, draft)
         store.save("acc-b", "tpl-1", 7, draft)

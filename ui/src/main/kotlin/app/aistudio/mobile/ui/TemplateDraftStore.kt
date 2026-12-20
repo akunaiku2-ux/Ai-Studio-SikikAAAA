@@ -97,7 +97,8 @@ internal class TemplateDraftStore(private val context: Context) {
         synchronized(lock) {
             runCatching {
                 val file = draftFile(accountId, templateId)
-                writeStamps.remove(file.absolutePath)
+                // A delayed debounce captured before this delete must not recreate it.
+                writeStamps[file.absolutePath] = System.nanoTime()
                 file.delete()
             }
         }
