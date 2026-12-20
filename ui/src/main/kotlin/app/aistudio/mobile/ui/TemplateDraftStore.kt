@@ -14,7 +14,7 @@ internal data class TemplateDraftData(
     val prompt: String,
 )
 
-internal enum class DraftWriteResult { SAVED, SUPERSEDED, TOO_LARGE, FAILED }
+internal enum class DraftWriteResult { SAVED, SUPERSEDED, TOO_LARGE, CONFLICT, FAILED }
 
 /**
  * Penyimpanan durable draf editor templat (Issue #252): satu file JSON
@@ -80,6 +80,9 @@ internal class TemplateDraftStore(
             if (stamp <= (writeStamps[path] ?: Long.MIN_VALUE)) return@synchronized DraftWriteResult.SUPERSEDED
             // A failed newer attempt still prevents an older delayed write from winning.
             writeStamps[path] = stamp
+            if (file.isFile && !draftMatches(file, accountId, templateId, baselineRevision)) {
+                return@synchronized DraftWriteResult.CONFLICT
+            }
             val json = JSONObject()
                 .put("v", 1)
                 .put("account", accountId)
@@ -102,14 +105,16 @@ internal class TemplateDraftStore(
         }
     }
 
-    fun delete(accountId: String, templateId: String) {
+    fun delete(accountId: String, templateId: String, baselineRevision: Long? = null) {
         synchronized(lock) {
             runCatching {
                 val file = draftFile(accountId, templateId)
                 // A delayed debounce captured before this delete must not recreate it.
                 writeStamps[file.absolutePath] = System.nanoTime()
-                file.delete()
-                deleteMatchingLegacyDraft(accountId, templateId)
+                if (baselineRevision == null || !file.isFile || draftMatches(file, accountId, templateId, baselineRevision)) {
+                    file.delete()
+                }
+                deleteMatchingLegacyDraft(accountId, templateId, baselineRevision)
             }
         }
     }
@@ -171,8 +176,17 @@ internal class TemplateDraftStore(
         return if (legacy.renameTo(target)) target else legacy
     }
 
-    private fun deleteMatchingLegacyDraft(accountId: String, templateId: String) {
-        matchingLegacyDraft(accountId, templateId)?.delete()
+    private fun deleteMatchingLegacyDraft(accountId: String, templateId: String, baselineRevision: Long?) {
+        val legacy = matchingLegacyDraft(accountId, templateId) ?: return
+        if (baselineRevision == null || draftMatches(legacy, accountId, templateId, baselineRevision)) legacy.delete()
+    }
+
+    private fun draftMatches(file: File, accountId: String, templateId: String, baselineRevision: Long): Boolean {
+        check(file.length() <= MAX_DRAFT_BYTES)
+        val json = JSONObject(file.readText())
+        return json.optInt("v") == 1 && json.optString("account") == accountId &&
+            json.optString("template") == templateId && json.has("revision") &&
+            json.optLong("revision") == baselineRevision
     }
 
     private companion object {

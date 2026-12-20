@@ -15,6 +15,7 @@ import app.aistudio.mobile.contract.UiDependencies
 import java.io.File
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.runBlocking
+import org.junit.Assert.assertEquals
 import org.junit.Before
 import org.junit.Rule
 import org.junit.Test
@@ -128,6 +129,26 @@ class TemplateDraftPersistenceTest {
         compose.onNodeWithText(text(R.string.templates_new)).performClick()
         compose.onNodeWithText(text(R.string.templates_name)).assertTextContains("", substring = false)
         compose.onNodeWithText(text(R.string.composer_hint)).assertTextContains("", substring = false)
+    }
+
+    @Test fun changedRevisionWarnsAndSavingNewVersionKeepsPreviousDraft() {
+        val stored = MutableStateFlow(listOf(template))
+        compose.setContent { PromptTemplatesScreen(depsWith(stored), onBack = {}, openChat = {}) }
+        openEditorAndWaitForTitle()
+        compose.onNodeWithText(text(R.string.templates_name)).performTextClearance()
+        compose.onNodeWithText(text(R.string.templates_name)).performTextInput("Previous draft")
+        compose.onNodeWithText(text(R.string.close_view)).performClick()
+        compose.runOnIdle { stored.value = listOf(template.copy(title = "Current revision", revision = 4)) }
+        openEditorAndWaitForTitle()
+        compose.waitUntil(10_000) {
+            compose.onAllNodesWithText(text(R.string.templates_draft_revision_conflict)).fetchSemanticsNodes().isNotEmpty()
+        }
+        compose.onNodeWithText(text(R.string.run_save)).performClick()
+        compose.waitUntil(10_000) {
+            compose.onAllNodesWithText(text(R.string.templates_name)).fetchSemanticsNodes().isEmpty()
+        }
+        val store = TemplateDraftStore(RuntimeEnvironment.getApplication())
+        assertEquals("Previous draft", store.load("primary", "tpl-1", 3)?.title)
     }
 
     @Test fun draftDiscardedWhenTemplateChangedWhileEditorClosed() {
