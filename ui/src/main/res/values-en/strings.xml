@@ -266,4 +266,5 @@
     <string name="templates_draft_too_large">Draft is too large to save on this device. Reduce its content or save the template.</string>
     <string name="templates_draft_write_failure">Draft was not saved on this device. Save the template or try again.</string>
     <string name="templates_draft_retry">Retry saving draft</string>
+    <string name="templates_draft_revision_conflict">A draft from another revision was retained and not overwritten. Autosave for this revision is unavailable; you can still save the template.</string>
 </resources>

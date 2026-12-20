@@ -40,6 +40,24 @@ class TemplateDraftStoreTest {
         assertEquals(draft, store.load("acc-a", "tpl-1", 7))
     }
 
+    @Test fun newRevisionCannotOverwriteOrDeleteOlderDraft() {
+        assertEquals(DraftWriteResult.SAVED, store.save("acc-a", "tpl-1", 7, draft))
+        assertEquals(DraftWriteResult.CONFLICT, store.save("acc-a", "tpl-1", 8, draft.copy(title = "new version")))
+        store.delete("acc-a", "tpl-1", baselineRevision = 8)
+        assertEquals(draft, store.load("acc-a", "tpl-1", 7))
+        store.delete("acc-a", "tpl-1", baselineRevision = 7)
+        assertNull(store.load("acc-a", "tpl-1", 7))
+    }
+
+    @Test fun corruptExistingDraftIsNotOverwritten() {
+        store.save("acc-a", "tpl-1", 7, draft)
+        val file = File(context.filesDir, "template-drafts").walkTopDown()
+            .first { it.isFile && it.name.endsWith(".draft") }
+        file.writeText("broken but retained")
+        assertEquals(DraftWriteResult.FAILED, store.save("acc-a", "tpl-1", 7, draft.copy(title = "new")))
+        assertEquals("broken but retained", file.readText())
+    }
+
     @Test fun staleStampedWriteDoesNotOverwriteNewerWrite() {
         store.save("acc-a", "tpl-1", 7, draft.copy(title = "new"), writeStamp = 200)
         store.save("acc-a", "tpl-1", 7, draft.copy(title = "stale"), writeStamp = 100)
