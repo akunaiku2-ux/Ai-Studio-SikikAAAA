@@ -467,3 +467,9 @@
 - **Konteks**: setelah chunk/finalize gagal, server mungkin telah menerima data meski respons tidak diterima. Sebelumnya kegagalan query atau respons tanpa offset tetap mengulang chunk.
 - **Keputusan**: #275 (`2a88f82`) menghentikan operasi dengan error chunk semula ketika query gagal atau status offset tidak diketahui; hanya melanjutkan recovery saat query mengonfirmasi offset atau finalisasi. Query dapat dibatalkan dengan token yang sama.
 - **Trade-off dan bukti**: gangguan query dapat menghentikan operasi; memulai ulang manual bisa meninggalkan sesi lama. Test mock pada CI #50574136474 lulus (129 lulus/3 ignored); build Android dan APK lulus, emulator dilewati. Belum menguji server Gemini nyata atau memvalidasi origin URL upload.
+
+
+## ADR-050: Fast path fence awal yang dibatasi
+
+- **Keputusan**: #279 (`adf3d2d`) menghindari parse ulang snapshot pada fence awal `\`\`\`\n` tanpa info, selama body tidak mengandung backtick, CR, NUL, spasi/tab pada awal baris; jika ada, fallback permanen ke parser penuh. `finish` juga menonaktifkan jalur ini untuk append berikutnya.
+- **Bukti dan batas**: property random Unicode memeriksa setiap prefix; sebuah kegagalan menunjukkan spasi pada baris kosong tidak identik, sehingga fallback indentasi ditambahkan. CI #50575526479 lulus 132 tes/3 ignored, Rustbridge dan APK lulus (APK setelah rerun); emulator smoke dilewati. Pengukuran parser tidak mencakup biaya membuat dan menyalin snapshot penuh, yang tetap dapat kuadratik; fence berbahasa/berindentasi dan markup lain tidak dioptimalkan.
