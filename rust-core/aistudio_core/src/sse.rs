@@ -331,7 +331,10 @@ mod tests {
         assert_eq!(first[0].id.as_deref(), Some("e1"));
         assert_eq!(parser.last_event_id(), Some("e1"));
 
-        assert!(parser.push(b"id: e2\ndata: unfinished\n").unwrap().is_empty());
+        assert!(parser
+            .push(b"id: e2\ndata: unfinished\n")
+            .unwrap()
+            .is_empty());
         assert!(parser.has_incomplete_frame());
         assert_eq!(parser.last_event_id(), Some("e1"));
         assert!(parser.finish().unwrap().is_empty());
