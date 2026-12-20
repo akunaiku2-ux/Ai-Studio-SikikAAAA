@@ -217,11 +217,12 @@ fn parse_run_settings(
     let max_output_tokens = take_parsed_field(&mut rs, "maxOutputTokens", |v| {
         v.as_i64().and_then(|n| i32::try_from(n).ok())
     });
+    // Keep the original representation so unknown entries survive round trips.
     let stop_sequences = rs
-        .remove("stopSequences")
-        .and_then(|v| v.as_array().cloned())
+        .get("stopSequences")
+        .and_then(Value::as_array)
         .map(|arr| {
-            arr.into_iter()
+            arr.iter()
                 .filter_map(|v| v.as_str().map(ToOwned::to_owned))
                 .collect()
         })
@@ -295,6 +296,23 @@ fn take_parsed_field<T>(
         obj.insert(key.to_owned(), value);
         None
     }
+}
+
+// Replace known string slots in order while retaining unrecognized items.
+fn merge_stop_sequences(raw: Vec<Value>, sequences: &[String]) -> Vec<Value> {
+    let mut values = sequences.iter();
+    let mut output = Vec::new();
+    for item in raw {
+        if item.is_string() {
+            if let Some(sequence) = values.next() {
+                output.push(Value::String(sequence.clone()));
+            }
+        } else {
+            output.push(item);
+        }
+    }
+    output.extend(values.cloned().map(Value::String));
+    output
 }
 
 fn parse_safety_setting(value: &Value) -> Option<FfiSafetySetting> {
@@ -444,17 +462,28 @@ fn serialize_run_settings(
     if let Some(max) = settings.max_output_tokens {
         obj.insert("maxOutputTokens".to_owned(), Value::from(max));
     }
-    if !settings.stop_sequences.is_empty() {
+    if let Some(raw) = obj.remove("stopSequences") {
+        match raw {
+            Value::Array(arr) => {
+                obj.insert(
+                    "stopSequences".to_owned(),
+                    Value::Array(merge_stop_sequences(arr, &settings.stop_sequences)),
+                );
+            }
+            other if settings.stop_sequences.is_empty() => {
+                obj.insert("stopSequences".to_owned(), other);
+            }
+            _ => {
+                obj.insert(
+                    "stopSequences".to_owned(),
+                    Value::Array(merge_stop_sequences(Vec::new(), &settings.stop_sequences)),
+                );
+            }
+        }
+    } else if !settings.stop_sequences.is_empty() {
         obj.insert(
             "stopSequences".to_owned(),
-            Value::Array(
-                settings
-                    .stop_sequences
-                    .iter()
-                    .cloned()
-                    .map(Value::String)
-                    .collect(),
-            ),
+            Value::Array(merge_stop_sequences(Vec::new(), &settings.stop_sequences)),
         );
     }
     if let Some(mr) = media_resolution_to_wire(settings.media_resolution) {
@@ -1039,6 +1068,53 @@ mod tests {
         // Idempotency: parse -> serialize -> parse
         let p2 = parse_prompt_json(&serialized).unwrap();
         assert_eq!(p1, p2);
+    }
+
+    #[test]
+    fn preserves_unknown_stop_sequence_items_and_applies_edits() {
+        let raw = json!({"runSettings": {"stopSequences": [
+            {"future": true}, "one", 7, "two", null
+        ]}});
+        let mut parsed = parse_prompt_json(&raw.to_string()).unwrap();
+        assert_eq!(parsed.settings.stop_sequences, vec!["one", "two"]);
+        let serialized = serialize_prompt_json(&parsed).unwrap();
+        let output: Value = serde_json::from_str(&serialized).unwrap();
+        assert_eq!(
+            output["runSettings"]["stopSequences"],
+            raw["runSettings"]["stopSequences"]
+        );
+        assert_eq!(parse_prompt_json(&serialized).unwrap(), parsed);
+
+        parsed.settings.stop_sequences =
+            vec!["new".to_owned(), "one".to_owned(), "last".to_owned()];
+        let output: Value = serde_json::from_str(&serialize_prompt_json(&parsed).unwrap()).unwrap();
+        assert_eq!(
+            output["runSettings"]["stopSequences"],
+            json!([
+                {"future": true}, "new", 7, "one", null, "last"
+            ])
+        );
+        parsed.settings.stop_sequences.clear();
+        let output: Value = serde_json::from_str(&serialize_prompt_json(&parsed).unwrap()).unwrap();
+        assert_eq!(
+            output["runSettings"]["stopSequences"],
+            json!([{"future": true}, 7, null])
+        );
+    }
+
+    #[test]
+    fn preserves_non_array_stop_sequences_until_explicit_replacement() {
+        let raw = json!({"runSettings": {"stopSequences": {"future": true}}});
+        let mut parsed = parse_prompt_json(&raw.to_string()).unwrap();
+        assert!(parsed.settings.stop_sequences.is_empty());
+        let output: Value = serde_json::from_str(&serialize_prompt_json(&parsed).unwrap()).unwrap();
+        assert_eq!(
+            output["runSettings"]["stopSequences"],
+            raw["runSettings"]["stopSequences"]
+        );
+        parsed.settings.stop_sequences.push("stop".to_owned());
+        let output: Value = serde_json::from_str(&serialize_prompt_json(&parsed).unwrap()).unwrap();
+        assert_eq!(output["runSettings"]["stopSequences"], json!(["stop"]));
     }
 
     #[test]
