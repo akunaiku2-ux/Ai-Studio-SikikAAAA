@@ -128,6 +128,25 @@ class TemplateDraftSignOutTest {
             assertNotNull(store.acquireWriteLease("primary"))
         }
     }
+    @Test fun refreshRejectsOldSessionButAllowsFailedSignOutAndNewSession() {
+        val store = TemplateDraftStore(context)
+        val account = "refresh-boundary"
+        val original = requireNotNull(store.acquireWriteLease(account))
+        store.beginSignOut(account)
+        assertNull(store.refreshWriteLease(account, original))
+        assertTrue(store.finishSignOut(account, signedOut = false))
+        val afterFailure = requireNotNull(store.refreshWriteLease(account, original))
+        store.beginSignOut(account)
+        assertTrue(store.finishSignOut(account, signedOut = true))
+        assertNull(store.refreshWriteLease(account, original))
+        assertNull(store.refreshWriteLease(account, afterFailure))
+        assertNull(store.refreshWriteLease(account, null))
+        val newSession = requireNotNull(store.acquireWriteLease(account))
+        store.beginSignOut(account)
+        assertTrue(store.finishSignOut(account, signedOut = false))
+        assertNotNull(store.refreshWriteLease(account, newSession))
+    }
+
     @Test fun acquiringLeaseDoesNotWaitForBlockedDiskWrite() {
         val entered = java.util.concurrent.CountDownLatch(1)
         val release = java.util.concurrent.CountDownLatch(1)
@@ -142,6 +161,8 @@ class TemplateDraftSignOutTest {
             assertTrue(entered.await(5, java.util.concurrent.TimeUnit.SECONDS))
             val lease = pool.submit<Long?> { blocking.acquireWriteLease("lease-io") }
             assertNotNull(lease.get(2, java.util.concurrent.TimeUnit.SECONDS))
+            val stamp = pool.submit<Long> { blocking.newWriteStamp() }
+            assertTrue(stamp.get(2, java.util.concurrent.TimeUnit.SECONDS) != Long.MIN_VALUE)
             release.countDown()
             assertEquals(DraftWriteResult.SAVED, write.get(5, java.util.concurrent.TimeUnit.SECONDS))
         } finally {

@@ -83,7 +83,7 @@ internal class TemplateDraftStore(
             // Stamp eksplisit dari panggilan lama ikut menaikkan sequencer
             // agar stamp terbitan berikutnya selalu lebih besar darinya,
             // termasuk bila jam monotonik stagnan pada nilai yang sama.
-            if (stamp > lastIssuedStamp) lastIssuedStamp = stamp
+            synchronized(stampLock) { if (stamp > lastIssuedStamp) lastIssuedStamp = stamp }
             val path = file.absolutePath
             if (stamp <= (writeStamps[path] ?: Long.MIN_VALUE)) return@synchronized DraftWriteResult.SUPERSEDED
             // A failed newer attempt still prevents an older delayed write from winning.
@@ -134,21 +134,30 @@ internal class TemplateDraftStore(
      * dan ditolak sebagai SUPERSEDED selamanya. Sequencer ini menjamin
      * setiap stamp yang diterbitkan lebih besar dari semua stamp sebelumnya,
      * sementara stamp explicit lama dari panggilan lama tetap ditolak.
-     * Pemanggil memegang lock internal; fungsi ini hanya untuk pemakaian
-     * internal store (editor memperolehnya lewat [newWriteStamp]).
+     * The sequencer has its own short lock: issuing a stamp from the UI must
+     * not wait for a potentially slow filesystem operation holding [lock].
      */
-    internal fun newWriteStamp(): Long = synchronized(lock) { nextStampLocked() }
+    internal fun newWriteStamp(): Long = nextStampLocked()
 
-    private fun nextStampLocked(): Long {
+    private fun nextStampLocked(): Long = synchronized(stampLock) {
         val now = System.nanoTime()
         val next = maxOf(now, if (lastIssuedStamp == Long.MAX_VALUE) Long.MAX_VALUE else lastIssuedStamp + 1)
         lastIssuedStamp = next
-        return next
+        next
     }
 
     /** Capture once when an editor opens; old editors cannot write after sign-out. */
     fun acquireWriteLease(accountId: String): Long? = synchronized(gateLock) {
         accountGate(accountId).let { if (it.signOuts == 0) it.generation else null }
+    }
+
+    /** Refresh only a lease from the same pre-existing session after failed sign-out.
+     * Never promote an editor that predates a successful sign-out to a new session.
+     */
+    fun refreshWriteLease(accountId: String, previous: Long?): Long? = synchronized(gateLock) {
+        val gate = accountGate(accountId)
+        if (previous != null && previous >= gate.lastSuccessfulGeneration &&
+            previous <= gate.generation && gate.signOuts == 0) gate.generation else null
     }
 
     /** Block new writes and invalidate every previously issued editor lease. */
@@ -159,7 +168,11 @@ internal class TemplateDraftStore(
 
     /** Release the gate even on failure; erase only after confirmed sign-out. */
     fun finishSignOut(accountId: String, signedOut: Boolean): Boolean = synchronized(lock) {
-        synchronized(gateLock) { check(accountGate(accountId).signOuts > 0) }
+        synchronized(gateLock) {
+            val gate = accountGate(accountId)
+            check(gate.signOuts > 0)
+            if (signedOut) gate.lastSuccessfulGeneration = gate.generation
+        }
         try {
             if (!signedOut) true else {
                 val dir = accountDir(accountId)
@@ -249,11 +262,17 @@ internal class TemplateDraftStore(
         // Screens may create different store instances for the same files. Share
         // the lock and ordering markers within this process so an old editor
         // cannot overwrite or resurrect a newer editor's work after disposal.
-        data class AccountGate(var generation: Long = 0, var signOuts: Int = 0)
+        data class AccountGate(
+            var generation: Long = 0,
+            var signOuts: Int = 0,
+            var lastSuccessfulGeneration: Long = 0,
+        )
         val lock = Any()
         // Lease acquisition must never wait for filesystem IO on the UI thread.
         // When both locks are needed, acquire lock before gateLock.
         val gateLock = Any()
+        // When both locks are needed, acquire lock before stampLock.
+        val stampLock = Any()
         val accountGates = mutableMapOf<String, AccountGate>()
         val writeStamps = mutableMapOf<String, Long>()
         var lastIssuedStamp = Long.MIN_VALUE

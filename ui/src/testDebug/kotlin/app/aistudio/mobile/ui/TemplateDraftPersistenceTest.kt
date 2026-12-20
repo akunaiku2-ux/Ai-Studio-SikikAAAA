@@ -183,6 +183,39 @@ class TemplateDraftPersistenceTest {
         assertEquals("Draft sebelum gagal revisi", store.load("retry-lease-injected", "tpl-1", 3)?.title)
     }
 
+    @Test fun retryCannotReviveEditorAfterSuccessfulSignOut() {
+        val store = TemplateDraftStore(RuntimeEnvironment.getApplication())
+        val discard = mutableStateOf(false)
+        val show = mutableStateOf(true)
+        compose.setContent {
+            if (show.value) TemplateEditor(
+                template = template, busy = false, failed = false, loading = false,
+                loadFailed = false, missing = false, changed = false, draftStore = store,
+                accountId = "successful-signout-retry", templateId = "tpl-1", baselineRevision = 3,
+                discardDraftOnDispose = discard, onRetry = {}, onClose = { show.value = false }, onSave = {},
+            )
+        }
+        compose.waitUntil(10_000) {
+            compose.onAllNodesWithText(text(R.string.templates_name)).fetchSemanticsNodes().isNotEmpty()
+        }
+        compose.runOnIdle {
+            store.beginSignOut("successful-signout-retry")
+            check(store.finishSignOut("successful-signout-retry", signedOut = true))
+        }
+        // Simulate the old editor remaining composed while account UI catches up.
+        compose.onNodeWithText(text(R.string.templates_name)).performTextInput(" stale")
+        compose.waitUntil(60_000) {
+            compose.onAllNodesWithText(text(R.string.templates_draft_write_failure)).fetchSemanticsNodes().isNotEmpty()
+        }
+        compose.onNode(hasText(text(R.string.templates_draft_retry)) and hasClickAction())
+            .performSemanticsAction(SemanticsActions.OnClick)
+        compose.onNodeWithText(text(R.string.close_view)).performClick()
+        compose.waitUntil(10_000) {
+            compose.onAllNodesWithText(text(R.string.templates_name)).fetchSemanticsNodes().isEmpty()
+        }
+        assertEquals(null, store.load("successful-signout-retry", "tpl-1", 3))
+    }
+
     @Test fun successfulNewTemplateDoesNotResurrectSavedDraftOnReopen() {
         val stored = MutableStateFlow(emptyList<PromptTemplate>())
         compose.setContent { PromptTemplatesScreen(depsWith(stored), onBack = {}, openChat = {}) }
