@@ -262,4 +262,5 @@
     <string name="message_edit_label">Message text</string>
     <string name="message_edit_changed">The original message has changed. Close and reopen the editor to review the latest version.</string>
     <string name="live_setup_changed">Live settings or model changed while requesting permissions. Review your choices and try again.</string>
+    <string name="copy_failure">Could not copy to the clipboard. Try again.</string>
 </resources>

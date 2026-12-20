@@ -23,6 +23,7 @@ internal fun MessageActions(message: ChatMessage, enabled: Boolean, onRegenerate
     var editBaseline by rememberSaveable { mutableStateOf<String?>(null) }
     var editConflict by rememberSaveable { mutableStateOf(false) }
     var showUsage by rememberSaveable { mutableStateOf(false) }
+    var copyFailed by remember { mutableStateOf(false) }
     // Once a different observed message body appears, do not silently reinstate
     // approval if an older snapshot later returns.
     LaunchedEffect(edit, body) {
@@ -36,9 +37,10 @@ internal fun MessageActions(message: ChatMessage, enabled: Boolean, onRegenerate
         if (message.role == "user" && body.isNotBlank()) TextButton(enabled = enabled, onClick = { editBaseline = body; editConflict = false; edit = body }) {
             Text(stringResource(R.string.edit_rerun))
         }
-        if (body.isNotBlank()) TextButton(onClick = { copyText(context, copyLabel, body) }) { Text(copyLabel) }
+        if (body.isNotBlank()) TextButton(onClick = { copyFailed = !copyText(context, copyLabel, body) }) { Text(copyLabel) }
         if (message.usage != null) TextButton(onClick = { showUsage = true }) { Text(stringResource(R.string.token_details)) }
     }
+    if (copyFailed) ClipboardFailureNotice()
     val editText = edit
     if (editText != null) AlertDialog(onDismissRequest = { closeEdit() },
         title = { Text(stringResource(R.string.edit_rerun)) },

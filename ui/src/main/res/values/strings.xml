@@ -262,4 +262,5 @@
     <string name="message_edit_label">Teks pesan</string>
     <string name="message_edit_changed">Pesan asal telah berubah. Tutup editor dan buka lagi untuk meninjau versi terbaru.</string>
     <string name="live_setup_changed">Pengaturan Live atau model berubah saat meminta izin. Tinjau pilihan lalu coba lagi.</string>
+    <string name="copy_failure">Tidak dapat menyalin ke papan klip. Coba lagi.</string>
 </resources>
