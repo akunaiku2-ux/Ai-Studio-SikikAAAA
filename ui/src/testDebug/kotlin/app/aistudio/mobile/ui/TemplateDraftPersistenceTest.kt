@@ -1,6 +1,6 @@
 package app.aistudio.mobile.ui
 
-import androidx.compose.ui.test.assertDoesNotExist
+import androidx.compose.ui.test.assertCountEquals
 import androidx.compose.ui.test.assertTextContains
 import androidx.compose.ui.test.junit4.createComposeRule
 import androidx.compose.ui.test.onAllNodesWithText
@@ -156,7 +156,7 @@ class TemplateDraftPersistenceTest {
         // tidak ada pesan kegagalan penulisan.
         compose.onNodeWithText(text(R.string.templates_edit)).performClick()
         compose.onNodeWithText(text(R.string.templates_name)).assertTextContains("Draft sebelum gagal revisi")
-        compose.onAllNodesWithText(text(R.string.templates_draft_write_failure)).assertDoesNotExist()
+        compose.onAllNodesWithText(text(R.string.templates_draft_write_failure)).assertCountEquals(0)
     }
 
     @Test fun successfulNewTemplateDoesNotResurrectSavedDraftOnReopen() {
