@@ -256,6 +256,11 @@ pub fn serialize_prompt_json(prompt: &FfiStudioPrompt) -> CoreResult<String> {
         }
         out_chunks.push(Value::Object(serialized));
     }
+    if !out_chunks.is_empty() && cp_obj.get("chunks").is_some_and(|value| !value.is_array()) {
+        return Err(CoreError::BadRequest {
+            detail: "cannot add chunks while preserving non-array chunkedPrompt.chunks".to_owned(),
+        });
+    }
     if !out_chunks.is_empty() || !cp_obj.contains_key("chunks") {
         cp_obj.insert("chunks".to_owned(), Value::Array(out_chunks));
     }
@@ -2327,6 +2332,29 @@ mod tests {
         let weird_chunks_val: Value = serde_json::from_str(&weird_chunks_out).unwrap();
         assert_eq!(weird_chunks_val["chunkedPrompt"]["chunks"], "legacy");
         assert_eq!(weird_chunks, parse_prompt_json(&weird_chunks_out).unwrap());
+
+        for raw in [
+            json!(null),
+            json!("legacy"),
+            json!(42),
+            json!({"future": true}),
+        ] {
+            let input = json!({"chunkedPrompt": {"chunks": raw, "extension": true}});
+            let mut parsed = parse_prompt_json(&input.to_string()).unwrap();
+            let output: Value =
+                serde_json::from_str(&serialize_prompt_json(&parsed).unwrap()).unwrap();
+            assert_eq!(output["chunkedPrompt"], input["chunkedPrompt"]);
+            parsed.chunks.push(FfiStudioChunk {
+                role: "user".to_owned(),
+                text: Some("new".to_owned()),
+                is_thought: false,
+                parts: Vec::new(),
+            });
+            assert!(matches!(
+                serialize_prompt_json(&parsed),
+                Err(CoreError::BadRequest { .. })
+            ));
+        }
 
         // Non-object runSettings must not double-wrap across round-trips.
         let weird = parse_prompt_json(r#"{"runSettings":"raw-val"}"#).unwrap();
