@@ -1,10 +1,10 @@
 package app.aistudio.mobile.ui
 
-import app.aistudio.mobile.contract.CoreError
 import app.aistudio.mobile.contract.MarkdownService
 import app.aistudio.mobile.contract.MarkdownStream
 import app.aistudio.mobile.contract.MdBlock
 import app.aistudio.mobile.contract.MdInline
+import kotlinx.coroutines.CancellationException
 
 /** Adapts repository snapshots to the incremental MarkdownService contract. */
 internal class MarkdownSnapshot(private val service: MarkdownService) {
@@ -30,7 +30,11 @@ internal class MarkdownSnapshot(private val service: MarkdownService) {
                 finished = true
             }
             blocks
-        } catch (_: CoreError) {
+        } catch (e: CancellationException) {
+            throw e
+        } catch (_: Exception) {
+            // Native and fake implementations can fail outside CoreError too;
+            // discard the possibly mutated stream before trying another snapshot.
             reset()
             listOf(MdBlock.Paragraph(listOf(MdInline.Text(snapshot))))
         }
