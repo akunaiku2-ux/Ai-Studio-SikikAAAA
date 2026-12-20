@@ -100,14 +100,14 @@ internal fun AttachmentPicker(
 
     val document = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
         if (pendingPicker == "document") {
-            val accept = acceptAttachmentPickerResult(enabled, uri != null)
+            val accept = acceptAttachmentPickerResult(pendingPicker, "document", enabled, uri != null)
             pendingPicker = null
             if (accept && uri != null) upload(AttachmentSource.Document(uri)) else onBusy(job != null)
         }
     }
     val camera = rememberLauncherForActivityResult(ActivityResultContracts.TakePicturePreview()) { bitmap ->
         if (pendingPicker == "camera") {
-            val accept = acceptAttachmentPickerResult(enabled, bitmap != null)
+            val accept = acceptAttachmentPickerResult(pendingPicker, "camera", enabled, bitmap != null)
             pendingPicker = null
             if (accept && bitmap != null) upload(AttachmentSource.Photo(bitmap)) else onBusy(job != null)
         }
@@ -155,8 +155,8 @@ internal fun AttachmentPicker(
 }
 
 /** Ignore unsolicited results and results returned after the composer becomes unavailable. */
-internal fun acceptAttachmentPickerResult(enabled: Boolean, hasResult: Boolean): Boolean =
-    enabled && hasResult
+internal fun acceptAttachmentPickerResult(pending: String?, kind: String, enabled: Boolean, hasResult: Boolean): Boolean =
+    pending == kind && enabled && hasResult
 
 /** A non-cooperative uploader may return after cancellation; never attach that stale result. */
 internal suspend fun deliverCompletedUpload(

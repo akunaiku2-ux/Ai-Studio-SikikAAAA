@@ -5,8 +5,13 @@ import org.junit.Test
 
 class AttachmentPickerResultTest {
     @Test fun onlyAnExpectedResultForAnAvailableComposerIsAccepted() {
-        for (enabled in listOf(false, true)) for (result in listOf(false, true)) {
-            assertEquals(enabled && result, acceptAttachmentPickerResult(enabled, result))
+        for (pending in listOf(null, "camera", "document")) {
+            for (kind in listOf("camera", "document")) {
+                for (enabled in listOf(false, true)) for (result in listOf(false, true)) {
+                    assertEquals(pending == kind && enabled && result,
+                        acceptAttachmentPickerResult(pending, kind, enabled, result))
+                }
+            }
         }
     }
 }
