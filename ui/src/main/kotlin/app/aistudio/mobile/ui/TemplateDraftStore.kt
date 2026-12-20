@@ -29,17 +29,13 @@ internal enum class DraftWriteResult { SAVED, SUPERSEDED, TOO_LARGE, CONFLICT, F
  * dimuat bila ketiganya cocok dengan editor yang dibuka; ketidakcocokan
  * tidak ditampilkan sebagai draf editor saat ini.
  * AtomicFile mempertahankan salinan sebelumnya saat penulisan gagal;
- * operasi hanya terserialisasi dalam instance store yang sama. Kegagalan
- * penulisan dan ukuran melebihi batas dilaporkan ke editor.
+ * operasi diserialisasi antar-instance dalam proses ini, bukan antarproses.
+ * Kegagalan penulisan dan ukuran melebihi batas dilaporkan ke editor.
  */
 internal class TemplateDraftStore(
     private val context: Context,
     private val writeFile: (File, ByteArray) -> Unit = { file, bytes -> writeDraftAtomically(file, bytes) },
 ) {
-    private val lock = Any()
-    // Stamp nanoTime dari tulis terakhir per berkas: tulis debounce yang
-    // terlambat mendarat tidak boleh menimpa flush dispose yang lebih baru.
-    private val writeStamps = mutableMapOf<String, Long>()
     private val root: File get() = File(context.filesDir, ROOT_DIR)
 
     fun load(accountId: String, templateId: String, baselineRevision: Long): TemplateDraftData? =
@@ -190,6 +186,11 @@ internal class TemplateDraftStore(
     }
 
     private companion object {
+        // Screens may create different store instances for the same files. Share
+        // the lock and ordering markers within this process so an old editor
+        // cannot overwrite or resurrect a newer editor's work after disposal.
+        val lock = Any()
+        val writeStamps = mutableMapOf<String, Long>()
         const val ROOT_DIR = "template-drafts"
         const val MAX_DRAFT_BYTES = 16L * 1024 * 1024
     }

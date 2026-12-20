@@ -59,9 +59,22 @@ class TemplateDraftStoreTest {
     }
 
     @Test fun staleStampedWriteDoesNotOverwriteNewerWrite() {
-        store.save("acc-a", "tpl-1", 7, draft.copy(title = "new"), writeStamp = 200)
-        store.save("acc-a", "tpl-1", 7, draft.copy(title = "stale"), writeStamp = 100)
+        val stamp = System.nanoTime()
+        store.save("acc-a", "tpl-1", 7, draft.copy(title = "new"), writeStamp = stamp)
+        store.save("acc-a", "tpl-1", 7, draft.copy(title = "stale"), writeStamp = stamp - 1)
         assertEquals("new", store.load("acc-a", "tpl-1", 7)?.title)
+    }
+
+    @Test fun distinctStoreInstancesShareWriteOrderingAndDeleteTombstones() {
+        val second = TemplateDraftStore(context)
+        val oldStamp = System.nanoTime()
+        assertEquals(DraftWriteResult.SAVED, second.save("acc-a", "tpl-1", 7, draft.copy(title = "new")))
+        assertEquals(DraftWriteResult.SUPERSEDED, store.save("acc-a", "tpl-1", 7, draft, writeStamp = oldStamp))
+        assertEquals("new", store.load("acc-a", "tpl-1", 7)?.title)
+        val beforeDelete = System.nanoTime()
+        second.delete("acc-a", "tpl-1", 7)
+        assertEquals(DraftWriteResult.SUPERSEDED, store.save("acc-a", "tpl-1", 7, draft, writeStamp = beforeDelete))
+        assertNull(store.load("acc-a", "tpl-1", 7))
     }
 
     @Test fun distinctIdsWithSameLegacySafeNameRemainIsolated() {
