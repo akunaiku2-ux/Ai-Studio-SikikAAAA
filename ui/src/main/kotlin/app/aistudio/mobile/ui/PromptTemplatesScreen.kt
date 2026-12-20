@@ -269,25 +269,38 @@ internal fun TemplateEditor(
     val lease = remember(draftStore, accountId, templateId, baselineRevision) {
         if (draftStore != null && accountId != null) draftStore.acquireWriteLease(accountId) else null
     }
-    LaunchedEffect(draftStore, accountId, templateId, baselineRevision) {
+    var draftReadFailed by remember(draftStore, accountId, templateId, baselineRevision) { mutableStateOf(false) }
+    var draftReadRetry by remember(draftStore, accountId, templateId, baselineRevision) { mutableIntStateOf(0) }
+    LaunchedEffect(draftStore, accountId, templateId, baselineRevision, draftReadRetry) {
         val result = withContext(Dispatchers.IO) {
-            val persisted = if (draftStore != null && accountId != null) {
-                draftStore.load(accountId, templateId, baselineRevision)
-            } else null
-            OpenedTemplateDraft(persisted ?: TemplateDraftData(
-                title = template?.title.orEmpty(), category = template?.category.orEmpty(),
-                system = template?.systemInstruction.orEmpty(), prompt = template?.userPrompt.orEmpty(),
-            ), lease)
+            if (draftStore != null && accountId != null) {
+                draftStore.loadForEditor(accountId, templateId, baselineRevision)
+            } else Result.success(null)
         }
         coroutineContext.ensureActive()
-        opened = result
+        result.fold(
+            onSuccess = { persisted ->
+                opened = OpenedTemplateDraft(persisted ?: TemplateDraftData(
+                    title = template?.title.orEmpty(), category = template?.category.orEmpty(),
+                    system = template?.systemInstruction.orEmpty(), prompt = template?.userPrompt.orEmpty(),
+                ), lease)
+            },
+            onFailure = { draftReadFailed = true },
+        )
     }
     val ready = opened
     if (ready == null) {
         AlertDialog(onDismissRequest = { if (!busy) onClose() },
             title = { Text(stringResource(if (template == null) R.string.templates_new else R.string.templates_edit)) },
-            text = { app.aistudio.mobile.designsystem.StudioProgress(Modifier.fillMaxWidth()) },
-            confirmButton = {},
+            text = {
+                if (draftReadFailed) Text(stringResource(R.string.templates_draft_read_failure), Modifier.politeStatus())
+                else app.aistudio.mobile.designsystem.StudioProgress(Modifier.fillMaxWidth())
+            },
+            confirmButton = {
+                if (draftReadFailed) TextButton(onClick = { draftReadFailed = false; draftReadRetry++ }) {
+                    Text(stringResource(R.string.templates_draft_read_retry))
+                }
+            },
             dismissButton = { TextButton(enabled = !busy, onClick = onClose) { Text(stringResource(R.string.close_view)) } },
         )
         return
