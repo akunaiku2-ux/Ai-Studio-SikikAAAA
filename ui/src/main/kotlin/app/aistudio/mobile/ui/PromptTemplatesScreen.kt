@@ -363,17 +363,11 @@ internal fun TemplateEditor(
                     }
                     Text(stringResource(message), Modifier.politeStatus(), color = MaterialTheme.colorScheme.error)
                     TextButton(onClick = {
-                        // Refresh the lease first: a failed sign-out attempt
-                        // bumped the gate generation, leaving the captured
-                        // lease permanently stale. Null means a sign-out is
-                        // in flight (the store still rejects the write); a
-                        // new lease is only issued while the account is
-                        // active, and an editor whose account signed out has
-                        // already been disposed by the account change. The
-                        // retry counter then re-runs the debounce save with
-                        // the refreshed lease and a fresh monotonic stamp.
+                        // Refresh after failed sign-out only. A successful
+                        // sign-out permanently revokes this editor's lease,
+                        // even if its composition has not yet been disposed.
                         if (store != null && ownerAccount != null) {
-                            draftLease = store.acquireWriteLease(ownerAccount)
+                            draftLease = store.refreshWriteLease(ownerAccount, draftLease) ?: draftLease
                         }
                         draftWriteRetry++
                     }) { Text(stringResource(R.string.templates_draft_retry)) }
