@@ -77,17 +77,19 @@ tasks.named("preBuild") {
     dependsOn(buildRust)
 }
 
-// Binding UniFFI adalah output task buildRust: daftarkan lewat Variant API
-// AGP 9 (addGeneratedSourceDirectory) menggantikan pola Provider pada
-// SourceSet API lama (kotlin.srcDir(uniffiBindingsDir)) yang ditolak new DSL
-// (android.sourceset.disallowProvider). DirectoryProperty diisi lokasi tetap
-// yang sama dengan outputs.dir(buildRust) karena Exec tidak memiliki
-// properti output bertipe; scripts/build-rust.sh menulis ke path ini.
+// Binding UniFFI adalah hasil task buildRust: daftarkan lewat Variant API
+// AGP 9 menggantikan pola Provider pada SourceSet API lama
+// (kotlin.srcDir(uniffiBindingsDir)) yang ditolak new DSL
+// (android.sourceset.disallowProvider).
+// addGeneratedSourceDirectory tidak dipakai: buildRust adalah Exec tanpa
+// DirectoryProperty output bertipe, dan AGP gagal menyimpulkan task
+// produsennya dari DirectoryProperty lepas ("Cannot convert ... to a task",
+// CI PR #306 attempt 1). Urutan generate-sebelum-compile tetap dijamin
+// wiring lama: preBuild bergantung pada buildRust (di atas), dan
+// scripts/build-rust.sh menulis binding ke path tetap ini.
 androidComponents {
     onVariants { variant ->
-        variant.sources.kotlin?.addGeneratedSourceDirectory(buildRust) {
-            objects.directoryProperty().apply { set(uniffiBindingsDir) }
-        }
+        variant.sources.kotlin?.addStaticSourceDirectory("build/generated/source/uniffi/main/kotlin")
     }
 }
 
