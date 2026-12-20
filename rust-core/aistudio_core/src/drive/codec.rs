@@ -2333,7 +2333,12 @@ mod tests {
         assert_eq!(weird_chunks_val["chunkedPrompt"]["chunks"], "legacy");
         assert_eq!(weird_chunks, parse_prompt_json(&weird_chunks_out).unwrap());
 
-        for raw in [json!(null), json!("legacy"), json!(42), json!({"future": true})] {
+        for raw in [
+            json!(null),
+            json!("legacy"),
+            json!(42),
+            json!({"future": true}),
+        ] {
             let input = json!({"chunkedPrompt": {"chunks": raw, "extension": true}});
             let mut parsed = parse_prompt_json(&input.to_string()).unwrap();
             let output: Value =
