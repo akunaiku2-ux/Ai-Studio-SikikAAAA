@@ -50,13 +50,10 @@ impl MarkdownLexer {
 
     pub fn append(&mut self, chunk: &str) -> Vec<FfiMdBlock> {
         if !chunk.is_empty() {
-            if self.pending.is_empty()
-                && !chunk.chars().next().is_some_and(char::is_alphabetic)
-            {
+            if self.pending.is_empty() && !chunk.chars().next().is_some_and(char::is_alphabetic) {
                 self.plain_ineligible = true;
             }
-            if !chunk.chars().all(|c| c.is_alphanumeric() || c == ' ')
-            {
+            if !chunk.chars().all(|c| c.is_alphanumeric() || c == ' ') {
                 self.plain_ineligible = true;
             }
             self.pending.push_str(chunk);
