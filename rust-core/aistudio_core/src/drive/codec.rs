@@ -17,6 +17,7 @@ const ENV_THINKING_SHADOW: &str = "_thinkingShadow";
 const ENV_SYSTEM_INSTRUCTION: &str = "_systemInstruction";
 const ENV_SYSTEM_PARTS: &str = "_systemParts";
 const ENV_CHUNKED_PROMPT: &str = "_chunkedPrompt";
+const ENV_RAW_CHUNKED_PROMPT: &str = "_rawChunkedPrompt";
 const ENV_CHUNKS: &str = "_chunks";
 const ENV_RAW_CHUNKS: &str = "_rawChunks";
 
@@ -114,9 +115,8 @@ pub fn parse_prompt_json(json: &str) -> CoreResult<FfiStudioPrompt> {
                         (chunks, cp, ce, rc)
                     }
                     other => {
-                        let mut m = Map::new();
-                        m.insert("_raw".to_owned(), other);
-                        (Vec::new(), m, Vec::new(), Vec::new())
+                        env.insert(ENV_RAW_CHUNKED_PROMPT.to_owned(), other);
+                        (Vec::new(), Map::new(), Vec::new(), Vec::new())
                     }
                 }
             } else if let Some(arr) = take_array_field(&mut obj, "contents")
@@ -259,7 +259,16 @@ pub fn serialize_prompt_json(prompt: &FfiStudioPrompt) -> CoreResult<String> {
     if !out_chunks.is_empty() || !cp_obj.contains_key("chunks") {
         cp_obj.insert("chunks".to_owned(), Value::Array(out_chunks));
     }
-    root.insert("chunkedPrompt".to_owned(), Value::Object(cp_obj));
+    if let Some(raw) = env.remove(ENV_RAW_CHUNKED_PROMPT) {
+        if !prompt.chunks.is_empty() {
+            return Err(CoreError::BadRequest {
+                detail: "cannot add chunks while preserving a non-object chunkedPrompt".to_owned(),
+            });
+        }
+        root.insert("chunkedPrompt".to_owned(), raw);
+    } else {
+        root.insert("chunkedPrompt".to_owned(), Value::Object(cp_obj));
+    }
 
     // Merge any leftover keys if caller supplied non-envelope JSON directly.
     for (k, v) in env {
@@ -2291,6 +2300,22 @@ mod tests {
         );
         let p2 = parse_prompt_json(&out).unwrap();
         assert_eq!(p1, p2);
+
+        // A non-object chunkedPrompt must remain at its original path and shape.
+        for raw in [json!(null), json!("future"), json!(42), json!([1, 2])] {
+            let input = json!({"chunkedPrompt": raw});
+            let mut parsed = parse_prompt_json(&input.to_string()).unwrap();
+            let output: Value = serde_json::from_str(&serialize_prompt_json(&parsed).unwrap()).unwrap();
+            assert_eq!(output["chunkedPrompt"], input["chunkedPrompt"]);
+            assert_eq!(parsed, parse_prompt_json(&output.to_string()).unwrap());
+            parsed.chunks.push(FfiStudioChunk {
+                role: "user".to_owned(),
+                text: Some("new".to_owned()),
+                is_thought: false,
+                parts: Vec::new(),
+            });
+            assert!(matches!(serialize_prompt_json(&parsed), Err(CoreError::BadRequest { .. })));
+        }
 
         // Non-array chunkedPrompt.chunks must be preserved rather than overwritten with [].
         let weird_chunks = parse_prompt_json(r#"{"chunkedPrompt":{"chunks":"legacy"}}"#).unwrap();
