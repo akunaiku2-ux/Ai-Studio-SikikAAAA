@@ -259,4 +259,6 @@
     <string name="settings_auth_error">Akses ditolak. Periksa akun, API Key, atau izin Drive, lalu coba lagi.</string>
     <string name="settings_json_invalid">Data JSON tidak dapat diproses. Periksa format atau pilih berkas lain.</string>
     <string name="settings_json_permission">Akses berkas ditolak. Pilih kembali berkas dan periksa izinnya.</string>
+    <string name="message_edit_label">Teks pesan</string>
+    <string name="message_edit_changed">Pesan asal telah berubah. Tutup editor dan buka lagi untuk meninjau versi terbaru.</string>
 </resources>
