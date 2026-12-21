@@ -71,7 +71,9 @@ class RunSettingsCapabilityTest {
                 onDismiss = {}, onSave = { _, _ -> })
         }
         compose.onNodeWithText(text(R.string.run_parameters)).performClick()
-        compose.onNodeWithText(text(R.string.run_temperature)).performTextClearance().performTextInput("9")
+        val temperature = compose.onNodeWithText(text(R.string.run_temperature))
+        temperature.performTextClearance()
+        temperature.performTextInput("9")
         val error = compose.onNodeWithText(text(R.string.run_invalid)).assertIsDisplayed()
         assertEquals(LiveRegionMode.Polite, error.fetchSemanticsNode().config[SemanticsProperties.LiveRegion])
         compose.onNodeWithText(text(R.string.run_save)).assertIsNotEnabled()
