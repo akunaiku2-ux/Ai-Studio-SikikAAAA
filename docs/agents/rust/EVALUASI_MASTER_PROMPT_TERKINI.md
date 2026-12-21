@@ -153,6 +153,12 @@ Berikut mengidentifikasi tes aktual, bukan membuktikan semua kombinasi input ata
 
 **Batas tersisa:** metadata chunk masih mengikuti indeks; penyisipan atau pengurutan chunk identik dapat mengaitkan metadata ke chunk yang salah. Snapshot lama tidak mendapatkan metadata retroaktif. Metadata mentah menambah ukuran `extraJson`, edit chunk tertentu sengaja gagal, dan kompatibilitasnya dengan UI serta klien Drive nyata belum diverifikasi. Untuk `chunkedPrompt` non-object, pemanggil harus menyelesaikan konflik sebelum menambahkan chunk; snapshot lama yang telah menyimpan bentuk `_raw` sebelumnya tidak dimigrasikan. Ketiga PR ini bukan bukti dua audit penuh bersih atau penyelesaian semua varian codec.
 
+## Audit bridge: galat tak terduga (#391)
+
+Penelusuran `rustbridge/.../Mappers.kt` menemukan `mapErrors` sebelumnya menyalin `Throwable.message` ke `CoreError.Internal`. Pesan exception tak terduga dapat berisi URL sesi, token, atau teks prompt dan diteruskan ke pemanggil. [PR #391](https://github.com/akunaiku2-ux/Ai-Studio-SikikAAAA/pull/391), merge `68544043071fef241c9495431e40abf7b3cd1194`, menggantinya dengan pesan generik tanpa cause. `CancellationException`, `VirtualMachineError`, `CoreError` dan `CoreException` tetap mengikuti cabang sebelumnya. Tes unit memeriksa jalur `mapErrors` dan startup Flow dengan pesan berisi nilai dummy; CI PR [Rust 50709251272](https://github.com/akunaiku2-ux/Ai-Studio-SikikAAAA/actions/runs/50709251272) dan [Android 50709251295](https://github.com/akunaiku2-ux/Ai-Studio-SikikAAAA/actions/runs/50709251295) lulus; emulator dilewati.
+
+Batas: ini **bukan** jaminan seluruh rahasia tersaring; pesan `CoreError` dan `CoreException` yang sudah diklasifikasikan masih diteruskan sesuai kontrak, dan jalur callback/alur lain tetap perlu diaudit. Pesan generik juga menghilangkan detail diagnostik exception tak terduga. Tes menggunakan bridge fake, bukan bukti perangkat atau layanan nyata.
+
 ## Langkah tersisa untuk benar-benar memenuhi permintaan pengguna
 
 1. Selesaikan inventaris semua kalimat prompt dan subbutir B.1–B.8/C.1–C.9 dengan tautan path:baris serta bukti tes/CI/PR primer, termasuk histori sebelum #186 dan seluruh kerja sesi. Validasi semua klaim riset dan contract diff/amendemen.
