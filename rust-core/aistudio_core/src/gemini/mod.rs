@@ -837,6 +837,9 @@ mod tests {
                 Some("STOP"),
             ),
             ("data: {\"candidates\":[", None),
+            ("id: pending\n", None),
+            ("id:\n", None),
+            ("id: committed\n\n", Some("INCOMPLETE")),
         ];
         for (body, expected_reason) in cases {
             let server = MockServer::start().await;
