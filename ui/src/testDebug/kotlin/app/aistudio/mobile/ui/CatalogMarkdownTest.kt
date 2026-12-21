@@ -28,6 +28,24 @@ class CatalogMarkdownTest {
         assertEquals(parseCatalogMarkdown(source), stream.finish())
     }
 
+    @Test fun simpleInlineStylesAndLinksArePreservedAcrossChunks() {
+        val stream = CatalogMarkdown().newStream()
+        stream.append("# **Ti")
+        val heading = stream.append("tle**\n\nUse *small* `code` and [site](https://example.invalid)")
+        assertEquals(MdBlock.Heading(1, listOf(MdInline.Bold(listOf(MdInline.Text("Title"))))), heading[0])
+        assertEquals(MdBlock.Paragraph(listOf(
+            MdInline.Text("Use "), MdInline.Italic(listOf(MdInline.Text("small"))),
+            MdInline.Text(" "), MdInline.Code("code"), MdInline.Text(" and "),
+            MdInline.Link("https://example.invalid", listOf(MdInline.Text("site"))),
+        )), heading[1])
+        assertEquals(heading, stream.finish())
+    }
+
+    @Test fun unfinishedInlineSyntaxRemainsVisible() {
+        assertEquals(listOf(MdInline.Text("unfinished **bold and [link](")),
+            parseCatalogInline("unfinished **bold and [link]("))
+    }
+
     @Test fun independentStreamsDoNotShareText() {
         val markdown = CatalogMarkdown()
         markdown.newStream().append("first")
