@@ -131,6 +131,9 @@ internal fun GenerateMediaScreen(deps: UiDependencies, onBack: () -> Unit) {
                 Modifier.semantics { heading() }, style = MaterialTheme.typography.titleMedium)
             MediaPreview(result, index, results.size > 1)
             Button(enabled = !saving, onClick = {
+                // The enabled state updates on recomposition; a second action
+                // can arrive before then, so guard the state synchronously too.
+                if (saving) return@Button
                 saving = true
                 scope.launch {
                     try {
