@@ -79,8 +79,9 @@ internal inline fun <T> mapErrors(block: () -> T): T = try {
     throw e.toContract()
 } catch (e: VirtualMachineError) {
     throw e
-} catch (e: Throwable) {
-    throw CoreError.Internal(e.message ?: e::class.java.simpleName)
+} catch (_: Throwable) {
+    // Unexpected exception messages can contain request URLs, tokens, or prompt data.
+    throw CoreError.Internal("Unexpected native bridge error")
 }
 
 internal fun AuthContext.toFfi(): FfiAuthContext = FfiAuthContext(
