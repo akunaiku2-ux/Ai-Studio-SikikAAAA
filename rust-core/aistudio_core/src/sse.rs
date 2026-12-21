@@ -388,7 +388,10 @@ mod tests {
                 let mut parser = SseParser::new();
                 assert!(parser.push(&payload[..split]).unwrap().is_empty());
                 assert!(parser.push(&payload[split..]).unwrap().is_empty());
-                assert!(!parser.has_incomplete_frame(), "payload={payload:?}, split={split}");
+                assert!(
+                    !parser.has_incomplete_frame(),
+                    "payload={payload:?}, split={split}"
+                );
                 assert!(parser.finish().unwrap().is_empty());
             }
         }
