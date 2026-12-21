@@ -67,6 +67,9 @@ internal fun parseCatalogMarkdown(input: String): List<MdBlock> {
 
 /** Simple non-nested tokens only; this is not a CommonMark inline parser. */
 internal fun parseCatalogInline(text: String): List<MdInline> {
+    // The catalog reparses streaming snapshots on the UI thread. Bound the
+    // regex subset and preserve larger inputs literally rather than stalling.
+    if (text.length > 4096) return listOf(MdInline.Text(text))
     val result = mutableListOf<MdInline>()
     var start = 0
     for (match in catalogInlineToken.findAll(text)) {

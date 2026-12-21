@@ -46,6 +46,11 @@ class CatalogMarkdownTest {
             parseCatalogInline("unfinished **bold and [link]("))
     }
 
+    @Test fun largeInlineInputFallsBackToLiteralText() {
+        val text = "[".repeat(5000) + "**kept**"
+        assertEquals(listOf(MdInline.Text(text)), parseCatalogInline(text))
+    }
+
     @Test fun independentStreamsDoNotShareText() {
         val markdown = CatalogMarkdown()
         markdown.newStream().append("first")
