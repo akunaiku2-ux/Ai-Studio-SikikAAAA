@@ -282,13 +282,8 @@ class TemplateDraftStoreTest {
         assertEquals("fresh", store.load("acc-a", "tpl-1", 7)?.title)
     }
 
-    @Test fun deleteAccountAndOrphanCleanupRemoveOnlyTheirFiles() {
+    @Test fun explicitAccountCleanupRemovesOnlyItsFiles() {
         store.save("acc-a", "tpl-1", 7, draft)
-        store.save("acc-b", "tpl-1", 7, draft)
-        store.cleanupOrphanAccounts(setOf("acc-a"))
-        assertEquals(draft, store.load("acc-a", "tpl-1", 7))
-        assertNull(store.load("acc-b", "tpl-1", 7))
-
         store.save("acc-b", "tpl-1", 7, draft)
         store.deleteAccount("acc-b")
         assertNull(store.load("acc-b", "tpl-1", 7))

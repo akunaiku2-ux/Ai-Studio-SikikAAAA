@@ -212,18 +212,6 @@ internal class TemplateDraftStore(
         }
     }
 
-    /** Hapus direktori akun yang tidak ada di [keep] (cleanup sign-out yang tertunda). */
-    fun cleanupOrphanAccounts(keep: Set<String>) {
-        synchronized(lock) {
-            runCatching {
-                val keepNames = keep.map { accountDirName(it) }.toSet()
-                root.listFiles()?.forEach { dir ->
-                    if (dir.isDirectory && dir.name !in keepNames) dir.deleteRecursively()
-                }
-            }
-        }
-    }
-
     private fun accountDir(accountId: String): File = File(root, accountDirName(accountId))
 
     private fun accountDirName(accountId: String): String {
