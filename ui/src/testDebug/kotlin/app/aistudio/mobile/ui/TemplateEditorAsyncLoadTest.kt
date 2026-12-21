@@ -154,4 +154,31 @@ class TemplateEditorAsyncLoadTest {
         compose.onNodeWithText(text(R.string.templates_name)).assertTextContains(saved.title)
     }
 
+    @Test fun orphanWriteShowsReadErrorWithoutEnablingOrOverwritingEditor() {
+        val account = "orphan-read-ui"
+        val store = TemplateDraftStore(context)
+        val saved = TemplateDraftData("Saved", "", "", "Prompt")
+        assertEquals(DraftWriteResult.SAVED, store.save(account, "orphan", 2, saved))
+        val file = File(context.filesDir, "template-drafts").walkTopDown()
+            .first { it.isFile && it.name.endsWith(".draft") }
+        check(file.delete())
+        val partial = File(file.path + ".new")
+        partial.writeText("incomplete data")
+        val visible = mutableStateOf(true)
+        val discard = mutableStateOf(false)
+        compose.setContent {
+            if (visible.value) TemplateEditor(template = null, busy = false, failed = false, loading = false,
+                loadFailed = false, missing = false, changed = false, draftStore = store,
+                accountId = account, templateId = "orphan", baselineRevision = 2,
+                discardDraftOnDispose = discard, onRetry = {}, onClose = { visible.value = false }, onSave = {})
+        }
+        compose.waitUntil(10_000) {
+            compose.onAllNodesWithText(text(R.string.templates_draft_read_failure)).fetchSemanticsNodes().isNotEmpty()
+        }
+        compose.onNodeWithText(text(R.string.templates_name)).assertDoesNotExist()
+        compose.onNodeWithText(text(R.string.close_view)).performClick()
+        compose.waitForIdle()
+        assertEquals("incomplete data", partial.readText())
+    }
+
 }

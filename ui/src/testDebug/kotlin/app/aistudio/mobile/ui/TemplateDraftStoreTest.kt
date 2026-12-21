@@ -211,6 +211,36 @@ class TemplateDraftStoreTest {
         assertTrue(invalidBackup.isDirectory)
     }
 
+    @Test fun orphanAtomicWriteIsPreservedAndNeverTreatedAsAnEmptyDraft() {
+        assertEquals(DraftWriteResult.SAVED, store.save("orphan-account", "x", 7, draft))
+        val file = File(context.filesDir, "template-drafts").walkTopDown()
+            .first { it.isFile && it.name.endsWith(".draft") }
+        check(file.delete())
+        val pending = File(file.path + ".new")
+        pending.writeText("possibly incomplete original bytes")
+
+        assertTrue(store.loadForEditor("orphan-account", "x", 7).isFailure)
+        assertEquals(DraftWriteResult.FAILED, store.save("orphan-account", "x", 7, draft.copy(title = "new")))
+        store.delete("orphan-account", "x", baselineRevision = 7)
+        assertEquals("possibly incomplete original bytes", pending.readText())
+        assertFalse(file.exists())
+
+        // Unconditional deletion is the existing explicit delete-account/template operation.
+        store.delete("orphan-account", "x")
+        assertFalse(pending.exists())
+        assertNull(store.load("orphan-account", "x", 7))
+    }
+
+    @Test fun interruptedReplacementKeepsCommittedBaseReadable() {
+        assertEquals(DraftWriteResult.SAVED, store.save("orphan-account", "x", 7, draft))
+        val file = File(context.filesDir, "template-drafts").walkTopDown()
+            .first { it.isFile && it.name.endsWith(".draft") }
+        val pending = File(file.path + ".new")
+        pending.writeText("partial replacement")
+        assertEquals(draft, store.load("orphan-account", "x", 7))
+        assertEquals("partial replacement", pending.readText())
+    }
+
     @Test fun deletingDraftAlsoRemovesAtomicSidecars() {
         assertEquals(DraftWriteResult.SAVED, store.save("backup-account", "x", 7, draft))
         val file = File(context.filesDir, "template-drafts").walkTopDown()
