@@ -49,6 +49,7 @@ internal class TemplateDraftStore(
             synchronized(lock) {
                 val current = draftFile(accountId, templateId)
                 recoverAtomicBackup(current)
+                guardOrphanAtomicWrite(current)
                 val file = if (current.isFile) current else migrateLegacyDraft(accountId, templateId, current)
                     ?: return@runCatching null
                 if (file.length() > MAX_DRAFT_BYTES) throw java.io.IOException("Draft exceeds size limit")
@@ -96,6 +97,7 @@ internal class TemplateDraftStore(
             // A legacy AtomicFile backup is authoritative even if the base
             // file is absent. Restore it before the revision guard.
             recoverAtomicBackup(file)
+            guardOrphanAtomicWrite(file)
             if (file.isFile && !draftMatches(file, accountId, templateId, baselineRevision)) {
                 return@synchronized DraftWriteResult.CONFLICT
             }
@@ -127,7 +129,10 @@ internal class TemplateDraftStore(
                 val file = draftFile(accountId, templateId)
                 // A delayed debounce captured before this delete must not recreate it.
                 writeStamps[file.absolutePath] = nextStampLocked()
-                if (baselineRevision != null) recoverAtomicBackup(file)
+                if (baselineRevision != null) {
+                    recoverAtomicBackup(file)
+                    guardOrphanAtomicWrite(file)
+                }
                 if (baselineRevision == null || !file.isFile || draftMatches(file, accountId, templateId, baselineRevision)) {
                     AtomicFile(file).delete()
                 }
@@ -257,6 +262,13 @@ internal class TemplateDraftStore(
     private fun deleteMatchingLegacyDraft(accountId: String, templateId: String, baselineRevision: Long?) {
         val legacy = matchingLegacyDraft(accountId, templateId) ?: return
         if (baselineRevision == null || draftMatches(legacy, accountId, templateId, baselineRevision)) legacy.delete()
+    }
+
+    /** An interrupted first write is not a verified draft and must not be overwritten. */
+    private fun guardOrphanAtomicWrite(file: File) {
+        if (!file.isFile && File(file.path + ".new").exists()) {
+            throw java.io.IOException("Unfinished draft write requires recovery")
+        }
     }
 
     /** Restore a legacy AtomicFile backup before inspecting the base file. */
