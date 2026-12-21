@@ -183,6 +183,7 @@
     <string name="settings_sync_error">Drive sync failed. Try again.</string>
     <string name="settings_sign_out">Sign out</string>
     <string name="settings_sign_out_confirm">Sign out of this account?</string>
+    <string name="settings_sign_out_draft_note">The app will try to remove local template drafts after sign-out. If the app stops or cleanup fails, drafts may remain on this device.</string>
     <string name="settings_diagnostics">Run diagnostics</string>
     <string name="settings_diagnostics_empty">No diagnostic results.</string>
     <string name="settings_accent">Accent color</string>

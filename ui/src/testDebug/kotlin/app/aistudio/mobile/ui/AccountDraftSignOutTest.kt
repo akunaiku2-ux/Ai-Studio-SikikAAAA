@@ -42,6 +42,7 @@ class AccountDraftSignOutTest {
         compose.setContent { Column(Modifier.verticalScroll(rememberScrollState())) { AccountSettings(deps, account) } }
         compose.onNodeWithText(text(R.string.settings_sign_out)).performScrollTo().performClick()
         compose.onNodeWithText(text(R.string.settings_sign_out_confirm)).assertExists()
+        compose.onNodeWithText(text(R.string.settings_sign_out_draft_note)).assertExists()
         compose.onAllNodesWithText(text(R.string.settings_sign_out))[1].performClick()
         compose.waitUntil(10_000) { store.load(account.id, "x", 1) == null }
         assertEquals(DraftWriteResult.REVOKED, store.save(account.id, "x", 1, draft, lease = lease))

@@ -99,6 +99,7 @@ internal fun AccountSettings(deps: UiDependencies, account: Account?) {
         TextButton(enabled = !pending, onClick = { confirmSignOut = true }) { Text(stringResource(R.string.settings_sign_out)) }
         if (confirmSignOut) AlertDialog(onDismissRequest = { confirmSignOut = false },
             title = { Text(stringResource(R.string.settings_sign_out_confirm)) },
+            text = { Text(stringResource(R.string.settings_sign_out_draft_note)) },
             confirmButton = { TextButton(onClick = { confirmSignOut = false; act(null) { signOutAndCleanTemplateDrafts(deps.accounts, draftStore, account.id) } }) {
                 Text(stringResource(R.string.settings_sign_out))
             } }, dismissButton = { TextButton(onClick = { confirmSignOut = false }) { Text(stringResource(R.string.close_view)) } })
