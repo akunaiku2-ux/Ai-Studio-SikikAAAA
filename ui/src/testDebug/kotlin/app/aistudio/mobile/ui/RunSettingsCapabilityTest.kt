@@ -1,11 +1,16 @@
 package app.aistudio.mobile.ui
 
+import androidx.compose.ui.semantics.LiveRegionMode
+import androidx.compose.ui.semantics.SemanticsProperties
+import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.assertIsNotEnabled
 import androidx.compose.ui.test.assertIsEnabled
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.ui.test.junit4.createComposeRule
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
+import androidx.compose.ui.test.performTextClearance
+import androidx.compose.ui.test.performTextInput
 import app.aistudio.mobile.contract.ChatSession
 import app.aistudio.mobile.contract.ModelInfo
 import app.aistudio.mobile.contract.RunSettings
@@ -56,6 +61,31 @@ class RunSettingsCapabilityTest {
         compose.runOnIdle { saving.value = false }
         compose.onNodeWithText(text(R.string.run_system_instruction)).assertIsEnabled()
         compose.onNodeWithText(text(R.string.run_parameters)).assertIsEnabled()
+    }
+
+    @Test fun invalidParametersAreAnnouncedAsPoliteLiveRegion() {
+        val session = ChatSession("s", "Chat", "model", null, RunSettings(), ToolsConfig(), 0, null)
+        val model = ModelInfo("model", "Model", null, null, null, true, true, false, true)
+        compose.setContent {
+            RunSettingsSheet(session, listOf(model), saving = false, failed = false,
+                onDismiss = {}, onSave = { _, _ -> })
+        }
+        compose.onNodeWithText(text(R.string.run_parameters)).performClick()
+        compose.onNodeWithText(text(R.string.run_temperature)).performTextClearance().performTextInput("9")
+        val error = compose.onNodeWithText(text(R.string.run_invalid)).assertIsDisplayed()
+        assertEquals(LiveRegionMode.Polite, error.fetchSemanticsNode().config[SemanticsProperties.LiveRegion])
+        compose.onNodeWithText(text(R.string.run_save)).assertIsNotEnabled()
+    }
+
+    @Test fun failedSaveIsAnnouncedAsPoliteLiveRegion() {
+        val session = ChatSession("s", "Chat", "model", null, RunSettings(), ToolsConfig(), 0, null)
+        val model = ModelInfo("model", "Model", null, null, null, true, true, false, true)
+        compose.setContent {
+            RunSettingsSheet(session, listOf(model), saving = false, failed = true,
+                onDismiss = {}, onSave = { _, _ -> })
+        }
+        val error = compose.onNodeWithText(text(R.string.preference_error)).assertIsDisplayed()
+        assertEquals(LiveRegionMode.Polite, error.fetchSemanticsNode().config[SemanticsProperties.LiveRegion])
     }
 
 }
