@@ -282,11 +282,14 @@ class TemplateDraftStoreTest {
         assertEquals("fresh", store.load("acc-a", "tpl-1", 7)?.title)
     }
 
-    @Test fun explicitAccountCleanupRemovesOnlyItsFiles() {
+    @Test fun confirmedSignOutCleansOnlyItsFilesAndRevokesPriorLease() {
+        val lease = requireNotNull(store.acquireWriteLease("acc-b"))
         store.save("acc-a", "tpl-1", 7, draft)
-        store.save("acc-b", "tpl-1", 7, draft)
-        store.deleteAccount("acc-b")
+        store.save("acc-b", "tpl-1", 7, draft, lease = lease)
+        store.beginSignOut("acc-b")
+        assertTrue(store.finishSignOut("acc-b", signedOut = true))
         assertNull(store.load("acc-b", "tpl-1", 7))
+        assertEquals(DraftWriteResult.REVOKED, store.save("acc-b", "tpl-1", 7, draft, lease = lease))
         assertEquals(draft, store.load("acc-a", "tpl-1", 7))
     }
 
