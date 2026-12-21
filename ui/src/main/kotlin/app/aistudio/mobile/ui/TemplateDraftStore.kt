@@ -36,6 +36,7 @@ internal class TemplateDraftStore(
     private val context: Context,
     private val writeFile: (File, ByteArray) -> Unit = { file, bytes -> writeDraftAtomically(file, bytes) },
     private val beforeLoad: () -> Unit = {},
+    private val removeAccountDirectory: (File) -> Boolean = { it.deleteRecursively() },
 ) {
     private val root: File get() = File(context.filesDir, ROOT_DIR)
 
@@ -190,7 +191,7 @@ internal class TemplateDraftStore(
         try {
             if (!signedOut) true else {
                 val dir = accountDir(accountId)
-                val removed = !dir.exists() || dir.deleteRecursively()
+                val removed = !dir.exists() || removeAccountDirectory(dir)
                 if (removed) writeStamps.keys.retainAll { !it.startsWith(dir.absolutePath + File.separator) }
                 removed
             }
