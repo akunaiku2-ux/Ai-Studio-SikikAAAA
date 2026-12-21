@@ -344,10 +344,31 @@ class RustCoreGatewayTest {
         }
 
         try {
-            mapErrors { throw IllegalStateException("boom") }
+            mapErrors { throw IllegalStateException("https://example.invalid/upload?token=secret-value") }
             fail("expected CoreError.Internal")
         } catch (caught: CoreError.Internal) {
-            assertEquals("boom", caught.detail)
+            assertEquals("Unexpected native bridge error", caught.detail)
+            assertFalse(caught.toString().contains("secret-value"))
+            assertNull(caught.cause)
+        }
+    }
+
+    @Test
+    fun streamStartupUnexpectedFailureDoesNotExposeExceptionMessage() = runTest {
+        val fake = FakeNativeBridge(
+            onStream = { _, _, _, _, _ ->
+                throw IllegalStateException("private prompt and token=secret-value")
+            },
+        )
+        try {
+            RustCoreGateway(fake)
+                .streamGenerate(AuthContext(apiKey = "dummy"), GenerateRequest("m", contents = emptyList()))
+                .toList()
+            fail("expected CoreError.Internal")
+        } catch (caught: CoreError.Internal) {
+            assertEquals("Unexpected native bridge error", caught.detail)
+            assertFalse(caught.toString().contains("secret-value"))
+            assertNull(caught.cause)
         }
     }
 
