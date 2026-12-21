@@ -14,7 +14,9 @@ import androidx.compose.ui.test.performTextInput
 import androidx.compose.ui.test.performScrollTo
 import app.aistudio.mobile.contract.AccountRepository
 import app.aistudio.mobile.contract.CoreError
+import app.aistudio.mobile.contract.LibraryRepository
 import app.aistudio.mobile.contract.UiDependencies
+import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.runBlocking
 import org.junit.Assert.assertEquals
@@ -63,5 +65,18 @@ class AccountSettingsErrorTest {
         compose.onNodeWithText(text(R.string.settings_save_key)).performScrollTo().performClick()
         compose.onNodeWithText(text(R.string.settings_key_saved)).performScrollTo().assertIsDisplayed()
         assertEquals(2, calls)
+    }
+
+    @Test fun syncFailureIsAnnouncedAsPoliteLiveRegion() {
+        val base = FakeUiDependencies(CatalogScenario.NORMAL)
+        val account = runBlocking { requireNotNull(base.accounts.active.first()) }
+        val deps = object : UiDependencies by base {
+            override val library = object : LibraryRepository by base.library {
+                override val syncState = MutableStateFlow("error:unavailable")
+            }
+        }
+        compose.setContent { Column(Modifier.verticalScroll(rememberScrollState())) { AccountSettings(deps, account) } }
+        val error = compose.onNodeWithText(text(R.string.settings_sync_error)).performScrollTo().assertIsDisplayed()
+        assertEquals(LiveRegionMode.Polite, error.fetchSemanticsNode().config[SemanticsProperties.LiveRegion])
     }
 }

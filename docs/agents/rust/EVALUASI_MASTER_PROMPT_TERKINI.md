@@ -159,6 +159,8 @@ Penelusuran `rustbridge/.../Mappers.kt` menemukan `mapErrors` sebelumnya menyali
 
 Batas: ini **bukan** jaminan seluruh rahasia tersaring; pesan `CoreError` dan `CoreException` yang sudah diklasifikasikan masih diteruskan sesuai kontrak, dan jalur callback/alur lain tetap perlu diaudit. Pesan generik juga menghilangkan detail diagnostik exception tak terduga. Tes menggunakan bridge fake, bukan bukti perangkat atau layanan nyata.
 
+Penelusuran terperinci terbaru B.7/C.2/C.6: [AUDIT_BUILD_CI_B7_C2.md](AUDIT_BUILD_CI_B7_C2.md), termasuk konflik literal cache Gradle dan bukti CI baseline `6854404`.
+
 ## Langkah tersisa untuk benar-benar memenuhi permintaan pengguna
 
 1. Selesaikan inventaris semua kalimat prompt dan subbutir B.1–B.8/C.1–C.9 dengan tautan path:baris serta bukti tes/CI/PR primer, termasuk histori sebelum #186 dan seluruh kerja sesi. Validasi semua klaim riset dan contract diff/amendemen.
