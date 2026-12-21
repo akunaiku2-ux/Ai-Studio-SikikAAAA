@@ -2,10 +2,12 @@ package app.aistudio.mobile.ui
 
 import androidx.compose.ui.test.junit4.createComposeRule
 import androidx.compose.ui.test.onAllNodesWithText
+import app.aistudio.mobile.contract.Account
 import app.aistudio.mobile.contract.AccountRepository
 import app.aistudio.mobile.contract.UiDependencies
 import java.io.File
 import java.util.concurrent.atomic.AtomicInteger
+import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.flow
 import org.junit.Assert.assertEquals
 import org.junit.Before
@@ -34,7 +36,7 @@ class TemplateDraftSnapshotSafetyTest {
         val base = FakeUiDependencies(CatalogScenario.NORMAL, includeBuiltins = false)
         val deps = object : UiDependencies by base {
             override val accounts = object : AccountRepository by base.accounts {
-                override val accounts = flow {
+                override val accounts: Flow<List<Account>> = flow {
                     subscriptions.incrementAndGet()
                     // An incomplete or stale list must not authorize deletion.
                     emit(emptyList())
