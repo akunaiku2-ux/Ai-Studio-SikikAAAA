@@ -202,16 +202,6 @@ internal class TemplateDraftStore(
     private fun accountGate(accountId: String): AccountGate =
         accountGates.getOrPut(accountDir(accountId).absolutePath) { AccountGate() }
 
-    fun deleteAccount(accountId: String) {
-        synchronized(lock) {
-            runCatching {
-                val dir = accountDir(accountId)
-                writeStamps.keys.retainAll { !it.startsWith(dir.absolutePath) }
-                dir.deleteRecursively()
-            }
-        }
-    }
-
     private fun accountDir(accountId: String): File = File(root, accountDirName(accountId))
 
     private fun accountDirName(accountId: String): String {
