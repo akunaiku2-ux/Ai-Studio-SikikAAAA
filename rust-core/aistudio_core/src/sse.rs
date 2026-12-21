@@ -82,7 +82,8 @@ impl SseParser {
         for &b in chunk {
             if !self.started {
                 self.buf.push(b);
-                if self.buf.len() < 3 {
+                const UTF8_BOM: &[u8] = &[0xEF, 0xBB, 0xBF];
+                if self.buf.len() < UTF8_BOM.len() && UTF8_BOM.starts_with(&self.buf) {
                     continue;
                 }
                 self.started = true;
@@ -377,6 +378,24 @@ mod tests {
             let mut items = parser.push_items(&payload[..split]).unwrap();
             items.extend(parser.push_items(&payload[split..]).unwrap());
             assert_eq!(items, expected, "split at {split}");
+        }
+    }
+
+    #[test]
+    fn short_clean_prefixes_do_not_look_like_incomplete_frames() {
+        for payload in [b"\n".as_slice(), b"\n\n", b":\n", b"\r\n"] {
+            for split in 0..=payload.len() {
+                let mut parser = SseParser::new();
+                assert!(parser.push(&payload[..split]).unwrap().is_empty());
+                assert!(parser.push(&payload[split..]).unwrap().is_empty());
+                assert!(!parser.has_incomplete_frame(), "payload={payload:?}, split={split}");
+                assert!(parser.finish().unwrap().is_empty());
+            }
+        }
+        for payload in [b"\xef".as_slice(), b"\xef\xbb"] {
+            let mut parser = SseParser::new();
+            assert!(parser.push(payload).unwrap().is_empty());
+            assert!(parser.has_incomplete_frame());
         }
     }
 

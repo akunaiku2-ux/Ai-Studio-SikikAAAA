@@ -840,6 +840,8 @@ mod tests {
             ("id: pending\n", None),
             ("id:\n", None),
             ("id: committed\n\n", Some("INCOMPLETE")),
+            ("\n\n", Some("INCOMPLETE")),
+            (":\n", Some("INCOMPLETE")),
         ];
         for (body, expected_reason) in cases {
             let server = MockServer::start().await;
