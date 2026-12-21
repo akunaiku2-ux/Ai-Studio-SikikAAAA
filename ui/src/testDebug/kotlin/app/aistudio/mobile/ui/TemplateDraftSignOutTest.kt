@@ -128,6 +128,42 @@ class TemplateDraftSignOutTest {
             assertNotNull(store.acquireWriteLease("primary"))
         }
     }
+    @Test fun failedDraftCleanupReleasesGateAndReportsFailureAfterSignOut() = runBlocking {
+        val existing = TemplateDraftStore(context)
+        val store = TemplateDraftStore(context, removeAccountDirectory = { false })
+        val account = "cleanup-failure"
+        val oldLease = requireNotNull(existing.acquireWriteLease(account))
+        assertEquals(DraftWriteResult.SAVED, existing.save(account, "x", 1, draft, lease = oldLease))
+        var signedOut = false
+        val accounts = object : AccountRepository by FakeUiDependencies(CatalogScenario.NORMAL).accounts {
+            override suspend fun signOut(accountId: String) { signedOut = true }
+        }
+        val failure = runCatching { signOutAndCleanTemplateDrafts(accounts, store, account) }.exceptionOrNull()
+        assertTrue(signedOut)
+        assertTrue(failure is IllegalStateException)
+        assertEquals(draft, existing.load(account, "x", 1))
+        assertEquals(DraftWriteResult.REVOKED, existing.save(account, "x", 1, draft, lease = oldLease))
+        assertNull(existing.refreshWriteLease(account, oldLease))
+        assertNotNull(existing.acquireWriteLease(account))
+    }
+
+    @Test fun throwingDraftCleanupStillReleasesGateAndInvalidatesOldLease() = runBlocking {
+        val existing = TemplateDraftStore(context)
+        val store = TemplateDraftStore(context, removeAccountDirectory = { throw java.io.IOException("injected") })
+        val account = "cleanup-exception"
+        val oldLease = requireNotNull(existing.acquireWriteLease(account))
+        assertEquals(DraftWriteResult.SAVED, existing.save(account, "x", 1, draft, lease = oldLease))
+        val accounts = object : AccountRepository by FakeUiDependencies(CatalogScenario.NORMAL).accounts {
+            override suspend fun signOut(accountId: String) = Unit
+        }
+        val failure = runCatching { signOutAndCleanTemplateDrafts(accounts, store, account) }.exceptionOrNull()
+        assertTrue(failure is java.io.IOException)
+        assertEquals(draft, existing.load(account, "x", 1))
+        assertEquals(DraftWriteResult.REVOKED, existing.save(account, "x", 1, draft, lease = oldLease))
+        assertNull(existing.refreshWriteLease(account, oldLease))
+        assertNotNull(existing.acquireWriteLease(account))
+    }
+
     @Test fun refreshRejectsOldSessionButAllowsFailedSignOutAndNewSession() {
         val store = TemplateDraftStore(context)
         val account = "refresh-boundary"
