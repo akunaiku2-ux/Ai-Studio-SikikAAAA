@@ -33,7 +33,6 @@ import kotlinx.coroutines.withTimeout
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.collectLatest
-import kotlinx.coroutines.flow.first
 import java.util.UUID
 
 @Composable
@@ -56,12 +55,10 @@ private fun AccountTemplatesScreen(deps: UiDependencies, onBack: () -> Unit, ope
     val account by deps.accounts.active.collectAsState(null)
     val context = LocalContext.current
     val draftStore = remember(context.applicationContext) { TemplateDraftStore(context.applicationContext) }
-    // Direktori draf milik akun yang sudah tidak ada (mis. sign-out terjadi
-    // saat layar ini tidak terkomposisi) dibersihkan saat layar dibuka.
-    LaunchedEffect(draftStore) {
-        val keep = deps.accounts.accounts.first().map { it.id }.toSet()
-        withContext(Dispatchers.IO) { draftStore.cleanupOrphanAccounts(keep) }
-    }
+    // Do not sweep account directories using an asynchronous account-list
+    // snapshot: sign-in can change the list before deletion (#393). Confirmed
+    // Settings sign-out still cleans its own account; crash recovery remains
+    // a privacy-retention limitation until lifecycle and storage are coordinated.
     var search by rememberSaveable { mutableStateOf("") }
     var editor by rememberSaveable { mutableStateOf<String?>(null) }
     // Do not restore destructive consent without the exact observed template.

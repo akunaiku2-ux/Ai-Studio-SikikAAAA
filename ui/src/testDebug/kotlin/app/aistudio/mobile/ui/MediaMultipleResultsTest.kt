@@ -1,6 +1,7 @@
 package app.aistudio.mobile.ui
 
 import androidx.compose.ui.semantics.SemanticsProperties
+import androidx.compose.ui.test.ComposeTimeoutException
 import androidx.compose.ui.test.SemanticsMatcher
 import androidx.compose.ui.test.assert
 import androidx.compose.ui.test.assertCountEquals
@@ -61,13 +62,9 @@ class MediaMultipleResultsTest {
         compose.onNodeWithContentDescription(text(R.string.media_preview_numbered, 1)).assertExists()
         compose.onNodeWithContentDescription(text(R.string.media_preview_numbered, 2)).assertExists()
         compose.onNodeWithText(text(R.string.media_save_numbered, 2)).performScrollTo().assertIsEnabled().performClick()
-        // Issue #236: sinkronkan side-effect coroutine simpan secara eksplisit.
-        // Klik meluncurkan coroutine di rememberCoroutineScope (main looper
-        // Robolectric paused); waitForIdle memompanya secara deterministik
-        // sebelum polling kondisi. Timeout kondisi diperpanjang 10s -> 60s
-        // karena run CI penuh yang terbebani membuat waitUntil 10s kedaluwarsa
-        // walls-clock (ComposeTimeoutException) walau coroutine akhirnya jalan
-        // — kondisi & assertions tidak berubah/dilemahkan.
+        // Allow the Compose test harness to settle before checking the real
+        // side effect. A historical timeout remains under investigation (#236);
+        // a later pass does not establish whether timing or production caused it.
         compose.waitForIdle()
         compose.waitUntil(60_000) { saved.size == 1 }
         assertEquals(listOf(2.toByte()), saved)
@@ -102,16 +99,30 @@ class MediaMultipleResultsTest {
         compose.onNode(hasText(text(R.string.media_generate)) and hasClickAction()).performScrollTo().performClick()
         compose.waitUntil(10_000) { compose.onAllNodesWithText(text(R.string.media_save_numbered, 2)).fetchSemanticsNodes().isNotEmpty() }
         compose.onNodeWithText(text(R.string.media_save_numbered, 2)).performScrollTo().assertIsEnabled().performClick()
-        // Sinkronisasi yang sama seperti test di atas (Issue #236):
-        // pompa main looper dulu, lalu tunggu entry saveToGallery.
+        fun saveButtonStates(): String = runCatching {
+            (1..2).map { index ->
+                compose.onAllNodesWithText(text(R.string.media_save_numbered, index)).fetchSemanticsNodes()
+                    .map { node -> if (node.config.contains(SemanticsProperties.Disabled)) "disabled" else "enabled" }
+            }.toString()
+        }.getOrElse { "unavailable: ${it.javaClass.simpleName}" }
         compose.waitForIdle()
-        compose.waitUntil(60_000) { started.isCompleted }
+        try {
+            compose.waitUntil(60_000) { started.isCompleted }
+        } catch (timeout: ComposeTimeoutException) {
+            throw AssertionError("Save did not start; started=${started.isCompleted}, " +
+                "released=${release.isCompleted}, completed=${completed.size}, buttons=${saveButtonStates()}", timeout)
+        }
         compose.onNodeWithText(text(R.string.media_save_numbered, 1)).performScrollTo().assertIsNotEnabled()
         compose.onNodeWithText(text(R.string.media_save_numbered, 2)).performScrollTo().assertIsNotEnabled()
         assertEquals(emptyList<Byte>(), completed.toList())
         compose.runOnIdle { release.complete(Unit) }
         compose.waitForIdle()
-        compose.waitUntil(60_000) { completed.size == 1 }
+        try {
+            compose.waitUntil(60_000) { completed.size == 1 }
+        } catch (timeout: ComposeTimeoutException) {
+            throw AssertionError("Save did not complete; started=${started.isCompleted}, " +
+                "released=${release.isCompleted}, completed=${completed.size}, buttons=${saveButtonStates()}", timeout)
+        }
         compose.onNodeWithText(text(R.string.media_save_numbered, 2)).performScrollTo().assertIsEnabled()
         assertEquals(listOf(2.toByte()), completed.toList())
     }

@@ -183,6 +183,7 @@
     <string name="settings_sync_error">Sinkronisasi Drive gagal. Coba lagi.</string>
     <string name="settings_sign_out">Keluar</string>
     <string name="settings_sign_out_confirm">Keluar dari akun ini?</string>
+    <string name="settings_sign_out_draft_note">Aplikasi akan mencoba menghapus draf templat lokal setelah keluar. Jika aplikasi terhenti atau pembersihan gagal, draf dapat tetap berada di perangkat ini.</string>
     <string name="settings_diagnostics">Jalankan diagnostik</string>
     <string name="settings_diagnostics_empty">Tidak ada hasil diagnostik.</string>
     <string name="settings_accent">Warna aksen</string>
