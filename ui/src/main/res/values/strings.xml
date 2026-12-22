@@ -290,4 +290,5 @@
     <string name="catalog_components_progress_known">Progres terukur</string>
     <string name="catalog_components_progress_unknown">Progres belum diketahui</string>
     <string name="catalog_components_code">Contoh kode</string>
+    <string name="draft_cleanup_warning">Sebagian draf templat lokal mungkin masih tersimpan karena pembersihan setelah keluar gagal. Pemberitahuan ini tidak bertahan jika aplikasi berhenti.</string>
 </resources>
