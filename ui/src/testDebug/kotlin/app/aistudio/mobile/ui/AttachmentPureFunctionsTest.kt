@@ -41,8 +41,8 @@ class AttachmentPureFunctionsTest {
         assertArrayEquals(source, copied.toByteArray())
 
         val empty = ByteArrayOutputStream()
-        copyAttachmentBounded(ByteArrayInputStream(ByteArray()), empty, limit = 5)
-        assertArrayEquals(ByteArray(), empty.toByteArray())
+        copyAttachmentBounded(ByteArrayInputStream(byteArrayOf()), empty, limit = 5)
+        assertArrayEquals(byteArrayOf(), empty.toByteArray())
     }
 
     @Test fun boundedCopyRejectsOverflowAndNonPositiveLimit() {
