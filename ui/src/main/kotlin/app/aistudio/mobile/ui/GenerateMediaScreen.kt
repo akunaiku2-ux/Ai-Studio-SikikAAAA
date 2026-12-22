@@ -102,11 +102,14 @@ internal fun GenerateMediaScreen(deps: UiDependencies, onBack: () -> Unit) {
             StudioProgress(Modifier.fillMaxWidth(), fraction = progress)
             TextButton(onClick = { notice = R.string.media_cancelled; generation?.cancel() }) { Text(stringResource(R.string.stop_chat)) }
         } else Button(enabled = request != null && !saving, onClick = {
+            // Disabled state is applied on recomposition; reject queued actions now.
+            if (generation != null || saving) return@Button
             val task = request ?: return@Button
             notice = null
             results = emptyList()
             progress = null
             generation = scope.launch(start = kotlinx.coroutines.CoroutineStart.LAZY) {
+                val job = coroutineContext[Job]
                 try {
                     deps.media.generate(task).collect { event ->
                         coroutineContext.ensureActive()
@@ -119,7 +122,7 @@ internal fun GenerateMediaScreen(deps: UiDependencies, onBack: () -> Unit) {
                     if (results.isEmpty()) notice = R.string.media_no_results
                 } catch (e: CancellationException) { throw e }
                 catch (e: Exception) { coroutineContext.ensureActive(); notice = mediaGenerationErrorMessage(e) }
-                finally { generation = null }
+                finally { if (generation === job) generation = null }
             }
             generation?.start()
         }) { Text(stringResource(R.string.media_generate)) }
