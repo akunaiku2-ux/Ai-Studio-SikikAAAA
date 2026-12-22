@@ -54,8 +54,13 @@ class StyledAndCopyTest {
 
         // Hanya tautan web terluar yang menjadi anotasi; ftp tidak
         // diaktifkan dan tautan bersarang tidak membuat anotasi kedua.
-        val links = result.getLinkAnnotations(0, result.length).map { (it as LinkAnnotation.Url).url }
-        assertEquals(listOf("https://example.com/docs", "https://outer.example"), links)
+        val ranges = result.getLinkAnnotations(0, result.length)
+        assertEquals(
+            listOf("https://example.com/docs", "https://outer.example"),
+            ranges.map { (it.item as LinkAnnotation.Url).url },
+        )
+        assertEquals("dokumen", result.text.substring(ranges[0].start, ranges[0].end))
+        assertEquals("luar dalam", result.text.substring(ranges[1].start, ranges[1].end))
     }
 
     @Test fun tryClipboardCopySwallowsFailuresButRethrowsCancellation() {
