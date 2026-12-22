@@ -69,7 +69,8 @@ public fun AiStudioAppRoot(deps: UiDependencies) {
                 Surface(color = MaterialTheme.colorScheme.errorContainer) {
                     Row(Modifier.fillMaxWidth().safeDrawingPadding().padding(horizontal = 16.dp, vertical = 8.dp),
                         verticalAlignment = Alignment.CenterVertically) {
-                        Text(stringResource(R.string.draft_cleanup_warning), Modifier.weight(1f).politeStatus(),
+                        Text(stringResource(R.string.draft_cleanup_warning), Modifier.weight(1f).heightIn(max = 120.dp)
+                            .verticalScroll(rememberScrollState()).politeStatus(),
                             color = MaterialTheme.colorScheme.onErrorContainer)
                         TextButton(onClick = { DraftCleanupNotice.dismiss(observedNotice) }) {
                             Text(stringResource(R.string.close_view))

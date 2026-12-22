@@ -38,7 +38,8 @@ class DraftCleanupNoticeTest {
     }
 
     @Test fun warningAppearsAtRootAndCanBeDismissed() {
-        compose.setContent { AiStudioAppRoot(FakeUiDependencies(CatalogScenario.NORMAL)) }
+        val deps = FakeUiDependencies(CatalogScenario.NORMAL)
+        compose.setContent { AiStudioAppRoot(deps) }
         compose.runOnIdle { DraftCleanupNotice.report() }
         val warning = compose.onNodeWithText(text(R.string.draft_cleanup_warning))
         warning.assertIsDisplayed()
