@@ -138,13 +138,37 @@ class TemplateDraftSignOutTest {
         val accounts = object : AccountRepository by FakeUiDependencies(CatalogScenario.NORMAL).accounts {
             override suspend fun signOut(accountId: String) { signedOut = true }
         }
-        val failure = runCatching { signOutAndCleanTemplateDrafts(accounts, store, account) }.exceptionOrNull()
+        var notices = 0
+        val failure = runCatching { signOutAndCleanTemplateDrafts(accounts, store, account) { notices++ } }.exceptionOrNull()
+        assertEquals(1, notices)
         assertTrue(signedOut)
         assertTrue(failure is IllegalStateException)
         assertEquals(draft, existing.load(account, "x", 1))
         assertEquals(DraftWriteResult.REVOKED, existing.save(account, "x", 1, draft, lease = oldLease))
         assertNull(existing.refreshWriteLease(account, oldLease))
         assertNotNull(existing.acquireWriteLease(account))
+    }
+
+    @Test fun cleanupFailureIsReportedEvenAfterCallerCancellation() = runBlocking {
+        kotlinx.coroutines.supervisorScope {
+            val existing = TemplateDraftStore(context)
+            val store = TemplateDraftStore(context, removeAccountDirectory = { false })
+            val account = "cancelled-cleanup-failure"
+            assertEquals(DraftWriteResult.SAVED, existing.save(account, "x", 1, draft))
+            val entered = CompletableDeferred<Unit>()
+            val release = CompletableDeferred<Unit>()
+            val reported = CompletableDeferred<Unit>()
+            val accounts = object : AccountRepository by FakeUiDependencies(CatalogScenario.NORMAL).accounts {
+                override suspend fun signOut(accountId: String) { entered.complete(Unit); release.await() }
+            }
+            val job = async { signOutAndCleanTemplateDrafts(accounts, store, account) { reported.complete(Unit) } }
+            entered.await()
+            job.cancel()
+            release.complete(Unit)
+            job.join()
+            assertTrue(reported.isCompleted)
+            assertEquals(draft, existing.load(account, "x", 1))
+        }
     }
 
     @Test fun throwingDraftCleanupStillReleasesGateAndInvalidatesOldLease() = runBlocking {
@@ -156,7 +180,9 @@ class TemplateDraftSignOutTest {
         val accounts = object : AccountRepository by FakeUiDependencies(CatalogScenario.NORMAL).accounts {
             override suspend fun signOut(accountId: String) = Unit
         }
-        val failure = runCatching { signOutAndCleanTemplateDrafts(accounts, store, account) }.exceptionOrNull()
+        var notices = 0
+        val failure = runCatching { signOutAndCleanTemplateDrafts(accounts, store, account) { notices++ } }.exceptionOrNull()
+        assertEquals(1, notices)
         assertTrue(failure is java.io.IOException)
         assertEquals(draft, existing.load(account, "x", 1))
         assertEquals(DraftWriteResult.REVOKED, existing.save(account, "x", 1, draft, lease = oldLease))

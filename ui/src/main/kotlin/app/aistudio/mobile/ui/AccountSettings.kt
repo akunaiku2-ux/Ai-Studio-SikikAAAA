@@ -102,7 +102,7 @@ internal fun AccountSettings(deps: UiDependencies, account: Account?) {
         if (confirmSignOut) AlertDialog(onDismissRequest = { confirmSignOut = false },
             title = { Text(stringResource(R.string.settings_sign_out_confirm)) },
             text = { Text(stringResource(R.string.settings_sign_out_draft_note), Modifier.verticalScroll(rememberScrollState())) },
-            confirmButton = { TextButton(onClick = { confirmSignOut = false; act(null) { signOutAndCleanTemplateDrafts(deps.accounts, draftStore, account.id) } }) {
+            confirmButton = { TextButton(onClick = { confirmSignOut = false; act(null) { signOutAndCleanTemplateDrafts(deps.accounts, draftStore, account.id, DraftCleanupNotice::report) } }) {
                 Text(stringResource(R.string.settings_sign_out))
             } }, dismissButton = { TextButton(onClick = { confirmSignOut = false }) { Text(stringResource(R.string.close_view)) } })
     }
@@ -142,6 +142,7 @@ internal suspend fun signOutAndCleanTemplateDrafts(
     accounts: app.aistudio.mobile.contract.AccountRepository,
     drafts: TemplateDraftStore,
     accountId: String,
+    onCleanupFailure: () -> Unit = {},
 ) = withContext(NonCancellable) {
     withContext(Dispatchers.IO) { drafts.beginSignOut(accountId) }
     var signedOut = false
@@ -149,7 +150,12 @@ internal suspend fun signOutAndCleanTemplateDrafts(
         accounts.signOut(accountId)
         signedOut = true
     } finally {
-        val cleaned = withContext(Dispatchers.IO) { drafts.finishSignOut(accountId, signedOut) }
-        if (signedOut && !cleaned) throw IllegalStateException("Template draft cleanup failed")
+        try {
+            val cleaned = withContext(Dispatchers.IO) { drafts.finishSignOut(accountId, signedOut) }
+            if (signedOut && !cleaned) throw IllegalStateException("Template draft cleanup failed")
+        } catch (error: Exception) {
+            if (signedOut) onCleanupFailure()
+            throw error
+        }
     }
 }

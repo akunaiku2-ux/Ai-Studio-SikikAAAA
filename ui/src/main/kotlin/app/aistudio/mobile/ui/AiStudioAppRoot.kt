@@ -31,6 +31,7 @@ public fun AiStudioAppRoot(deps: UiDependencies) {
     val prefs by deps.preferences.ui.collectAsState(UiPreferences())
     val account by deps.accounts.active.collectAsState(null)
     val scope = rememberCoroutineScope()
+    val draftCleanupNotice by DraftCleanupNotice.current.collectAsState()
     var failed by remember(deps) { mutableStateOf(false) }
     val update: ((UiPreferences) -> UiPreferences) -> Unit = { transform ->
         scope.launch {
@@ -62,6 +63,22 @@ public fun AiStudioAppRoot(deps: UiDependencies) {
     val mediaHolder = key(account?.id) { rememberSaveableStateHolder() }
     BackHandler(enabled = destination != StudioDestination.CHAT) { destination = StudioDestination.CHAT }
     AiStudioTheme(prefs.themeMode.palette(), prefs.dynamicColor, prefs.accentId, prefs.reduceAnimations) {
+        Column(Modifier.fillMaxSize()) {
+            if (draftCleanupNotice != 0L) {
+                val observedNotice = draftCleanupNotice
+                Surface(color = MaterialTheme.colorScheme.errorContainer) {
+                    Row(Modifier.fillMaxWidth().safeDrawingPadding().padding(horizontal = 16.dp, vertical = 8.dp),
+                        verticalAlignment = Alignment.CenterVertically) {
+                        Text(stringResource(R.string.draft_cleanup_warning), Modifier.weight(1f).heightIn(max = 120.dp)
+                            .verticalScroll(rememberScrollState()).politeStatus(),
+                            color = MaterialTheme.colorScheme.onErrorContainer)
+                        TextButton(onClick = { DraftCleanupNotice.dismiss(observedNotice) }) {
+                            Text(stringResource(R.string.close_view))
+                        }
+                    }
+                }
+            }
+            Box(Modifier.weight(1f)) {
         when (destination) {
             StudioDestination.ARTIFACTS -> artifactSession?.let { session ->
                 ArtifactsScreen(deps, session) { destination = StudioDestination.CHAT }
@@ -114,6 +131,8 @@ public fun AiStudioAppRoot(deps: UiDependencies) {
                     HorizontalDivider()
                     ParameterGuide()
                 }
+            }
+        }
             }
         }
     }
