@@ -5,6 +5,7 @@ import app.aistudio.mobile.contract.Part
 import app.aistudio.mobile.contract.UploadEvent
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.NonCancellable
+import kotlinx.coroutines.cancel
 import kotlinx.coroutines.async
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
