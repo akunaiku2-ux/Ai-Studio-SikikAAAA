@@ -226,7 +226,10 @@ where
                     }
                     let mut accepted = offset.saturating_add(read_len as u64);
                     if let Some(reported) = reported_upload_offset(&headers)? {
-                        if reported < offset || reported > accepted || (is_last && reported != total_bytes) {
+                        if reported < offset
+                            || reported > accepted
+                            || (is_last && reported != total_bytes)
+                        {
                             return Err(CoreError::Parse {
                                 detail: "server reported inconsistent upload offset".to_owned(),
                             });
@@ -765,21 +768,24 @@ mod tests {
         for query_after_failure in [false, true] {
             let server = MockServer::start().await;
             let mut tmp = NamedTempFile::new().unwrap();
-            tmp.write_all(b"0123456789abcdef0123456789abcdefEXTRA123").unwrap();
+            tmp.write_all(b"0123456789abcdef0123456789abcdefEXTRA123")
+                .unwrap();
             tmp.flush().unwrap();
             Mock::given(method("POST"))
                 .and(path("/upload/v1beta/files"))
-                .respond_with(ResponseTemplate::new(200).insert_header(
-                    "x-goog-upload-url",
-                    "/upload-session/regression",
-                ))
+                .respond_with(
+                    ResponseTemplate::new(200)
+                        .insert_header("x-goog-upload-url", "/upload-session/regression"),
+                )
                 .expect(1)
                 .mount(&server)
                 .await;
             Mock::given(method("POST"))
                 .and(path("/upload-session/regression"))
                 .and(header("x-goog-upload-offset", "0"))
-                .respond_with(ResponseTemplate::new(200).insert_header("x-goog-upload-size-received", "16"))
+                .respond_with(
+                    ResponseTemplate::new(200).insert_header("x-goog-upload-size-received", "16"),
+                )
                 .expect(1)
                 .mount(&server)
                 .await;
@@ -799,9 +805,11 @@ mod tests {
                 Mock::given(method("POST"))
                     .and(path("/upload-session/regression"))
                     .and(header("x-goog-upload-command", "query"))
-                    .respond_with(ResponseTemplate::new(200)
-                        .insert_header("x-goog-upload-status", "active")
-                        .insert_header("x-goog-upload-size-received", "8"))
+                    .respond_with(
+                        ResponseTemplate::new(200)
+                            .insert_header("x-goog-upload-status", "active")
+                            .insert_header("x-goog-upload-size-received", "8"),
+                    )
                     .expect(1)
                     .mount(&server)
                     .await;
@@ -818,10 +826,14 @@ mod tests {
             )
             .await;
             assert!(matches!(result, Err(CoreError::Parse { .. })));
-            assert!(!events.iter().any(|e| matches!(e, FfiUploadEvent::Done { .. })));
+            assert!(!events
+                .iter()
+                .any(|e| matches!(e, FfiUploadEvent::Done { .. })));
             let requests = server.received_requests().await.unwrap();
             assert_eq!(requests.len(), if query_after_failure { 4 } else { 3 });
-            assert!(events.iter().any(|e| matches!(e, FfiUploadEvent::Progress { sent_bytes: 16, .. })));
+            assert!(events
+                .iter()
+                .any(|e| matches!(e, FfiUploadEvent::Progress { sent_bytes: 16, .. })));
         }
     }
 
