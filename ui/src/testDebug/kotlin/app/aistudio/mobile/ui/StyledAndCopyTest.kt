@@ -15,7 +15,6 @@ import org.junit.Test
 import org.junit.runner.RunWith
 import org.robolectric.RobolectricTestRunner
 import org.robolectric.RuntimeEnvironment
-import org.robolectric.Shadows
 import org.robolectric.annotation.Config
 
 @RunWith(RobolectricTestRunner::class)
@@ -72,7 +71,7 @@ class StyledAndCopyTest {
         val context = RuntimeEnvironment.getApplication()
         assertTrue(copyText(context, "label", "isi salinan"))
         val clipboard = context.getSystemService(ClipboardManager::class.java)!!
-        val clip = Shadows.shadowOf(clipboard).primaryClip!!
+        val clip = clipboard.primaryClip!!
         assertEquals("label", clip.description.label.toString())
         assertEquals("isi salinan", clip.getItemAt(0).coerceToText(context).toString())
     }
