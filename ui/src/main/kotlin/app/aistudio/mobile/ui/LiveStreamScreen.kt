@@ -194,6 +194,9 @@ private fun AccountLiveStreamScreen(deps: UiDependencies, onBack: () -> Unit) {
                 } else {
                     Text(stringResource(R.string.live_manual_note))
                     Button(enabled = activityJob == null, onClick = {
+                        // Ignore actions queued before the disabled state recomposes,
+                        // or from a channel whose connection is already closing.
+                        if (activityJob != null || session !== channel || connection?.isActive != true) return@Button
                         error = null
                         val ending = activityOpen
                         activityJob = scope.launch(start = kotlinx.coroutines.CoroutineStart.LAZY) {
@@ -217,6 +220,7 @@ private fun AccountLiveStreamScreen(deps: UiDependencies, onBack: () -> Unit) {
             Text(stringResource(it), Modifier.semantics { liveRegion = LiveRegionMode.Polite }, color = MaterialTheme.colorScheme.error)
         }
         if (!active) Button(enabled = chosen != null && requested == null, onClick = {
+            if (requested != null || connection != null) return@Button
             val model = chosen ?: return@Button
             val config = LiveConfig(model.id, voiceName = voice, affectiveDialog = affective, proactiveAudio = proactive,
                 withVideo = video, manualActivityDetection = manual)
@@ -234,6 +238,7 @@ private fun AccountLiveStreamScreen(deps: UiDependencies, onBack: () -> Unit) {
                 OutlinedTextField(draft, { draft = it }, Modifier.weight(1f), maxLines = 2,
                     label = { Text(stringResource(R.string.composer_hint)) })
                 Button(enabled = session != null && draft.isNotBlank() && sending == null, onClick = {
+                    if (sending != null || connection?.isActive != true || draft.isBlank()) return@Button
                     val channel = session ?: return@Button
                     val text = draft
                     sending = scope.launch(start = kotlinx.coroutines.CoroutineStart.LAZY) {
