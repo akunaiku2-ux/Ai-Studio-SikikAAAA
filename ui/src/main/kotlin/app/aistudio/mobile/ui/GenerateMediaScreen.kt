@@ -166,7 +166,7 @@ private fun MediaPreview(result: MediaEvent.Result, index: Int, multiple: Boolea
 
 @androidx.annotation.OptIn(androidx.media3.common.util.UnstableApi::class)
 @Composable
-private fun PlaybackPreview(result: MediaEvent.Result) {
+internal fun PlaybackPreview(result: MediaEvent.Result) {
     val context = LocalContext.current
     var file by remember(result) { mutableStateOf<File?>(null) }
     var failed by remember(result) { mutableStateOf(false) }

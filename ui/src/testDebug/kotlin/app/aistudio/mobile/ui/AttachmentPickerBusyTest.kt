@@ -13,6 +13,8 @@ import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
+import androidx.compose.ui.semantics.LiveRegionMode
+import androidx.compose.ui.semantics.SemanticsProperties
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.assertIsEnabled
 import androidx.compose.ui.test.assertIsNotEnabled
@@ -111,6 +113,37 @@ class AttachmentPickerBusyTest {
         compose.onNodeWithText("picker idle").assertIsDisplayed()
         compose.onNodeWithText(text(R.string.attachment_gallery)).assertIsEnabled()
         assertEquals(0, uploaded)
+    }
+
+    // Setelah recovery eksplisit, peringatan "picker lama masih menunggu"
+    // diumumkan sebagai polite live region agar pengguna TalkBack tahu
+    // jenis pemilih itu nonaktif sementara.
+    @Test fun abandonedPickerWarningIsAnnouncedAsPoliteLiveRegion() {
+        val registry = RecordingRegistry()
+        val owner = object : ActivityResultRegistryOwner { override val activityResultRegistry = registry }
+        var busy by mutableStateOf(false)
+        val deps = FakeUiDependencies(CatalogScenario.NORMAL)
+        val restoration = StateRestorationTester(compose)
+        restoration.setContent {
+            CompositionLocalProvider(LocalActivityResultRegistryOwner provides owner) {
+                AiStudioTheme(dynamicColor = false, reduceAnimations = true) {
+                    AttachmentPicker(deps.chats, enabled = true, onUploaded = {}, onBusy = { busy = it })
+                    Text(if (busy) "picker busy" else "picker idle")
+                }
+            }
+        }
+        compose.onNodeWithText(text(R.string.attachment_add)).performClick()
+        compose.onNodeWithText(text(R.string.attachment_gallery)).performClick()
+        compose.onNodeWithText("picker busy").assertIsDisplayed()
+        restoration.emulateSavedInstanceStateRestore()
+        compose.onNodeWithText(text(R.string.attachment_picker_recover)).performClick()
+        compose.onNodeWithText("picker idle").assertIsDisplayed()
+        val warning = compose.onNodeWithText(text(R.string.attachment_picker_waiting_old))
+        warning.assertIsDisplayed()
+        assertEquals(
+            LiveRegionMode.Polite,
+            warning.fetchSemanticsNode().config[SemanticsProperties.LiveRegion],
+        )
     }
 
     @Test fun restoredPendingPickerStillCompletesOnMatchingCallback() {
