@@ -226,7 +226,10 @@ where
                     }
                     let mut accepted = offset.saturating_add(read_len as u64);
                     if let Some(reported) = reported_upload_offset(&headers)? {
-                        if reported > accepted || (is_last && reported != total_bytes) {
+                        if reported < offset
+                            || reported > accepted
+                            || (is_last && reported != total_bytes)
+                        {
                             return Err(CoreError::Parse {
                                 detail: "server reported inconsistent upload offset".to_owned(),
                             });
@@ -279,21 +282,16 @@ where
                             break (server_offset, body.unwrap_or_default(), true);
                         }
                         Ok(QueryUploadState::Active(server_offset)) => {
-                            if server_offset > offset.saturating_add(read_len as u64) {
+                            if server_offset < offset
+                                || server_offset > offset.saturating_add(read_len as u64)
+                            {
                                 return Err(CoreError::Parse {
-                                    detail: "server reported upload offset beyond the sent chunk"
+                                    detail: "server reported upload offset outside the sent chunk"
                                         .to_owned(),
                                 });
                             }
                             if server_offset != offset {
-                                if server_offset > offset {
-                                    stalled_resumes = 0;
-                                } else {
-                                    stalled_resumes += 1;
-                                    if stalled_resumes > max_stalled_resumes {
-                                        return Err(err);
-                                    }
-                                }
+                                stalled_resumes = 0;
                                 file.seek(SeekFrom::Start(server_offset))
                                     .await
                                     .map_err(|e| CoreError::Internal {
@@ -762,6 +760,80 @@ mod tests {
             assert!(!events
                 .iter()
                 .any(|event| matches!(event, FfiUploadEvent::Done { .. })));
+        }
+    }
+
+    #[tokio::test]
+    async fn upload_rejects_offset_regression_after_confirmed_progress() {
+        for query_after_failure in [false, true] {
+            let server = MockServer::start().await;
+            let mut tmp = NamedTempFile::new().unwrap();
+            tmp.write_all(b"0123456789abcdef0123456789abcdefEXTRA123")
+                .unwrap();
+            tmp.flush().unwrap();
+            Mock::given(method("POST"))
+                .and(path("/upload/v1beta/files"))
+                .respond_with(
+                    ResponseTemplate::new(200)
+                        .insert_header("x-goog-upload-url", "/upload-session/regression"),
+                )
+                .expect(1)
+                .mount(&server)
+                .await;
+            Mock::given(method("POST"))
+                .and(path("/upload-session/regression"))
+                .and(header("x-goog-upload-offset", "0"))
+                .respond_with(
+                    ResponseTemplate::new(200).insert_header("x-goog-upload-size-received", "16"),
+                )
+                .expect(1)
+                .mount(&server)
+                .await;
+            let second = if query_after_failure {
+                ResponseTemplate::new(503)
+            } else {
+                ResponseTemplate::new(200).insert_header("x-goog-upload-size-received", "8")
+            };
+            Mock::given(method("POST"))
+                .and(path("/upload-session/regression"))
+                .and(header("x-goog-upload-offset", "16"))
+                .respond_with(second)
+                .expect(1)
+                .mount(&server)
+                .await;
+            if query_after_failure {
+                Mock::given(method("POST"))
+                    .and(path("/upload-session/regression"))
+                    .and(header("x-goog-upload-command", "query"))
+                    .respond_with(
+                        ResponseTemplate::new(200)
+                            .insert_header("x-goog-upload-status", "active")
+                            .insert_header("x-goog-upload-size-received", "8"),
+                    )
+                    .expect(1)
+                    .mount(&server)
+                    .await;
+            }
+            let mut events = Vec::new();
+            let result = upload_file(
+                &mock_gemini(&server.uri()),
+                &auth(),
+                tmp.path().to_str().unwrap(),
+                "text/plain",
+                "demo.txt",
+                &CancelToken::new(),
+                |event| events.push(event),
+            )
+            .await;
+            assert!(matches!(result, Err(CoreError::Parse { .. })));
+            assert!(!events
+                .iter()
+                .any(|e| matches!(e, FfiUploadEvent::Done { .. })));
+            let requests = server.received_requests().await.unwrap();
+            assert_eq!(requests.len(), if query_after_failure { 4 } else { 3 });
+            assert!(events
+                .iter()
+                .any(|e| matches!(e, FfiUploadEvent::Progress { sent_bytes: 16, .. })));
         }
     }
 
