@@ -136,14 +136,7 @@ where
             .ok_or_else(|| CoreError::Parse {
                 detail: "missing X-Goog-Upload-URL header in upload session response".to_owned(),
             })?;
-        let base = url::Url::parse(&start_url).map_err(|e| CoreError::Network {
-            detail: format!("invalid upload start URL: {e}"),
-        })?;
-        base.join(raw_upload_url)
-            .map(String::from)
-            .map_err(|e| CoreError::Parse {
-                detail: format!("invalid X-Goog-Upload-URL header: {e}"),
-            })
+        resolve_upload_url(&start_url, raw_upload_url)
     }?;
 
     on_event(FfiUploadEvent::Progress {
@@ -509,6 +502,27 @@ async fn query_upload_offset(
     }
 }
 
+// Cross-origin upload hosts may be legitimate; reject transport downgrade without
+// assuming that the session endpoint shares the API host.
+fn resolve_upload_url(start_url: &str, raw_upload_url: &str) -> CoreResult<String> {
+    let base = url::Url::parse(start_url).map_err(|_| CoreError::Network {
+        detail: "invalid upload start URL".to_owned(),
+    })?;
+    let upload = base.join(raw_upload_url).map_err(|_| CoreError::Parse {
+        detail: "invalid X-Goog-Upload-URL header".to_owned(),
+    })?;
+    if !matches!(upload.scheme(), "http" | "https")
+        || (base.scheme() == "https" && upload.scheme() != "https")
+        || !upload.username().is_empty()
+        || upload.password().is_some()
+    {
+        return Err(CoreError::Parse {
+            detail: "unsafe upload session URL".to_owned(),
+        });
+    }
+    Ok(upload.into())
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -517,6 +531,65 @@ mod tests {
     use tempfile::NamedTempFile;
     use wiremock::matchers::{header, headers, method, path};
     use wiremock::{Mock, MockServer, ResponseTemplate};
+
+    #[test]
+    fn upload_url_rejects_downgrade_and_embedded_credentials() {
+        let base = "https://api.example.test/upload/v1beta/files";
+        for raw in [
+            "http://upload.example.test/session?token=private-value",
+            "ftp://upload.example.test/session",
+            "https://user:password@upload.example.test/session",
+        ] {
+            let err = resolve_upload_url(base, raw).unwrap_err();
+            assert!(matches!(err, CoreError::Parse { .. }));
+            assert!(!err.to_string().contains("private-value"));
+            assert!(!err.to_string().contains("password"));
+        }
+        assert_eq!(
+            resolve_upload_url(base, "https://other.example.test/session?x=opaque").unwrap(),
+            "https://other.example.test/session?x=opaque"
+        );
+        assert_eq!(
+            resolve_upload_url(base, "/session").unwrap(),
+            "https://api.example.test/session"
+        );
+        assert_eq!(
+            resolve_upload_url("http://localhost/upload", "/session").unwrap(),
+            "http://localhost/session"
+        );
+    }
+
+    #[tokio::test]
+    async fn unsafe_session_url_fails_before_uploading_bytes() {
+        let server = MockServer::start().await;
+        let client = mock_gemini(&server.uri());
+        let mut tmp = NamedTempFile::new().unwrap();
+        tmp.write_all(b"private content").unwrap();
+        tmp.flush().unwrap();
+        Mock::given(method("POST"))
+            .and(path("/upload/v1beta/files"))
+            .respond_with(ResponseTemplate::new(200).insert_header(
+                "x-goog-upload-url",
+                "ftp://upload.example.test/session?token=private-value",
+            ))
+            .expect(1)
+            .mount(&server)
+            .await;
+        let mut events = Vec::new();
+        let result = upload_file(
+            &client,
+            &auth(),
+            tmp.path().to_str().unwrap(),
+            "text/plain",
+            "demo.txt",
+            &CancelToken::new(),
+            |event| events.push(event),
+        )
+        .await;
+        assert!(matches!(result, Err(CoreError::Parse { .. })));
+        assert!(events.is_empty());
+        assert_eq!(server.received_requests().await.unwrap().len(), 1);
+    }
 
     #[tokio::test]
     async fn upload_session_start_is_not_replayed_after_server_error() {

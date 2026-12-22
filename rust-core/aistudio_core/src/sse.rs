@@ -49,7 +49,10 @@ impl SseParser {
     /// Returns `true` if bytes from an unfinished non-comment line or an undispatched event are
     /// still buffered (for example, when transport EOF occurs mid-event).
     pub fn has_incomplete_frame(&self) -> bool {
-        self.buf.first().is_some_and(|&b| b != b':') || self.has_data || self.has_event
+        self.buf.first().is_some_and(|&b| b != b':')
+            || self.has_data
+            || self.has_event
+            || self.pending_id.is_some()
     }
 
     pub fn push(&mut self, chunk: &[u8]) -> CoreResult<Vec<SseEvent>> {
@@ -79,7 +82,8 @@ impl SseParser {
         for &b in chunk {
             if !self.started {
                 self.buf.push(b);
-                if self.buf.len() < 3 {
+                const UTF8_BOM: &[u8] = &[0xEF, 0xBB, 0xBF];
+                if self.buf.len() < UTF8_BOM.len() && UTF8_BOM.starts_with(&self.buf) {
                     continue;
                 }
                 self.started = true;
@@ -378,6 +382,27 @@ mod tests {
     }
 
     #[test]
+    fn short_clean_prefixes_do_not_look_like_incomplete_frames() {
+        for payload in [b"\n".as_slice(), b"\n\n", b":\n", b"\r\n"] {
+            for split in 0..=payload.len() {
+                let mut parser = SseParser::new();
+                assert!(parser.push(&payload[..split]).unwrap().is_empty());
+                assert!(parser.push(&payload[split..]).unwrap().is_empty());
+                assert!(
+                    !parser.has_incomplete_frame(),
+                    "payload={payload:?}, split={split}"
+                );
+                assert!(parser.finish().unwrap().is_empty());
+            }
+        }
+        for payload in [b"\xef".as_slice(), b"\xef\xbb"] {
+            let mut parser = SseParser::new();
+            assert!(parser.push(payload).unwrap().is_empty());
+            assert!(parser.has_incomplete_frame());
+        }
+    }
+
+    #[test]
     fn resume_cursor_advances_only_on_complete_frame() {
         let mut parser = SseParser::new();
         let first = parser.push(b"id: e1\ndata: first\n\n").unwrap();
@@ -395,10 +420,14 @@ mod tests {
 
         let mut parser = SseParser::new();
         assert!(parser.push(b"id: heartbeat\n").unwrap().is_empty());
+        assert!(parser.has_incomplete_frame());
         assert_eq!(parser.last_event_id(), None);
         assert!(parser.push(b"\n").unwrap().is_empty());
         assert_eq!(parser.last_event_id(), Some("heartbeat"));
-        assert!(parser.push(b"id:\n\n").unwrap().is_empty());
+        assert!(!parser.has_incomplete_frame());
+        assert!(parser.push(b"id:\n").unwrap().is_empty());
+        assert!(parser.has_incomplete_frame());
+        assert!(parser.push(b"\n").unwrap().is_empty());
         assert_eq!(parser.last_event_id(), Some(""));
     }
 

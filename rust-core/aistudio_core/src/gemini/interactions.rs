@@ -2673,6 +2673,10 @@ mod tests {
                 Some("INCOMPLETE"),
             ),
             ("data: {\"event_type\":\"step.delta\"", None),
+            ("id: pending\n", None),
+            ("id:\n", None),
+            ("\n\n", Some("INCOMPLETE")),
+            (":\n", Some("INCOMPLETE")),
         ];
         for (body, expected) in cases {
             let s = MockServer::start().await;
