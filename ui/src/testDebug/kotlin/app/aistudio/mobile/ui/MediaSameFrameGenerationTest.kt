@@ -1,6 +1,8 @@
 package app.aistudio.mobile.ui
 
 import androidx.compose.ui.semantics.SemanticsActions
+import androidx.compose.ui.test.hasClickAction
+import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.junit4.createComposeRule
 import androidx.compose.ui.test.onAllNodesWithText
 import androidx.compose.ui.test.onNodeWithText
@@ -56,7 +58,7 @@ class MediaSameFrameGenerationTest {
         try {
             compose.onNodeWithText("Gambar Demo").performScrollTo().performClick()
             compose.onNodeWithText(text(R.string.composer_hint)).performScrollTo().performTextInput("Contoh")
-            val generate = requireNotNull(compose.onNodeWithText(text(R.string.media_generate))
+            val generate = requireNotNull(compose.onNode(hasText(text(R.string.media_generate)) and hasClickAction())
                 .performScrollTo().fetchSemanticsNode().config[SemanticsActions.OnClick].action)
             compose.runOnIdle { assertTrue(generate()); assertTrue(generate()) }
             compose.waitUntil(10_000) { requests.isNotEmpty() }
