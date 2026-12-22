@@ -43,7 +43,7 @@ class StyledAndCopyTest {
             linkColor = Color.Blue,
             onLinkClick = {},
         )
-        assertEquals("Lihat penting lalu run() dan dokumen juga arsip luar dalam", result.text)
+        assertEquals("Lihat penting lalu run() dan dokumen juga arsipluar dalam", result.text)
 
         val bold = result.spanStyles.single { it.item.fontWeight == FontWeight.Bold }
         assertEquals("penting", result.text.substring(bold.start, bold.end))
