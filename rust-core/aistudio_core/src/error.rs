@@ -381,6 +381,12 @@ pub fn sanitize_error_text(input: &str) -> String {
     for needle in [
         "x-goog-api-key=",
         "access_token=",
+        "refresh_token=",
+        "id_token=",
+        "client_secret=",
+        "session_token=",
+        "upload_token=",
+        "api-key=",
         "api_key=",
         "apikey=",
         "key=",
@@ -388,7 +394,8 @@ pub fn sanitize_error_text(input: &str) -> String {
         s = redact_param_value(&s, needle);
     }
     s = redact_header_value(&s, "x-goog-api-key:");
-    redact_bearer_token(&s)
+    s = redact_bearer_token(&s);
+    redact_google_api_keys(&s)
 }
 
 const REDACTED_MARKER: &str = "[REDACTED]";
@@ -526,6 +533,31 @@ fn redact_bearer_token(input: &str) -> String {
                 out.push_str(REDACTED_MARKER);
             }
             cursor = prefix_end + ws_len + end;
+        }
+    }
+    out.push_str(&input[cursor..]);
+    out
+}
+
+fn redact_google_api_keys(input: &str) -> String {
+    const PREFIX: &str = "AIza";
+    let mut out = String::with_capacity(input.len());
+    let mut cursor = 0;
+    while let Some(rel) = input[cursor..].find(PREFIX) {
+        let start = cursor + rel;
+        let after_prefix = &input[start + PREFIX.len()..];
+        let tail_len = after_prefix
+            .bytes()
+            .take_while(|b| b.is_ascii_alphanumeric() || *b == b'-' || *b == b'_')
+            .count();
+        if is_key_boundary(input, start) && tail_len >= 20 {
+            out.push_str(&input[cursor..start]);
+            out.push_str(REDACTED_MARKER);
+            cursor = start + PREFIX.len() + tail_len;
+        } else {
+            let next = start + PREFIX.len();
+            out.push_str(&input[cursor..next]);
+            cursor = next;
         }
     }
     out.push_str(&input[cursor..]);
@@ -856,5 +888,29 @@ mod tests {
             CoreError::from_api_error_value(&unauth, "fb"),
             CoreError::Unauthorized { .. }
         ));
+    }
+
+    #[test]
+    fn redacts_bare_api_keys_and_extra_token_params() {
+        let bare = "invalid API key AIzaSyD_example_1234567890abcdef. Please check.";
+        assert_eq!(
+            sanitize_error_text(bare),
+            "invalid API key [REDACTED]. Please check."
+        );
+        let embedded = "prefixAIzaSyD_example_1234567890abcdef";
+        assert_eq!(sanitize_error_text(embedded), embedded);
+        let short = "AIzaShort1234";
+        assert_eq!(sanitize_error_text(short), short);
+        let params = concat!(
+            "refresh_token=rt1 client_secret=cs2 id_token=it3 ",
+            "api-key=ak4 session_token=st5 upload_token=ut6",
+        );
+        assert_eq!(
+            sanitize_error_text(params),
+            concat!(
+                "refresh_token=[REDACTED] client_secret=[REDACTED] id_token=[REDACTED] ",
+                "api-key=[REDACTED] session_token=[REDACTED] upload_token=[REDACTED]",
+            )
+        );
     }
 }

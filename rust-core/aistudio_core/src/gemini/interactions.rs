@@ -233,14 +233,12 @@ where
             }
             chunk = tokio::time::timeout(chunk_timeout, resp.chunk()) => chunk,
         };
+        let can_resume = terminal_status.is_none() && !saw_done;
         let (bytes, interruption) = match next {
             Ok(Ok(Some(b))) => (Some(b), None),
-            Ok(Ok(None)) => (None, Some((terminal_status.is_none() && !saw_done, None))),
-            Err(_) => (
-                None,
-                Some((terminal_status.is_none(), Some(CoreError::Timeout))),
-            ),
-            Ok(Err(err)) => (None, Some((true, Some(CoreError::from_reqwest(err))))),
+            Ok(Ok(None)) => (None, Some((can_resume, None))),
+            Err(_) => (None, Some((can_resume, Some(CoreError::Timeout)))),
+            Ok(Err(err)) => (None, Some((can_resume, Some(CoreError::from_reqwest(err))))),
         };
         let Some(bytes) = bytes else {
             if finished {
@@ -2699,6 +2697,62 @@ mod tests {
                 }
                 None => assert!(matches!(res, Err(CoreError::Network { .. }))),
             }
+        }
+    }
+
+    #[tokio::test]
+    async fn stream_does_not_resume_after_done_or_terminal_status() {
+        use std::sync::atomic::{AtomicUsize, Ordering};
+        use tokio::io::{AsyncReadExt, AsyncWriteExt};
+        use tokio::net::TcpListener;
+
+        let cases = [
+            concat!(
+                "id: e1\ndata: {\"event_type\":\"interaction.created\",",
+                "\"interaction\":{\"id\":\"int-done\"}}\n\n",
+                "id: e2\ndata: [DONE]\n\n",
+            ),
+            concat!(
+                "id: e1\ndata: {\"event_type\":\"interaction.created\",",
+                "\"interaction\":{\"id\":\"int-term\"}}\n\n",
+                "id: e2\ndata: {\"event_type\":\"interaction.status_update\",",
+                "\"status\":\"incomplete\"}\n\n",
+            ),
+        ];
+
+        for body in cases {
+            let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
+            let addr = listener.local_addr().unwrap();
+            let hits = Arc::new(AtomicUsize::new(0));
+            let hits_srv = Arc::clone(&hits);
+            let body_owned = body.to_owned();
+            let server = tokio::spawn(async move {
+                while let Ok((mut sock, _)) = listener.accept().await {
+                    hits_srv.fetch_add(1, Ordering::SeqCst);
+                    let mut buf = [0u8; 4096];
+                    let _ = sock.read(&mut buf).await;
+                    let head = format!(
+                        "HTTP/1.1 200 OK\r\ncontent-type: text/event-stream\r\n\
+                         content-length: {}\r\nconnection: close\r\n\r\n",
+                        body_owned.len() + 32
+                    );
+                    let _ = sock.write_all(head.as_bytes()).await;
+                    let _ = sock.write_all(body_owned.as_bytes()).await;
+                    let _ = sock.flush().await;
+                    let _ = sock.shutdown().await;
+                }
+            });
+
+            let client = mock_gemini(&format!("http://{addr}"));
+            let req = FfiGenerateRequest {
+                model: "gemini-4-neon".to_owned(),
+                use_interactions_api: true,
+                ..FfiGenerateRequest::default()
+            };
+            let res = stream_generate(&client, &auth(), &req, &CancelToken::new(), |_| {}).await;
+            assert!(matches!(res, Err(CoreError::Network { .. })), "res={res:?}");
+            assert_eq!(hits.load(Ordering::SeqCst), 1);
+            server.abort();
         }
     }
 }
