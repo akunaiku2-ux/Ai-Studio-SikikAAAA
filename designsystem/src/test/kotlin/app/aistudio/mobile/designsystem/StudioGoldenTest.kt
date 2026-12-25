@@ -31,9 +31,9 @@ import org.robolectric.annotation.GraphicsMode
 class StudioGoldenTest {
     @get:Rule val compose = createComposeRule()
 
-    private fun verify(palette: StudioPalette) {
+    private fun verify(palette: StudioPalette, accentId: String = "default", suffix: String = "") {
         compose.setContent {
-            AiStudioTheme(palette = palette, dynamicColor = false, reduceAnimations = true) {
+            AiStudioTheme(palette = palette, accentId = accentId, dynamicColor = false, reduceAnimations = true) {
                 Surface(Modifier.width(240.dp).testTag("golden"), color = MaterialTheme.colorScheme.surface) {
                     Column(Modifier.padding(16.dp)) {
                         Text("Studio", style = MaterialTheme.typography.titleLarge)
@@ -42,7 +42,7 @@ class StudioGoldenTest {
                 }
             }
         }
-        val name = palette.name.lowercase() + ".png"
+        val name = palette.name.lowercase() + suffix + ".png"
         val expectedFile = File("src/test/golden", name)
         assertTrue("Missing committed golden: $expectedFile", expectedFile.isFile)
         val actualFile = File("build/golden-actual", name)
@@ -78,4 +78,12 @@ class StudioGoldenTest {
     @Test fun dark() = verify(StudioPalette.DARK)
     @Test fun dusk() = verify(StudioPalette.DUSK)
     @Test fun oled() = verify(StudioPalette.OLED)
+
+    // Baseline aksen ochre direkam lewat CI (commit "Rekam baseline golden
+    // aksen ochre dari CI") dan ditinjau visual sebelum dikunci ketat di sini.
+    @Test fun lightOchre() = verify(StudioPalette.LIGHT, accentId = "ochre", suffix = "-ochre")
+    @Test fun darkOchre() = verify(StudioPalette.DARK, accentId = "ochre", suffix = "-ochre")
+    @Test fun duskOchre() = verify(StudioPalette.DUSK, accentId = "ochre", suffix = "-ochre")
+    @Test fun oledOchre() = verify(StudioPalette.OLED, accentId = "ochre", suffix = "-ochre")
+    @Test fun systemOchre() = verify(StudioPalette.SYSTEM, accentId = "ochre", suffix = "-ochre")
 }
