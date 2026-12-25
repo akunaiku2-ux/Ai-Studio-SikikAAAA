@@ -14,12 +14,12 @@
 - [x] Nonaktifkan replay otomatis POST Interactions/media (#235) dan `generateContent`/pembukaan stream (#240), dengan tes mock.
 - [x] Hapus URL dari galat transport reqwest untuk mencegah kebocoran query sesi pada pesan (#251).
 - [x] Redaksi URL HTTP(S) utuh di pesan error server termasuk path/query (#270).
-- [ ] Audit URL sesi unggah lintas origin dan rahasia pada body error di luar URL/pola dikenal; aturan same-origin yang tidak terverifikasi tidak digabung.
+- [ ] Audit URL sesi unggah lintas origin dan rahasia pada body error di luar URL/pola dikenal; aturan same-origin yang tidak terverifikasi tidak digabung. _(Patch lokal menunggu CI GitHub Actions: perluasan redaksi `refresh_token=`/`id_token=`/`client_secret=`/`session_token=`/`upload_token=`/`api-key=` dan token `AIza...` telanjang di `error.rs`.)_
 - [x] Hindari retry otomatis start sesi upload resumable (#260); jangan replay bila query offset ambigu dan dukung pembatalan query (#275).
 - [x] Validasi offset respons dan status query, tolak offset melebihi chunk atau finalisasi dengan offset eksplisit yang tidak sesuai (#305); respons final tanpa header offset masih diterima berdasarkan status final.
 - [x] Hindari cursor resume dari ID SSE pada frame belum lengkap dan uji pemulihan Interactions (#291).
 - [x] Jaga urutan frame ID SSE/JSON dan reset SSE ID kosong (#299); nonaktifkan resume dari cursor lama setelah event tanpa ID untuk menghindari replay (#314).
-- [ ] Audit seluruh perilaku resume/retry endpoint lain dan batas `last_resumed_event_id`; verifikasi layanan nyata tetap belum dilakukan.
+- [ ] Audit seluruh perilaku resume/retry endpoint lain dan batas `last_resumed_event_id`; verifikasi layanan nyata tetap belum dilakukan. _(Patch lokal menunggu CI GitHub Actions: `interactions.rs` kini memakai `can_resume = terminal_status.is_none() && !saw_done` pada error transport dan timeout; inventaris call-site retry POST/GET telah diverifikasi tanpa replay otomatis pada create/generate/media.)_
 - [x] Catat hasil CI release main dan ukuran/ABI `.so` pada baseline kode Rust `6c7dc24`, termasuk kegagalan awal dan rerun (lihat `SIZE.md`).
 - [ ] Periksa ulang CI/ukuran pada baseline final, ukuran ZIP/AAR/APK terkini dan semua butir C.5; pembuktian pada `6c7dc24` belum mencakup perangkat nyata.
 - [ ] Verifikasi Live nyata dan perangkat di Issue #176 bila tersedia; jangan menutup berdasarkan mock.
