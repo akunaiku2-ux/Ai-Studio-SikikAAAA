@@ -772,6 +772,18 @@ mod tests {
                 .await;
             assert!(matches!(result, Err(CoreError::BadRequest { .. })));
         }
+        let raw_indexed = json!({"chunkedPrompt": {"chunks": [
+            {"role": "user", "text": "first", "future": "one"},
+            {"role": "model", "text": "second", "future": "two"}
+        ]}});
+        let mut moved = codec::parse_prompt_json(&raw_indexed.to_string()).unwrap();
+        moved.chunks.swap(0, 1);
+        for id in [None, Some("existing")] {
+            let result = client
+                .write_prompt(&auth(), id, "folder", "test.json", &moved)
+                .await;
+            assert!(matches!(result, Err(CoreError::BadRequest { .. })));
+        }
         assert!(server.received_requests().await.unwrap().is_empty());
 
         for (verb, route) in [
@@ -803,6 +815,7 @@ mod tests {
             let text = body.find("futureText").unwrap();
             assert!(future < text);
             assert!(!body.contains("_rawChunks"));
+            assert!(!body.contains("_chunkBaselines"));
         }
     }
 
