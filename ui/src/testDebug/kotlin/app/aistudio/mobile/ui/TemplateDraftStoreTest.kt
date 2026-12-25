@@ -28,6 +28,38 @@ class TemplateDraftStoreTest {
         File(context.filesDir, "template-drafts").deleteRecursively()
     }
 
+    @Test fun savedEditorRevokesOnlyItsOwnWritesAndPreservesAnotherEditor() {
+        val first = TemplateDraftWriter()
+        val second = TemplateDraftWriter()
+        val otherStore = TemplateDraftStore(context)
+        val newer = draft.copy(title = "other editor")
+        assertEquals(DraftWriteResult.SAVED, store.save("race", "tpl", 7, draft, writer = first))
+        assertEquals(DraftWriteResult.SAVED, otherStore.save("race", "tpl", 7, newer, writer = second))
+        store.finishSavedEditor("race", "tpl", 7, first)
+        assertEquals(newer, store.load("race", "tpl", 7))
+        assertEquals(DraftWriteResult.REVOKED, otherStore.save("race", "tpl", 7, draft, writer = first))
+        assertEquals(newer, store.load("race", "tpl", 7))
+    }
+
+    @Test fun savedEditorRemovesItsOwnSnapshotWithoutBlockingOtherPendingWriter() {
+        val first = TemplateDraftWriter()
+        val second = TemplateDraftWriter()
+        assertEquals(DraftWriteResult.SAVED, store.save("race2", "tpl", 7, draft, writer = first))
+        val stamp = store.newWriteStamp()
+        store.finishSavedEditor("race2", "tpl", 7, first)
+        assertNull(store.load("race2", "tpl", 7))
+        val pending = draft.copy(title = "other")
+        assertEquals(DraftWriteResult.SAVED, store.save("race2", "tpl", 7, pending, writeStamp = stamp, writer = second))
+        assertEquals(pending, store.load("race2", "tpl", 7))
+        assertEquals(DraftWriteResult.REVOKED, store.save("race2", "tpl", 7, draft, writer = first))
+    }
+
+    @Test fun savedEditorRetainsUnownedLegacySnapshot() {
+        assertEquals(DraftWriteResult.SAVED, store.save("legacy-save", "tpl", 7, draft))
+        store.finishSavedEditor("legacy-save", "tpl", 7, TemplateDraftWriter())
+        assertEquals(draft, store.load("legacy-save", "tpl", 7))
+    }
+
     @Test fun largeDraftRoundTripsOnlyForOwningAccountAndRevision() {
         store.save("acc-a", "tpl-1", 7, draft)
         assertEquals(draft, store.load("acc-a", "tpl-1", 7))
