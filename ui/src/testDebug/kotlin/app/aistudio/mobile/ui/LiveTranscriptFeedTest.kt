@@ -95,7 +95,7 @@ class LiveTranscriptFeedTest {
         compose.onNodeWithText(text(26)).assertIsDisplayed()
     }
 
-    @Test fun rotaryNavigationPausesFollowingUntilJump() {
+    @Test fun rotaryNavigationPausesAndResumesFollowing() {
         val app = RuntimeEnvironment.getApplication()
         fun text(i: Int) = app.getString(R.string.live_model_line, "Line $i")
         fun line(i: Int) = LiveEvent.Transcript("Line $i", fromUser = false)
@@ -109,8 +109,14 @@ class LiveTranscriptFeedTest {
         compose.onNodeWithText(jump).assertIsDisplayed()
         compose.runOnIdle { lines = lines + line(26) }
         compose.onAllNodesWithText(text(26)).assertCountEquals(0)
-        compose.onNodeWithText(jump).performClick()
+        repeat(3) {
+            feed.performRotaryScrollInput { rotateToScrollVertically(160f) }
+            compose.waitForIdle()
+        }
         compose.onNodeWithText(text(26)).assertIsDisplayed()
+        compose.onNodeWithText(jump).assertDoesNotExist()
+        compose.runOnIdle { lines = lines + line(27) }
+        compose.onNodeWithText(text(27)).assertIsDisplayed()
     }
 
     @Test fun keyboardPageUpPausesFollowingUntilJump() {

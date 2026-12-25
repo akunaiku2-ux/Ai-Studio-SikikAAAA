@@ -12,6 +12,8 @@ import androidx.compose.ui.input.key.KeyEventType
 import androidx.compose.ui.input.key.key
 import androidx.compose.ui.input.key.onKeyEvent
 import androidx.compose.ui.input.key.type
+import androidx.compose.ui.input.rotary.onRotaryScrollEvent
+import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.semantics.SemanticsActions
 import androidx.compose.ui.semantics.SemanticsProperties
 import androidx.compose.ui.test.assertCountEquals
@@ -176,6 +178,45 @@ class ChatScrollTest {
         compose.onNodeWithText(jump).assertDoesNotExist()
         compose.runOnIdle { messages.value = messages.value + line(27) }
         compose.onNodeWithText("Reply 27").assertIsDisplayed()
+    }
+
+    @Test fun focusedDescendantReceivesItsOwnRotaryEvent() {
+        var received = false
+        var followChanged = false
+        compose.setContent {
+            val state = rememberLazyListState()
+            LazyColumn(Modifier.size(320.dp, 240.dp)
+                .timelineKeyboardNavigation(state, "Timeline") { followChanged = true }, state = state) {
+                item {
+                    Button(onClick = {}, modifier = Modifier.onRotaryScrollEvent {
+                        received = true
+                        true
+                    }) { Text("Rotary child") }
+                }
+            }
+        }
+        val child = compose.onNodeWithText("Rotary child")
+        child.performSemanticsAction(SemanticsActions.RequestFocus)
+        child.performRotaryScrollInput { rotateToScrollVertically(-100f) }
+        compose.runOnIdle { assertTrue(received); assertEquals(false, followChanged) }
+    }
+
+    @Test fun rotaryAtTimelineBoundaryCanPropagateToParent() {
+        var received = false
+        var followChanged = false
+        compose.setContent {
+            val state = rememberLazyListState()
+            Box(Modifier.size(320.dp, 240.dp).onRotaryScrollEvent { received = true; true }) {
+                LazyColumn(Modifier.size(320.dp, 240.dp).testTag("boundary_timeline")
+                    .timelineKeyboardNavigation(state, "Timeline") { followChanged = true }, state = state) {
+                    items(30) { Text("Boundary $it") }
+                }
+            }
+        }
+        val feed = compose.onNodeWithTag("boundary_timeline")
+        feed.performSemanticsAction(SemanticsActions.RequestFocus)
+        feed.performRotaryScrollInput { rotateToScrollVertically(-100f) }
+        compose.runOnIdle { assertTrue(received); assertEquals(false, followChanged) }
     }
 
     @Test fun focusedDescendantReceivesItsOwnPageKey() {
