@@ -76,6 +76,23 @@ class StudioSemanticsTest {
         compose.onNodeWithText("Choice 0").assertIsNotSelected()
     }
 
+    @Test fun disabledSegmentedItemIsReportedDisabledAndUnselected() {
+        val selected = mutableStateOf(0)
+        compose.setContent {
+            AiStudioTheme(dynamicColor = false, reduceAnimations = true) {
+                Column(Modifier.selectableGroup()) {
+                    SegmentedItem(selected = selected.value == 0, first = true, last = false,
+                        enabled = true, onClick = { selected.value = 0 }) { Text("Aktif") }
+                    SegmentedItem(selected = selected.value == 1, first = false, last = true,
+                        enabled = false, onClick = { selected.value = 1 }) { Text("Nonaktif") }
+                }
+            }
+        }
+        compose.onNodeWithText("Aktif").assertIsSelected()
+        compose.onNodeWithText("Nonaktif").assertIsNotEnabled().assertIsNotSelected()
+        compose.runOnIdle { org.junit.Assert.assertEquals(0, selected.value) }
+    }
+
     @Test fun tonalIconHasAnAccessibleLabelAndMinimumTargetEvenWhenDisabled() {
         var clicks = 0
         val enabled = mutableStateOf(true)
