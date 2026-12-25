@@ -160,11 +160,19 @@ private fun VoiceChoices(selected: String, enabled: Boolean, onSelect: (String) 
 @Composable
 private fun MediaPreview(result: MediaEvent.Result, index: Int, multiple: Boolean) {
     when {
-        result.mimeType.startsWith("image/") -> AsyncImage(result.bytes, if (multiple) stringResource(R.string.media_preview_numbered, index + 1) else stringResource(R.string.media_preview),
-            Modifier.fillMaxWidth().heightIn(max = 320.dp))
+        result.mimeType.startsWith("image/") -> ImageResultFrame {
+            AsyncImage(result.bytes, if (multiple) stringResource(R.string.media_preview_numbered, index + 1) else stringResource(R.string.media_preview),
+                Modifier.fillMaxSize())
+        }
         result.mimeType.startsWith("video/") || result.mimeType.startsWith("audio/") -> PlaybackPreview(result)
         else -> Text(result.mimeType)
     }
+}
+
+/** Keep the controls below an image in place while asynchronous decoding changes its intrinsic size. */
+@Composable
+internal fun ImageResultFrame(content: @Composable BoxScope.() -> Unit) {
+    Box(Modifier.fillMaxWidth().height(320.dp), contentAlignment = androidx.compose.ui.Alignment.Center, content = content)
 }
 
 @androidx.annotation.OptIn(androidx.media3.common.util.UnstableApi::class)
