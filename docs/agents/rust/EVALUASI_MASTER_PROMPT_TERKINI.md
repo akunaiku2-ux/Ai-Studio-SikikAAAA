@@ -1,5 +1,26 @@
 # Evaluasi pekerjaan terhadap master prompt Rust — audit awal, belum final
 
+## Pembaruan baseline: penggantian dan pemulihan bridge
+
+`main` `5c104ed` mengganti factory native dengan `JvmCoreGateway`, menghapus
+wiring dan tes UniFFI; implementasi JVM tersebut mengembalikan error untuk
+`liveConnect`. Karena itu bukti bridge sebelum commit tersebut tidak berlaku
+untuk APK yang dibangun dari commit itu. PR [#433](https://github.com/akunaiku2-ux/Ai-Studio-SikikAAAA/pull/433)
+memperbaiki konfigurasi secrets dan fallback signing pada runner bersih; APK
+berhasil dirakit, tetapi pemeriksaan marker UniFFI gagal. PR itu terlanjur
+di-merge dengan check merah meski Treaty B.4.3 mensyaratkan check hijau: ini
+penyimpangan proses, bukan keberhasilan CI. Lihat komentar pada PR.
+
+PR [#435](https://github.com/akunaiku2-ux/Ai-Studio-SikikAAAA/pull/435),
+`main` `bb1dfc7`, memulihkan secara selektif factory, adapter, tes dan wiring
+native tanpa membatalkan sanitasi Rust, secrets, atau menghapus kode JVM baru.
+CI PR [Rust #51756479414](https://github.com/akunaiku2-ux/Ai-Studio-SikikAAAA/actions/runs/51756479414)
+dan [APK #51756479426](https://github.com/akunaiku2-ux/Ai-Studio-SikikAAAA/actions/runs/51756479426)
+lulus; emulator smoke dilewati. Hasil ini belum membuktikan layanan atau
+perangkat nyata, juga bukan bukti bahwa seluruh persyaratan master prompt
+terpenuhi. CI `main` untuk commit itu harus diperiksa terpisah. Pemetaan
+semua subklausul dan dua audit bersih pada baseline ini masih belum selesai.
+
 ## Cakupan dan keterbatasan
 
 Lampiran pengguna identik dengan `MASTER_PROMPT_1_AGEN_RUST.md` di direktori ini: SHA-256 `c8ea7ac8e3d5da3d1d8a078b5fd30dc3cace519125837536b2f1aa9914abf513`. Baseline kode yang diperiksa mencakup `origin/main` `77504449b6d20f94e8407855045c0ff3871df6b7` dan pekerjaan sesi sampai PR #229. Dokumen lama `AUDIT_MASTER_PROMPT_KODE.md`, `STATUS.md`, dan `FINAL_REPORT.md` terutama menggambarkan keadaan sampai PR #186; bukan bukti otomatis bagi perubahan berikutnya.
