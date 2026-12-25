@@ -110,4 +110,83 @@ class RunSettingsFormTest {
         assertEquals(form.schema, result.settings.responseSchemaJson)
         assertEquals(form.functions, result.tools.functionDeclarationsJson)
     }
+
+    @Test fun samplingBoundariesAndNonNumericValuesAreRejected() {
+        val form = RunSettingsForm(session)
+        form.temperature = "2.0"; form.topP = "1.0"
+        assertTrue(form.valid())
+        form.temperature = "2.1"; assertFalse(form.valid())
+        form.temperature = "-0.5"; assertFalse(form.valid())
+        form.temperature = "abc"; assertFalse(form.valid())
+        form.temperature = "NaN"; assertFalse(form.valid())
+        form.temperature = "1.0"
+        form.topP = "1.01"; assertFalse(form.valid())
+        form.topP = ""
+        form.topK = "0"; assertFalse(form.valid())
+        form.topK = "-1"; assertFalse(form.valid())
+        form.topK = "2.5"; assertFalse(form.valid())
+        form.topK = "40"; form.maxTokens = "0"
+        assertFalse(form.valid())
+        form.maxTokens = "512"; assertTrue(form.valid())
+    }
+
+    @Test fun setSafetyReplacesExistingCategoryAndBlankClearsIt() {
+        val form = RunSettingsForm(session)
+        form.setSafety("HARM_CATEGORY_HARASSMENT", "BLOCK_NONE")
+        form.setSafety("HARM_CATEGORY_HATE_SPEECH", "OFF")
+        form.setSafety("HARM_CATEGORY_HARASSMENT", "BLOCK_ONLY_HIGH")
+        assertEquals(
+            listOf(
+                SafetySetting("HARM_CATEGORY_HATE_SPEECH", "OFF"),
+                SafetySetting("HARM_CATEGORY_HARASSMENT", "BLOCK_ONLY_HIGH"),
+            ),
+            form.safety,
+        )
+        form.setSafety("HARM_CATEGORY_HARASSMENT", " ")
+        assertEquals(listOf(SafetySetting("HARM_CATEGORY_HATE_SPEECH", "OFF")), form.safety)
+    }
+
+    @Test fun uneditedRichSessionRoundTripsIdentically() {
+        val rich = session.copy(
+            systemInstruction = "Kamu asisten.",
+            settings = session.settings.copy(
+                temperature = 0.7, stopSequences = listOf("STOP", "END"),
+                thinking = ThinkingConfig(level = ThinkingLevel.HIGH, includeThoughts = false),
+                responseMimeType = "application/json", responseSchemaJson = "{}",
+                safety = listOf(SafetySetting("HARM_CATEGORY_HARASSMENT", "BLOCK_NONE")),
+            ),
+            tools = ToolsConfig(googleSearch = true, functionDeclarationsJson = "[]"),
+        )
+        assertEquals(rich, RunSettingsForm(rich).applyTo(rich))
+    }
+
+    @Test fun constructorMapsThinkingAndResponseFormatFromSession() {
+        val fromLevel = RunSettingsForm(
+            session.copy(
+                settings = session.settings.copy(
+                    thinking = ThinkingConfig(level = ThinkingLevel.MEDIUM),
+                    responseMimeType = "application/json",
+                    stopSequences = listOf("a", "b"),
+                    temperature = 0.7,
+                ),
+            ),
+        )
+        assertEquals(ThinkingMode.LEVEL, fromLevel.thinkingMode)
+        assertEquals(ThinkingLevel.MEDIUM, fromLevel.level)
+        assertEquals(ResponseFormat.JSON, fromLevel.responseFormat)
+        assertEquals("a\nb", fromLevel.stops)
+        assertEquals("0.7", fromLevel.temperature)
+
+        val fromBudget = RunSettingsForm(
+            session.copy(
+                settings = session.settings.copy(
+                    thinking = ThinkingConfig(budgetTokens = 1024),
+                    responseMimeType = "text/html",
+                ),
+            ),
+        )
+        assertEquals(ThinkingMode.BUDGET, fromBudget.thinkingMode)
+        assertEquals("1024", fromBudget.budget)
+        assertEquals(ResponseFormat.OTHER, fromBudget.responseFormat)
+    }
 }
