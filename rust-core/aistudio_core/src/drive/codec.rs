@@ -3,6 +3,8 @@
     deny(clippy::unwrap_used, clippy::expect_used, clippy::panic)
 )]
 
+use std::collections::HashSet;
+
 use serde_json::{Map, Value};
 use sha2::{Digest, Sha256};
 
@@ -1410,12 +1412,12 @@ fn validate_chunk_alignment(chunks: &[FfiStudioChunk], baselines: &[Value]) -> C
             detail: "cannot change chunk structure while preserving indexed metadata".to_owned(),
         });
     }
+    let baseline_set: HashSet<&str> = baselines.iter().filter_map(Value::as_str).collect();
     for (idx, current_chunk) in current.iter().take(baselines.len()).enumerate() {
         if current_chunk != &baselines[idx]
-            && baselines
-                .iter()
-                .enumerate()
-                .any(|(other, baseline)| other != idx && current_chunk == baseline)
+            && current_chunk
+                .as_str()
+                .is_some_and(|fingerprint| baseline_set.contains(fingerprint))
         {
             return Err(CoreError::BadRequest {
                 detail: "cannot reorder chunks while preserving indexed metadata".to_owned(),
