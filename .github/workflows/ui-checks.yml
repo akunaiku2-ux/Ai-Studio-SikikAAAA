@@ -104,12 +104,12 @@ jobs:
           files=($GITHUB_WORKSPACE/designsystem/build/golden-actual/*-ochre.png)
           if [ ${#files[@]} -eq 0 ]; then echo "No ochre captures to commit."; exit 0; fi
           for f in "${files[@]}"; do cp "$f" "designsystem/src/test/golden/$(basename "$f")"; done
-          if git diff --quiet -- designsystem/src/test/golden; then
+          git add designsystem/src/test/golden
+          if git diff --cached --quiet; then
             echo "Ochre goldens unchanged; nothing to commit."
             exit 0
           fi
           git config user.name "github-actions[bot]"
           git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
-          git add designsystem/src/test/golden
           git commit -m "[ui] Rekam baseline golden aksen ochre dari CI"
           git push origin HEAD
