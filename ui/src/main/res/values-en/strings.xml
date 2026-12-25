@@ -291,4 +291,5 @@
     <string name="catalog_components_progress_unknown">Indeterminate progress</string>
     <string name="catalog_components_code">Code example</string>
     <string name="draft_cleanup_warning">Some local template drafts may remain because cleanup after sign-out failed. This notice does not persist if the app stops.</string>
+    <string name="templates_delete_draft_retained">Unsaved local drafts are not deleted with the template and may remain on this device. A draft cannot be opened from a deleted template.</string>
 </resources>
