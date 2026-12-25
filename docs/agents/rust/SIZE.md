@@ -2,6 +2,21 @@
 
 Pengukuran diambil langsung dari GitHub Actions (`ubuntu-latest`) menggunakan toolchain `rustc 1.100.1 (20ddd0171 2026-11-25)` dan Android NDK `27.3.13750724` (API level 28, ABI tunggal `arm64-v8a`).
 
+## Pengukuran main setelah tes mapper (#475)
+
+Pada `43202b2bb1542cd3b619d0ccc720488fe4e51e3c`,
+[Rust Core CI #51783174066](https://github.com/akunaiku2-ux/Ai-Studio-SikikAAAA/actions/runs/51783174066)
+sukses: fmt/clippy/TLS, **178 lulus/3 ignored**, build release ARM64 dan tes
+JVM rustbridge. Anotasi `RustCoreMetrics` mencatat `.so` **4.217.552 byte**,
+ELF64 AArch64, empat LOAD `0x4000`, NEEDED `libdl.so`, `libm.so`, `libc.so`;
+`rustc 1.101.0`, NDK `27.3.13750724` menurut runner. Metadata artefak GitHub
+mencatat ZIP `libaistudio_core-arm64-v8a-release` **2.059.201 byte**. Ini
+pengukuran run tersebut, bukan perbandingan terkontrol dengan compiler lama.
+Ukuran AAR/APK belum diukur pada commit ini; Android main
+[#51783174089](https://github.com/akunaiku2-ux/Ai-Studio-SikikAAAA/actions/runs/51783174089)
+dibatalkan, bukan lulus. Smoke layanan/live dilewati; verifikasi fisik dan
+baseline final masih terbuka.
+
 ## Pengukuran setelah validasi offset upload (#305)
 
 Pada `0ebb052ca03edf96c7c8eb37f94ff421a30817d5`, [Rust Core CI #50586812504](https://github.com/akunaiku2-ux/Ai-Studio-SikikAAAA/actions/runs/50586812504) lulus fmt/clippy/TLS, **137 tes/3 ignored**, build release ARM64 dan tes JVM rustbridge. Anotasi `RustCoreMetrics` mencatat `.so` **4.200.056 byte** (~4,006 MiB), naik **256 byte** dari `570f8fd`; ELF64 AArch64, keempat segmen LOAD beralign `0x4000`, NEEDED `libdl.so`, `libm.so`, `libc.so` (Rust 1.100.1, NDK 27.3.13750724). Ukuran ZIP/AAR/APK pada baseline ini belum diverifikasi dalam laporan.
