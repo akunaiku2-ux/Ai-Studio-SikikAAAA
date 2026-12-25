@@ -2,16 +2,30 @@ package app.aistudio.mobile.ui
 
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.rememberLazyListState
+import androidx.compose.material3.Button
+import androidx.compose.material3.Text
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.input.key.Key
+import androidx.compose.ui.input.key.KeyEventType
+import androidx.compose.ui.input.key.key
+import androidx.compose.ui.input.key.onKeyEvent
+import androidx.compose.ui.input.key.type
+import androidx.compose.ui.semantics.SemanticsActions
 import androidx.compose.ui.semantics.SemanticsProperties
 import androidx.compose.ui.test.assertCountEquals
 import androidx.compose.ui.test.assertIsDisplayed
+import androidx.compose.ui.test.assertContentDescriptionEquals
+import androidx.compose.ui.test.assertIsFocused
 import androidx.compose.ui.test.junit4.createComposeRule
 import androidx.compose.ui.test.onAllNodesWithText
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performMouseInput
+import androidx.compose.ui.test.performKeyInput
+import androidx.compose.ui.test.performSemanticsAction
 import androidx.compose.ui.test.performScrollToIndex
 import androidx.compose.ui.test.performTouchInput
 import androidx.compose.ui.test.swipeDown
@@ -23,6 +37,7 @@ import app.aistudio.mobile.contract.UiDependencies
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.runBlocking
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertTrue
 import org.junit.Rule
 import org.junit.Test
 import org.junit.runner.RunWith
@@ -96,6 +111,65 @@ class ChatScrollTest {
         compose.onAllNodesWithText("Reply 26").assertCountEquals(0)
         compose.onNodeWithText(jump).performClick()
         compose.onNodeWithText("Reply 26").assertIsDisplayed()
+    }
+
+    @Test fun keyboardPagingPausesAndResumesChatFollowing() {
+        val base = FakeUiDependencies(CatalogScenario.NORMAL)
+        val session = runBlocking { base.chats.createSession("demo-chat") }
+        fun line(i: Int) = ChatMessage("key-$i", session.id, "model", listOf(Part.Text("Reply $i")),
+            null, emptyList(), i.toLong(), isStreaming = true)
+        val messages = MutableStateFlow((0..25).map(::line))
+        val deps = object : UiDependencies by base {
+            override val chats = object : ChatRepository by base.chats {
+                override fun messages(sessionId: String) = messages
+            }
+        }
+        val app = RuntimeEnvironment.getApplication()
+        val jump = app.getString(R.string.chat_jump_latest)
+        compose.setContent {
+            Box(Modifier.size(360.dp, 640.dp)) {
+                PromptsScreen(deps, session.id, onAppliedSession = {}, navigate = {}, openArtifacts = {}, openSettings = {})
+            }
+        }
+        compose.waitUntil(10_000) { compose.onAllNodesWithText("Reply 25").fetchSemanticsNodes().isNotEmpty() }
+        val feed = compose.onNodeWithTag("chat_timeline")
+        feed.assertContentDescriptionEquals(app.getString(R.string.chat_timeline_accessibility))
+        feed.performSemanticsAction(SemanticsActions.RequestFocus).assertIsFocused()
+        feed.performKeyInput { keyDown(Key.PageUp); keyUp(Key.PageUp) }
+        compose.onNodeWithText(jump).assertIsDisplayed()
+        compose.runOnIdle { messages.value = messages.value + line(26) }
+        compose.onAllNodesWithText("Reply 26").assertCountEquals(0)
+        repeat(3) {
+            feed.performKeyInput { keyDown(Key.PageDown); keyUp(Key.PageDown) }
+            compose.waitForIdle()
+        }
+        compose.onNodeWithText("Reply 26").assertIsDisplayed()
+        compose.onNodeWithText(jump).assertDoesNotExist()
+        compose.runOnIdle { messages.value = messages.value + line(27) }
+        compose.onNodeWithText("Reply 27").assertIsDisplayed()
+    }
+
+    @Test fun focusedDescendantReceivesItsOwnPageKey() {
+        var received = false
+        var followChanged = false
+        compose.setContent {
+            val state = rememberLazyListState()
+            LazyColumn(Modifier.size(320.dp, 240.dp)
+                .timelineKeyboardNavigation(state, "Timeline") { followChanged = true }, state = state) {
+                item {
+                    Button(onClick = {}, modifier = Modifier.onKeyEvent { event ->
+                        if (event.key == Key.PageUp && event.type == KeyEventType.KeyDown) {
+                            received = true
+                            true
+                        } else false
+                    }) { Text("Child control") }
+                }
+            }
+        }
+        val child = compose.onNodeWithText("Child control")
+        child.performSemanticsAction(SemanticsActions.RequestFocus)
+        child.performKeyInput { keyDown(Key.PageUp); keyUp(Key.PageUp) }
+        compose.runOnIdle { assertTrue(received); assertEquals(false, followChanged) }
     }
 
     @Test fun accessibilityScrollToOlderMessagePausesFollowingUntilJump() {
