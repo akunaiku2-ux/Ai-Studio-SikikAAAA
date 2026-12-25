@@ -74,6 +74,20 @@ mencatat 178 tes lulus/3 ignored serta fmt/clippy/TLS, tetapi job ARM64 masih
 berjalan saat dicatat. Emulator smoke dilewati. Hasil parsial ini bukan bukti
 konvergensi penuh atau perangkat nyata.
 
+## Bukti lanjutan bridge dan CI `main`
+
+[#472](https://github.com/akunaiku2-ux/Ai-Studio-SikikAAAA/pull/472) dan
+[#475](https://github.com/akunaiku2-ux/Ai-Studio-SikikAAAA/pull/475)
+memperluas tes fake mapper untuk request, prompt, event stream dan media; hasil
+serta batasnya dicatat di `INVENTARIS_CORE_GATEWAY.md`. CI PR lulus, bukan
+pengujian layanan atau perangkat fisik. Pada `main` `7f8a366`, Rust
+[#51777011293](https://github.com/akunaiku2-ux/Ai-Studio-SikikAAAA/actions/runs/51777011293)
+dan Android [#51777011290](https://github.com/akunaiku2-ux/Ai-Studio-SikikAAAA/actions/runs/51777011290)
+keduanya selesai sukses; Rust melaporkan 178 lulus/3 ignored dan emulator smoke
+dilewati. Ini memperbarui catatan parsial di atas, bukan membuktikan CI pada
+commit sesudahnya atau keseluruhan DoD. CI `main` `43202b2` masih berjalan saat
+dicatat.
+
 ## Cakupan dan keterbatasan
 
 Lampiran pengguna identik dengan `MASTER_PROMPT_1_AGEN_RUST.md` di direktori ini: SHA-256 `c8ea7ac8e3d5da3d1d8a078b5fd30dc3cace519125837536b2f1aa9914abf513`. Baseline kode yang diperiksa mencakup `origin/main` `77504449b6d20f94e8407855045c0ff3871df6b7` dan pekerjaan sesi sampai PR #229. Dokumen lama `AUDIT_MASTER_PROMPT_KODE.md`, `STATUS.md`, dan `FINAL_REPORT.md` terutama menggambarkan keadaan sampai PR #186; bukan bukti otomatis bagi perubahan berikutnya.
