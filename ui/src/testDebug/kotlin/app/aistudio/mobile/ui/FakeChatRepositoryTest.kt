@@ -3,6 +3,9 @@ package app.aistudio.mobile.ui
 import app.aistudio.mobile.contract.ChatUiEvent
 import app.aistudio.mobile.contract.CoreError
 import app.aistudio.mobile.contract.Part
+import kotlinx.coroutines.CompletableDeferred
+import kotlinx.coroutines.withTimeout
+import java.util.concurrent.CopyOnWriteArrayList
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.toList
@@ -107,4 +110,54 @@ class FakeChatRepositoryTest {
         assertEquals("token", user.single().clientSubmissionId)
         assertTrue(events.all { it is ChatUiEvent.Message && it.message.id == user.single().id })
     }
+    @Test fun stoppingOneRemainingStreamAfterAnotherFinishesStopsOnlyItsOwnResponse() = runBlocking {
+        withTimeout(10_000) {
+            val fake = FakeChatRepository(MutableStateFlow<String?>("first"), CatalogScenario.NORMAL)
+            val session = fake.createSession("demo")
+            val firstChunk = CompletableDeferred<Unit>()
+            val secondChunk = CompletableDeferred<Unit>()
+            val releaseSecond = CompletableDeferred<Unit>()
+            val firstEvents = CopyOnWriteArrayList<ChatUiEvent>()
+            val secondEvents = CopyOnWriteArrayList<ChatUiEvent>()
+            val first = async(Dispatchers.Default) {
+                fake.send(session.id, "first", emptyList()).collect { event ->
+                    firstEvents.add(event)
+                    if (event is ChatUiEvent.Message && event.message.role == "model") firstChunk.complete(Unit)
+                }
+            }
+            val second = async(Dispatchers.Default) {
+                fake.send(session.id, "second", emptyList()).collect { event ->
+                    secondEvents.add(event)
+                    if (event is ChatUiEvent.Message && event.message.role == "model" && !secondChunk.isCompleted) {
+                        secondChunk.complete(Unit)
+                        releaseSecond.await()
+                    }
+                }
+            }
+            try {
+                firstChunk.await()
+                secondChunk.await()
+                first.await()
+                fake.stop(session.id)
+                releaseSecond.complete(Unit)
+                second.await()
+                fun lastText(events: List<ChatUiEvent>): String = events.filterIsInstance<ChatUiEvent.Message>()
+                    .map { it.message }.last { it.role == "model" }.parts.filterIsInstance<Part.Text>().joinToString("") { it.text }
+                assertEquals("Ini respons demo. Tidak ada permintaan jaringan. Silakan coba lagi.", lastText(firstEvents))
+                assertEquals("Ini respons demo.", lastText(secondEvents))
+            } finally {
+                releaseSecond.complete(Unit)
+                first.cancel()
+                second.cancel()
+            }
+        }
+    }
+
+    @Test fun concurrentSessionCreationGeneratesUniqueIds() = runBlocking {
+        val fake = FakeChatRepository(MutableStateFlow<String?>("first"), CatalogScenario.NORMAL)
+        val sessions = (1..200).map { async(Dispatchers.Default) { fake.createSession("demo") } }.awaitAll()
+        assertEquals(200, sessions.map { it.id }.toSet().size)
+        assertEquals(200, fake.sessions().first().size)
+    }
+
 }
