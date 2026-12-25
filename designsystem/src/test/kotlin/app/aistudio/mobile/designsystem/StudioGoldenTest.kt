@@ -7,9 +7,6 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
-import androidx.compose.runtime.getValue
-import androidx.compose.runtime.mutableStateOf
-import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.test.junit4.createComposeRule
@@ -45,7 +42,23 @@ class StudioGoldenTest {
                 }
             }
         }
-        val name = palette.name.lowercase() + suffix + ".png"
+        captureAndCompare(palette.name.lowercase() + suffix + ".png")
+    }
+
+    private fun verifyProgress(palette: StudioPalette) {
+        compose.setContent {
+            AiStudioTheme(palette = palette, dynamicColor = false, reduceAnimations = true) {
+                Surface(Modifier.width(240.dp).testTag("golden"), color = MaterialTheme.colorScheme.surface) {
+                    Column(Modifier.padding(16.dp)) {
+                        StudioProgress(Modifier.fillMaxWidth(), fraction = 0.65f)
+                    }
+                }
+            }
+        }
+        captureAndCompare("progress-" + palette.name.lowercase() + ".png")
+    }
+
+    private fun captureAndCompare(name: String) {
         val expectedFile = File("src/test/golden", name)
         assertTrue("Missing committed golden: $expectedFile", expectedFile.isFile)
         val actualFile = File("build/golden-actual", name)
@@ -90,26 +103,10 @@ class StudioGoldenTest {
     @Test fun oledOchre() = verify(StudioPalette.OLED, accentId = "ochre", suffix = "-ochre")
     @Test fun systemOchre() = verify(StudioPalette.SYSTEM, accentId = "ochre", suffix = "-ochre")
 
-    // TAHAP 1 baseline golden StudioProgress: hanya merekam capture ke
-    // build/golden-actual/ (langkah CI "Commit recorded goldens" menyalinnya
-    // ke src/test/golden/). PR berikutnya menggantinya dengan verify ketat.
-    @Test fun recordProgressGoldens() {
-        var palette by mutableStateOf(StudioPalette.LIGHT)
-        compose.setContent {
-            AiStudioTheme(palette = palette, dynamicColor = false, reduceAnimations = true) {
-                Surface(Modifier.width(240.dp).testTag("golden"), color = MaterialTheme.colorScheme.surface) {
-                    Column(Modifier.padding(16.dp)) {
-                        StudioProgress(Modifier.fillMaxWidth(), fraction = 0.65f)
-                    }
-                }
-            }
-        }
-        for (current in listOf(StudioPalette.LIGHT, StudioPalette.DARK, StudioPalette.DUSK, StudioPalette.OLED)) {
-            compose.runOnIdle { palette = current }
-            val actualFile = File("build/golden-actual", "progress-" + current.name.lowercase() + ".png")
-            actualFile.parentFile.mkdirs()
-            compose.onNodeWithTag("golden").captureRoboImage(actualFile.path)
-            assertTrue("Capture not written: $actualFile", actualFile.isFile)
-        }
-    }
+    // Baseline StudioProgress direkam lewat CI dan ditinjau visual
+    // (bar determinate 65% pada jalur statis reduce-motion) sebelum dikunci.
+    @Test fun progressLight() = verifyProgress(StudioPalette.LIGHT)
+    @Test fun progressDark() = verifyProgress(StudioPalette.DARK)
+    @Test fun progressDusk() = verifyProgress(StudioPalette.DUSK)
+    @Test fun progressOled() = verifyProgress(StudioPalette.OLED)
 }

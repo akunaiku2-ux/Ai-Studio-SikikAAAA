@@ -144,7 +144,13 @@ jobs:
           shopt -s nullglob
           files=($GITHUB_WORKSPACE/designsystem/build/golden-actual/*.png)
           if [ ${#files[@]} -eq 0 ]; then echo "No captures to commit."; exit 0; fi
-          for f in "${files[@]}"; do cp "$f" "designsystem/src/test/golden/$(basename "$f")"; done
+          for f in "${files[@]}"; do
+            dest="designsystem/src/test/golden/$(basename "$f")"
+            # Hanya baseline baru yang di-commit bot; byte PNG capture dapat
+            # berbeda dari baseline lama meski piksel identik, dan baseline
+            # ter-commit tidak pernah ditulis ulang secara diam-diam di sini.
+            if [ -e "$dest" ]; then echo "Keep existing $dest"; else cp "$f" "$dest"; fi
+          done
           git add designsystem/src/test/golden
           if git diff --cached --quiet; then
             echo "Goldens unchanged; nothing to commit."
