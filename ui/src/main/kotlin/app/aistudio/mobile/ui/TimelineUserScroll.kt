@@ -20,6 +20,7 @@ import androidx.compose.ui.input.key.KeyEventType
 import androidx.compose.ui.input.key.key
 import androidx.compose.ui.input.key.onPreviewKeyEvent
 import androidx.compose.ui.input.key.type
+import androidx.compose.ui.input.rotary.onRotaryScrollEvent
 import androidx.compose.ui.input.nestedscroll.NestedScrollConnection
 import androidx.compose.ui.input.nestedscroll.NestedScrollSource
 import androidx.compose.ui.input.nestedscroll.nestedScroll
@@ -96,6 +97,20 @@ internal fun Modifier.timelineKeyboardNavigation(
                         state.scrollBy(direction * page.toFloat())
                         callback(!state.canScrollForward)
                     }
+                }
+                true
+            }
+        }
+        .onRotaryScrollEvent { event ->
+            val delta = event.verticalScrollPixels
+            if (!focused || !delta.isFinite() || delta == 0f ||
+                (delta < 0f && !state.canScrollBackward) || (delta > 0f && !state.canScrollForward)) {
+                false
+            } else {
+                callback(false)
+                scope.launch {
+                    state.scrollBy(delta)
+                    callback(!state.canScrollForward)
                 }
                 true
             }

@@ -24,6 +24,7 @@ import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performMouseInput
+import androidx.compose.ui.test.performRotaryScrollInput
 import androidx.compose.ui.test.performKeyInput
 import androidx.compose.ui.test.performSemanticsAction
 import androidx.compose.ui.test.performScrollToIndex
@@ -106,6 +107,34 @@ class ChatScrollTest {
         }
         compose.waitUntil(10_000) { compose.onAllNodesWithText("Reply 25").fetchSemanticsNodes().isNotEmpty() }
         compose.onNodeWithTag("chat_timeline").performMouseInput { moveTo(center); scroll(-3f) }
+        compose.onNodeWithText(jump).assertIsDisplayed()
+        compose.runOnIdle { messages.value = messages.value + line(26) }
+        compose.onAllNodesWithText("Reply 26").assertCountEquals(0)
+        compose.onNodeWithText(jump).performClick()
+        compose.onNodeWithText("Reply 26").assertIsDisplayed()
+    }
+
+    @Test fun rotaryNavigationPausesChatFollowingUntilJump() {
+        val base = FakeUiDependencies(CatalogScenario.NORMAL)
+        val session = runBlocking { base.chats.createSession("demo-chat") }
+        fun line(i: Int) = ChatMessage("rotary-$i", session.id, "model", listOf(Part.Text("Reply $i")),
+            null, emptyList(), i.toLong(), isStreaming = true)
+        val messages = MutableStateFlow((0..25).map(::line))
+        val deps = object : UiDependencies by base {
+            override val chats = object : ChatRepository by base.chats {
+                override fun messages(sessionId: String) = messages
+            }
+        }
+        val jump = RuntimeEnvironment.getApplication().getString(R.string.chat_jump_latest)
+        compose.setContent {
+            Box(Modifier.size(360.dp, 640.dp)) {
+                PromptsScreen(deps, session.id, onAppliedSession = {}, navigate = {}, openArtifacts = {}, openSettings = {})
+            }
+        }
+        compose.waitUntil(10_000) { compose.onAllNodesWithText("Reply 25").fetchSemanticsNodes().isNotEmpty() }
+        val feed = compose.onNodeWithTag("chat_timeline")
+        feed.performSemanticsAction(SemanticsActions.RequestFocus)
+        feed.performRotaryScrollInput { rotateToScrollVertically(-160f) }
         compose.onNodeWithText(jump).assertIsDisplayed()
         compose.runOnIdle { messages.value = messages.value + line(26) }
         compose.onAllNodesWithText("Reply 26").assertCountEquals(0)
