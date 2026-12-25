@@ -107,4 +107,36 @@ class StudioSemanticsTest {
             SemanticsProperties.ProgressBarRangeInfo, ProgressBarRangeInfo.Indeterminate,
         ))
     }
+
+    @Test fun progressClampsNegativeInfinityAndNullFractions() {
+        compose.setContent {
+            AiStudioTheme(dynamicColor = false, reduceAnimations = true) {
+                Column {
+                    StudioProgress(Modifier.fillMaxWidth().testTag("negative"), fraction = -0.25f)
+                    StudioProgress(Modifier.fillMaxWidth().testTag("infinite"), fraction = Float.POSITIVE_INFINITY)
+                    StudioProgress(Modifier.fillMaxWidth().testTag("empty"))
+                }
+            }
+        }
+        compose.onNodeWithTag("negative").assert(SemanticsMatcher.expectValue(
+            SemanticsProperties.ProgressBarRangeInfo, ProgressBarRangeInfo(0f, 0f..1f),
+        ))
+        compose.onNodeWithTag("infinite").assert(SemanticsMatcher.expectValue(
+            SemanticsProperties.ProgressBarRangeInfo, ProgressBarRangeInfo.Indeterminate,
+        ))
+        compose.onNodeWithTag("empty").assert(SemanticsMatcher.expectValue(
+            SemanticsProperties.ProgressBarRangeInfo, ProgressBarRangeInfo.Indeterminate,
+        ))
+    }
+
+    @Test fun animatedProgressExposesClampedDeterminateValue() {
+        compose.setContent {
+            AiStudioTheme(dynamicColor = false, reduceAnimations = false) {
+                StudioProgress(Modifier.fillMaxWidth().testTag("animated"), fraction = 0.4f)
+            }
+        }
+        compose.onNodeWithTag("animated").assert(SemanticsMatcher.expectValue(
+            SemanticsProperties.ProgressBarRangeInfo, ProgressBarRangeInfo(0.4f, 0f..1f),
+        ))
+    }
 }
