@@ -128,28 +128,35 @@ jobs:
             designsystem/build/golden-actual/
           retention-days: 5
       # Sandbox agen tidak dapat mengunduh artefak (host blob di luar allowlist
-      # jaringan), jadi pada PR sesama-repo langkah ini meng-commit PNG aksen
-      # ochre hasil capture langsung ke branch PR. Berhenti sendiri bila file
-      # identik dengan baseline yang sudah ter-commit (tidak ada loop).
+      # jaringan), jadi pada PR sesama-repo langkah ini meng-commit PNG hasil
+      # capture langsung ke branch PR. Langkah ini hanya berjalan sesudah tes
+      # lulus (if success() implisit) dan berhenti sendiri bila file identik
+      # dengan baseline ter-commit (tidak ada loop).
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
         if: github.event_name == 'pull_request'
         with:
           ref: ${{ github.head_ref }}
           path: golden-head
-      - name: Commit recorded ochre goldens (PR only)
+      - name: Commit recorded goldens (PR only)
         if: github.event_name == 'pull_request'
         working-directory: golden-head
         run: |
           shopt -s nullglob
-          files=($GITHUB_WORKSPACE/designsystem/build/golden-actual/*-ochre.png)
-          if [ ${#files[@]} -eq 0 ]; then echo "No ochre captures to commit."; exit 0; fi
-          for f in "${files[@]}"; do cp "$f" "designsystem/src/test/golden/$(basename "$f")"; done
+          files=($GITHUB_WORKSPACE/designsystem/build/golden-actual/*.png)
+          if [ ${#files[@]} -eq 0 ]; then echo "No captures to commit."; exit 0; fi
+          for f in "${files[@]}"; do
+            dest="designsystem/src/test/golden/$(basename "$f")"
+            # Hanya baseline baru yang di-commit bot; byte PNG capture dapat
+            # berbeda dari baseline lama meski piksel identik, dan baseline
+            # ter-commit tidak pernah ditulis ulang secara diam-diam di sini.
+            if [ -e "$dest" ]; then echo "Keep existing $dest"; else cp "$f" "$dest"; fi
+          done
           git add designsystem/src/test/golden
           if git diff --cached --quiet; then
-            echo "Ochre goldens unchanged; nothing to commit."
+            echo "Goldens unchanged; nothing to commit."
             exit 0
           fi
           git config user.name "github-actions[bot]"
           git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
-          git commit -m "[ui] Rekam baseline golden aksen ochre dari CI"
+          git commit -m "[ui] Rekam baseline golden hasil capture CI"
           git push origin HEAD

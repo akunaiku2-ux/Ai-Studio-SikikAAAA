@@ -42,7 +42,23 @@ class StudioGoldenTest {
                 }
             }
         }
-        val name = palette.name.lowercase() + suffix + ".png"
+        captureAndCompare(palette.name.lowercase() + suffix + ".png")
+    }
+
+    private fun verifyProgress(palette: StudioPalette) {
+        compose.setContent {
+            AiStudioTheme(palette = palette, dynamicColor = false, reduceAnimations = true) {
+                Surface(Modifier.width(240.dp).testTag("golden"), color = MaterialTheme.colorScheme.surface) {
+                    Column(Modifier.padding(16.dp)) {
+                        StudioProgress(Modifier.fillMaxWidth(), fraction = 0.65f)
+                    }
+                }
+            }
+        }
+        captureAndCompare("progress-" + palette.name.lowercase() + ".png")
+    }
+
+    private fun captureAndCompare(name: String) {
         val expectedFile = File("src/test/golden", name)
         assertTrue("Missing committed golden: $expectedFile", expectedFile.isFile)
         val actualFile = File("build/golden-actual", name)
@@ -86,4 +102,11 @@ class StudioGoldenTest {
     @Test fun duskOchre() = verify(StudioPalette.DUSK, accentId = "ochre", suffix = "-ochre")
     @Test fun oledOchre() = verify(StudioPalette.OLED, accentId = "ochre", suffix = "-ochre")
     @Test fun systemOchre() = verify(StudioPalette.SYSTEM, accentId = "ochre", suffix = "-ochre")
+
+    // Baseline StudioProgress direkam lewat CI dan ditinjau visual
+    // (bar determinate 65% pada jalur statis reduce-motion) sebelum dikunci.
+    @Test fun progressLight() = verifyProgress(StudioPalette.LIGHT)
+    @Test fun progressDark() = verifyProgress(StudioPalette.DARK)
+    @Test fun progressDusk() = verifyProgress(StudioPalette.DUSK)
+    @Test fun progressOled() = verifyProgress(StudioPalette.OLED)
 }
