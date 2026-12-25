@@ -2,9 +2,17 @@
 
 Terakhir diperbarui: 2026-12-18.
 
+> **Koreksi status terkini:** bagian historis di bawah belum diaudit ulang dan
+> klaim “tidak ada blocker” tidak mencakup kesenjangan Definition of Done yang
+> ditemukan sesudahnya. Pembatalan Flow versus partial text, kompleksitas
+> snapshot Markdown, audit menyeluruh dua putaran, dan verifikasi layanan /
+> perangkat tetap terbuka. Issue #176 tetap terbuka; Platform/UI telah
+> mengimplementasikan sebagian tindak lanjut R-13, tetapi verifikasi nyata
+> belum selesai. Lihat `EVALUASI_MASTER_PROMPT_TERKINI.md` untuk batas bukti.
+
 ## Blocker Aktif (Milik RUST)
 
-_Tidak ada blocker aktif yang menghambat pembangunan, pengujian, atau kontrak `:rustbridge` / `rust-core`._
+Status historis: tidak ada blocker build yang dicatat pada saat laporan awal. Ini bukan pernyataan bahwa Definition of Done saat ini terpenuhi.
 
 ## Catatan Koordinasi Lintas Modul (Non-Blocker)
 
