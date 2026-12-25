@@ -1639,15 +1639,22 @@ mod tests {
                     for x in 0..3 {
                         for y in 0..3 {
                             for z in 0..3 {
-                                let current = [choices[x].clone(), choices[y].clone(), choices[z].clone()];
-                                let fingerprints: Vec<Value> = current.iter().map(chunk_baseline).collect();
-                                let naive_reject = fingerprints.iter().enumerate().any(|(idx, value)| {
-                                    value != &baselines[idx]
-                                        && baselines.iter().enumerate().any(|(other, old)| {
-                                            other != idx && value == old
-                                        })
-                                });
-                                assert_eq!(validate_chunk_alignment(&current, &baselines).is_err(), naive_reject);
+                                let current =
+                                    [choices[x].clone(), choices[y].clone(), choices[z].clone()];
+                                let fingerprints: Vec<Value> =
+                                    current.iter().map(chunk_baseline).collect();
+                                let naive_reject =
+                                    fingerprints.iter().enumerate().any(|(idx, value)| {
+                                        value != &baselines[idx]
+                                            && baselines
+                                                .iter()
+                                                .enumerate()
+                                                .any(|(other, old)| other != idx && value == old)
+                                    });
+                                assert_eq!(
+                                    validate_chunk_alignment(&current, &baselines).is_err(),
+                                    naive_reject
+                                );
                             }
                         }
                     }
