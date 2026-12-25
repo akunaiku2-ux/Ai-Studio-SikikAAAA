@@ -218,8 +218,9 @@ private fun AccountTemplatesScreen(deps: UiDependencies, onBack: () -> Unit, ope
         AlertDialog(onDismissRequest = { if (!busy) deleteTarget = null },
             title = { Text(stringResource(R.string.templates_confirm_delete)) },
             text = {
-                Column {
+                Column(Modifier.verticalScroll(rememberScrollState())) {
                     Text(stringResource(R.string.templates_delete_target, target.title))
+                    Text(stringResource(R.string.templates_delete_draft_retained))
                     if (stale) Text(stringResource(R.string.templates_changed), Modifier.politeStatus(), color = MaterialTheme.colorScheme.error)
                     if (loadFailed) {
                         Text(stringResource(R.string.templates_load_failure), Modifier.politeStatus(), color = MaterialTheme.colorScheme.error)
@@ -235,8 +236,9 @@ private fun AccountTemplatesScreen(deps: UiDependencies, onBack: () -> Unit, ope
                     coroutineContext.ensureActive()
                     when (result) {
                         TemplateDeleteResult.Deleted -> {
-                            val owner = account?.id
-                            if (owner != null) withContext(Dispatchers.IO) { draftStore.delete(owner, target.id) }
+                            // A different editor can write a newer draft during the
+                            // remote delete. There is no per-draft ownership token:
+                            // preserve it rather than delete potentially unsaved work.
                             deleteTarget = null
                         }
                         TemplateDeleteResult.Conflict -> deleteConflict = true
