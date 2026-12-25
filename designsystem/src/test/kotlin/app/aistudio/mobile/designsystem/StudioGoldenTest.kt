@@ -7,9 +7,6 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
-import androidx.compose.runtime.getValue
-import androidx.compose.runtime.mutableStateOf
-import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.test.junit4.createComposeRule
@@ -34,9 +31,9 @@ import org.robolectric.annotation.GraphicsMode
 class StudioGoldenTest {
     @get:Rule val compose = createComposeRule()
 
-    private fun verify(palette: StudioPalette) {
+    private fun verify(palette: StudioPalette, accentId: String = "default", suffix: String = "") {
         compose.setContent {
-            AiStudioTheme(palette = palette, dynamicColor = false, reduceAnimations = true) {
+            AiStudioTheme(palette = palette, accentId = accentId, dynamicColor = false, reduceAnimations = true) {
                 Surface(Modifier.width(240.dp).testTag("golden"), color = MaterialTheme.colorScheme.surface) {
                     Column(Modifier.padding(16.dp)) {
                         Text("Studio", style = MaterialTheme.typography.titleLarge)
@@ -45,7 +42,7 @@ class StudioGoldenTest {
                 }
             }
         }
-        val name = palette.name.lowercase() + ".png"
+        val name = palette.name.lowercase() + suffix + ".png"
         val expectedFile = File("src/test/golden", name)
         assertTrue("Missing committed golden: $expectedFile", expectedFile.isFile)
         val actualFile = File("build/golden-actual", name)
@@ -82,28 +79,11 @@ class StudioGoldenTest {
     @Test fun dusk() = verify(StudioPalette.DUSK)
     @Test fun oled() = verify(StudioPalette.OLED)
 
-    // TAHAP 1 dari 2 baseline aksen ochre: tes ini hanya merekam capture ke
-    // build/golden-actual/ (di-upload artefak ui-reports oleh UI checks).
-    // Tahap 2 menggantinya dengan verify() ketat terhadap PNG yang di-commit
-    // di src/test/golden/, sama seperti empat tema default di atas.
-    @Test fun recordOchreAccentGoldens() {
-        var palette by mutableStateOf(StudioPalette.LIGHT)
-        compose.setContent {
-            AiStudioTheme(palette = palette, accentId = "ochre", dynamicColor = false, reduceAnimations = true) {
-                Surface(Modifier.width(240.dp).testTag("golden"), color = MaterialTheme.colorScheme.surface) {
-                    Column(Modifier.padding(16.dp)) {
-                        Text("Studio", style = MaterialTheme.typography.titleLarge)
-                        SegmentedGroup(listOf("Selected", "Other"), "Selected", { it }, {}, Modifier.fillMaxWidth())
-                    }
-                }
-            }
-        }
-        for (current in StudioPalette.entries) {
-            compose.runOnIdle { palette = current }
-            val actualFile = File("build/golden-actual", current.name.lowercase() + "-ochre.png")
-            actualFile.parentFile.mkdirs()
-            compose.onNodeWithTag("golden").captureRoboImage(actualFile.path)
-            assertTrue("Capture not written: $actualFile", actualFile.isFile)
-        }
-    }
+    // Baseline aksen ochre direkam lewat CI (commit "Rekam baseline golden
+    // aksen ochre dari CI") dan ditinjau visual sebelum dikunci ketat di sini.
+    @Test fun lightOchre() = verify(StudioPalette.LIGHT, accentId = "ochre", suffix = "-ochre")
+    @Test fun darkOchre() = verify(StudioPalette.DARK, accentId = "ochre", suffix = "-ochre")
+    @Test fun duskOchre() = verify(StudioPalette.DUSK, accentId = "ochre", suffix = "-ochre")
+    @Test fun oledOchre() = verify(StudioPalette.OLED, accentId = "ochre", suffix = "-ochre")
+    @Test fun systemOchre() = verify(StudioPalette.SYSTEM, accentId = "ochre", suffix = "-ochre")
 }
