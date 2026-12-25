@@ -1,5 +1,6 @@
 package app.aistudio.mobile.ui
 
+import androidx.compose.runtime.saveable.SaverScope
 import app.aistudio.mobile.contract.*
 import org.junit.Assert.*
 import org.junit.Test
@@ -188,5 +189,52 @@ class RunSettingsFormTest {
         assertEquals(ThinkingMode.BUDGET, fromBudget.thinkingMode)
         assertEquals("1024", fromBudget.budget)
         assertEquals(ResponseFormat.OTHER, fromBudget.responseFormat)
+    }
+
+    @Test fun saverRoundTripsFormAndAcceptsLegacyShorterState() {
+        val form = RunSettingsForm(session).apply {
+            system = "Sistem"; temperature = "1,25"; topP = "0.5"; topK = "40"; maxTokens = "512"
+            stops = "A\nB"; search = true; url = true; functions = "[]"
+            chooseThinkingMode(ThinkingMode.BUDGET); budget = "1024"; includeThoughts = false
+            resolution = MediaResolution.ULTRA_HIGH
+            chooseResponseFormat(ResponseFormat.JSON); schema = "{}"
+            setSafety("HARM_CATEGORY_HARASSMENT", "OFF")
+            useInteractions = true
+        }
+        val saver = RunSettingsForm.saver(session)
+        val scope = object : SaverScope {
+            override fun canBeSaved(value: Any): Boolean = true
+        }
+        val saved = saver.run { scope.save(form) }!!
+        val restored = saver.restore(saved)!!
+        assertEquals(form.system, restored.system)
+        assertEquals(form.temperature, restored.temperature)
+        assertEquals(form.topP, restored.topP)
+        assertEquals(form.topK, restored.topK)
+        assertEquals(form.maxTokens, restored.maxTokens)
+        assertEquals(form.stops, restored.stops)
+        assertEquals(form.search, restored.search)
+        assertEquals(form.maps, restored.maps)
+        assertEquals(form.url, restored.url)
+        assertEquals(form.code, restored.code)
+        assertEquals(form.functions, restored.functions)
+        assertEquals(form.thinkingMode, restored.thinkingMode)
+        assertEquals(form.thinkingEdited, restored.thinkingEdited)
+        assertEquals(form.level, restored.level)
+        assertEquals(form.budget, restored.budget)
+        assertEquals(form.includeThoughts, restored.includeThoughts)
+        assertEquals(form.resolution, restored.resolution)
+        assertEquals(form.responseFormat, restored.responseFormat)
+        assertEquals(form.schema, restored.schema)
+        assertEquals(form.safety, restored.safety)
+        assertTrue(restored.useInteractions)
+        assertTrue(restored.responseEdited)
+
+        // State tersimpan versi lama berhenti sebelum useInteractions dan
+        // responseEdited: restore jatuh kembali ke sesi untuk keduanya.
+        @Suppress("UNCHECKED_CAST")
+        val fromLegacy = saver.restore((saved as List<Any>).dropLast(2))!!
+        assertEquals(session.useInteractionsApi, fromLegacy.useInteractions)
+        assertFalse(fromLegacy.responseEdited)
     }
 }
