@@ -1680,6 +1680,37 @@ mod tests {
     }
 
     #[test]
+    fn platform_text_fallback_can_block_append_with_indexed_metadata() {
+        // Platform stores a text-only imported chunk as a text part and then
+        // reconstructs both text and parts when preparing a Drive write.
+        let input = json!({"chunkedPrompt": {"chunks": [
+            {"role": "user", "text": "original", "future": "keep"}
+        ]}});
+        let mut prompt = parse_prompt_json(&input.to_string()).unwrap();
+        assert!(prompt.chunks[0].parts.is_empty());
+        prompt.chunks[0].parts.push(FfiPart::Text {
+            text: "original".to_owned(),
+            is_thought: false,
+            thought_signature: None,
+        });
+        prompt.chunks.push(FfiStudioChunk {
+            role: "model".to_owned(),
+            text: Some("response".to_owned()),
+            is_thought: false,
+            parts: vec![FfiPart::Text {
+                text: "response".to_owned(),
+                is_thought: false,
+                thought_signature: None,
+            }],
+        });
+        // This records current conservative behaviour, not a desired fix.
+        assert!(matches!(
+            serialize_prompt_json(&prompt),
+            Err(CoreError::BadRequest { .. })
+        ));
+    }
+
+    #[test]
     fn indexed_chunk_metadata_rejects_detectable_reordering_or_shift() {
         let input = json!({"chunkedPrompt": {"chunks": [
             {"role": "user", "text": "first", "future": "metadata-one"},
