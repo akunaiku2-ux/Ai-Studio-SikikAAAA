@@ -87,6 +87,16 @@ class MarkdownSnapshotTest {
         }
     }
 
+    @Test fun emptySnapshotResetsParserAndReturnsNoBlocks() {
+        val service = FakeMarkdown()
+        val renderer = MarkdownSnapshot(service)
+        assertEquals(result("Hello"), renderer.render("Hello", false))
+        assertEquals(emptyList<MdBlock>(), renderer.render("", true))
+        assertEquals(result("Hello"), renderer.render("Hello", false))
+        assertEquals(2, service.created)
+        assertEquals(2, service.finishes)
+    }
+
     @Test fun parserCancellationIsNotConvertedToText() {
         val service = object : MarkdownService {
             override fun newStream(): MarkdownStream = throw kotlinx.coroutines.CancellationException("cancelled")
