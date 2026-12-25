@@ -375,8 +375,12 @@ async fn download_video_safely(
     api_key: &str,
     uri: &str,
 ) -> CoreResult<Vec<u8>> {
+    let base = url::Url::parse(&client.cfg.gemini_base_url).map_err(|_| CoreError::Parse {
+        detail: "invalid Gemini base URL".to_owned(),
+    })?;
+    let initial = resolve_video_download_url(&base, uri)?;
     with_retry(&client.cfg, || async {
-        let mut current = uri.to_owned();
+        let mut current = initial.to_string();
         for _ in 0..6 {
             let attach_key = is_same_origin_host(&client.cfg.gemini_base_url, &current);
             let mut rb = client
@@ -399,9 +403,7 @@ async fn download_video_safely(
                     return Err(CoreError::from_http(status, &headers, ""));
                 };
                 let resp_url = resp.url().clone();
-                let next = resp_url.join(loc).map_err(|e| CoreError::Network {
-                    detail: format!("invalid redirect Location URL: {e}"),
-                })?;
+                let next = resolve_video_download_url(&resp_url, loc)?;
                 if next == resp_url {
                     return Err(CoreError::from_http(status, &headers, ""));
                 }
@@ -423,6 +425,25 @@ async fn download_video_safely(
         })
     })
     .await
+}
+
+// Signed download URLs may be cross-origin, but never follow an HTTPS downgrade
+// or accept embedded credentials. Preserve HTTP support for explicitly configured
+// local/custom HTTP endpoints; do not include sensitive URLs in errors.
+fn resolve_video_download_url(base: &url::Url, raw: &str) -> CoreResult<url::Url> {
+    let target = base.join(raw).map_err(|_| CoreError::Parse {
+        detail: "invalid video download URL".to_owned(),
+    })?;
+    if !matches!(target.scheme(), "http" | "https")
+        || (base.scheme() == "https" && target.scheme() != "https")
+        || !target.username().is_empty()
+        || target.password().is_some()
+    {
+        return Err(CoreError::Parse {
+            detail: "unsafe video download URL".to_owned(),
+        });
+    }
+    Ok(target)
 }
 
 pub(crate) fn is_same_origin_host(base_url: &str, target_url: &str) -> bool {
@@ -1107,6 +1128,31 @@ mod tests {
     }
 
     #[test]
+    fn video_download_url_rejects_downgrade_and_credentials() {
+        let base = url::Url::parse("https://api.example.test/v1beta/operation").unwrap();
+        for raw in [
+            "http://cdn.example.test/video?token=secret",
+            "https://user:secret@cdn.example.test/video",
+            "file:///tmp/video",
+        ] {
+            let err = resolve_video_download_url(&base, raw).unwrap_err();
+            assert!(matches!(err, CoreError::Parse { .. }));
+            assert!(!format!("{err:?}").contains("secret"));
+        }
+        assert_eq!(
+            resolve_video_download_url(&base, "https://cdn.example.test/video?sig=x")
+                .unwrap()
+                .as_str(),
+            "https://cdn.example.test/video?sig=x"
+        );
+        let local = url::Url::parse("http://localhost/api").unwrap();
+        assert_eq!(
+            resolve_video_download_url(&local, "/video").unwrap().as_str(),
+            "http://localhost/video"
+        );
+    }
+
+    #[test]
     fn api_key_origin_check_prevents_leak() {
         assert!(is_same_origin_host(
             "https://generativelanguage.googleapis.com",
@@ -1145,6 +1191,27 @@ mod tests {
         assert_eq!(kept, b"RIFF...");
         assert_eq!(normalize_media_mime("AUDIO/WAV; rate=24000"), "audio/wav");
         assert_eq!(decode_base64("QU\nJD\r\n").unwrap(), b"ABC");
+    }
+
+    #[tokio::test]
+    async fn video_download_rejects_same_origin_redirect_with_credentials() {
+        let server = MockServer::start().await;
+        let client = mock_gemini(&server.uri());
+        let credential_uri = server.uri().replacen("http://", "http://user:secret@", 1);
+        let location = format!("{credential_uri}/target");
+        Mock::given(method("GET"))
+            .and(path("/start"))
+            .respond_with(ResponseTemplate::new(302).insert_header("location", location.as_str()))
+            .mount(&server)
+            .await;
+        let err = download_video_safely(&client, "api-key", &format!("{}/start", server.uri()))
+            .await
+            .unwrap_err();
+        assert!(matches!(err, CoreError::Parse { .. }));
+        assert!(!format!("{err:?}").contains("secret"));
+        let requests = server.received_requests().await.unwrap();
+        assert_eq!(requests.len(), 1);
+        assert_eq!(requests[0].url.path(), "/start");
     }
 
     #[tokio::test]
