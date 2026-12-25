@@ -72,7 +72,13 @@ android {
 
     buildTypes {
         debug {
-            signingConfig = signingConfigs.getByName("debugConfig")
+            // Keep the explicitly provided keystore when present; otherwise AGP creates
+            // its standard debug key, including on clean CI runners.
+            signingConfig = if (rootProject.file("debug.keystore").isFile) {
+                signingConfigs.getByName("debugConfig")
+            } else {
+                signingConfigs.getByName("debug")
+            }
         }
         release {
             signingConfig = if (hasReleaseSigning) {
@@ -132,7 +138,7 @@ kotlin {
 
 secrets {
     propertiesFileName = ".env"
-    defaultPropertiesFileName = ".env.example"
+    defaultPropertiesFileName = "app/secrets.defaults.properties"
     ignoreList.add("GOOGLE_WEB_CLIENT_ID")
 }
 
