@@ -7,6 +7,9 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.test.junit4.createComposeRule
@@ -78,4 +81,29 @@ class StudioGoldenTest {
     @Test fun dark() = verify(StudioPalette.DARK)
     @Test fun dusk() = verify(StudioPalette.DUSK)
     @Test fun oled() = verify(StudioPalette.OLED)
+
+    // TAHAP 1 dari 2 baseline aksen ochre: tes ini hanya merekam capture ke
+    // build/golden-actual/ (di-upload artefak ui-reports oleh UI checks).
+    // Tahap 2 menggantinya dengan verify() ketat terhadap PNG yang di-commit
+    // di src/test/golden/, sama seperti empat tema default di atas.
+    @Test fun recordOchreAccentGoldens() {
+        var palette by mutableStateOf(StudioPalette.LIGHT)
+        compose.setContent {
+            AiStudioTheme(palette = palette, accentId = "ochre", dynamicColor = false, reduceAnimations = true) {
+                Surface(Modifier.width(240.dp).testTag("golden"), color = MaterialTheme.colorScheme.surface) {
+                    Column(Modifier.padding(16.dp)) {
+                        Text("Studio", style = MaterialTheme.typography.titleLarge)
+                        SegmentedGroup(listOf("Selected", "Other"), "Selected", { it }, {}, Modifier.fillMaxWidth())
+                    }
+                }
+            }
+        }
+        for (current in StudioPalette.entries) {
+            compose.runOnIdle { palette = current }
+            val actualFile = File("build/golden-actual", current.name.lowercase() + "-ochre.png")
+            actualFile.parentFile.mkdirs()
+            compose.onNodeWithTag("golden").captureRoboImage(actualFile.path)
+            assertTrue("Capture not written: $actualFile", actualFile.isFile)
+        }
+    }
 }
