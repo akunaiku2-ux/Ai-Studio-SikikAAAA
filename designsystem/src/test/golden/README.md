@@ -10,4 +10,6 @@ Baseline aksen ochre (`<palet>-ochre.png` untuk Light, Dark, Dusk, OLED, dan Sys
 
 Baseline `StudioProgress` (`progress-<palet>.png` untuk Light, Dark, Dusk, OLED; aksen default, fraksi 0.65 pada jalur statis reduce-motion) direkam dengan cara yang sama pada PR #458 dan ditinjau visual sebelum dikunci ketat.
 
+Baseline `TonalCircleIcon` (`tonal-<palet>.png` untuk Light, Dark, Dusk, OLED; aksen default, tombol aktif `Sym.Add` di atas tombol disabled `Sym.Check`) direkam dengan cara yang sama pada PR #484 dan ditinjau visual (lingkaran tonal dengan ikon kontras pada keadaan aktif, redup saat disabled; OLED tetap hitam pekat) sebelum dikunci ketat.
+
 Perubahan celah 2 dp: kandidat Robolectric untuk Dark ditinjau (run UI `50444258439`); tepat 416 piksel pada persegi x=16–223, y=92–93 berubah ke `surfaceContainer`. Baseline tema lain diperbarui pada area identik ke warna kontainer masing-masing; tes pembanding CI tetap harus membuktikan seluruh hasil renderer cocok sebelum merge.

@@ -58,6 +58,20 @@ class StudioGoldenTest {
         captureAndCompare("progress-" + palette.name.lowercase() + ".png")
     }
 
+    private fun verifyTonal(palette: StudioPalette) {
+        compose.setContent {
+            AiStudioTheme(palette = palette, dynamicColor = false, reduceAnimations = true) {
+                Surface(Modifier.width(240.dp).testTag("golden"), color = MaterialTheme.colorScheme.surface) {
+                    Column(Modifier.padding(16.dp)) {
+                        TonalCircleIcon(Sym.Add, "Add", onClick = {})
+                        TonalCircleIcon(Sym.Check, "Check", onClick = {}, enabled = false)
+                    }
+                }
+            }
+        }
+        captureAndCompare("tonal-" + palette.name.lowercase() + ".png")
+    }
+
     private fun captureAndCompare(name: String) {
         val expectedFile = File("src/test/golden", name)
         assertTrue("Missing committed golden: $expectedFile", expectedFile.isFile)
@@ -109,4 +123,11 @@ class StudioGoldenTest {
     @Test fun progressDark() = verifyProgress(StudioPalette.DARK)
     @Test fun progressDusk() = verifyProgress(StudioPalette.DUSK)
     @Test fun progressOled() = verifyProgress(StudioPalette.OLED)
+
+    // Baseline TonalCircleIcon (aktif Add + disabled Check) direkam lewat
+    // CI pada PR #484 dan ditinjau visual sebelum dikunci ketat di sini.
+    @Test fun tonalLight() = verifyTonal(StudioPalette.LIGHT)
+    @Test fun tonalDark() = verifyTonal(StudioPalette.DARK)
+    @Test fun tonalDusk() = verifyTonal(StudioPalette.DUSK)
+    @Test fun tonalOled() = verifyTonal(StudioPalette.OLED)
 }
