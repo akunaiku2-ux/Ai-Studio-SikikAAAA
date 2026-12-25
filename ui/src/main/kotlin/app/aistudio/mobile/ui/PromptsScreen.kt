@@ -476,7 +476,8 @@ private fun ColumnScope.ActiveChat(
     }
 
     LazyColumn(Modifier.fillMaxWidth().weight(1f).testTag("chat_timeline")
-        .timelineUserScroll(listState) { followLatest = it }, state = listState,
+        .timelineUserScroll(listState) { followLatest = it }
+        .timelineKeyboardNavigation(listState, stringResource(R.string.chat_timeline_accessibility)) { followLatest = it }, state = listState,
         contentPadding = PaddingValues(16.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
         items(visible, key = { it.id }) { message ->
             ChatMessageContent(message, deps.markdown, preferences.wrapCode,

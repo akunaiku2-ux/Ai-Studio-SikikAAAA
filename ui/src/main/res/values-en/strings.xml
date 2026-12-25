@@ -126,6 +126,7 @@
     <string name="live_permissions_note">The microphone is needed for voice. Camera permission is requested only in camera mode. Choose a model that supports the Live API.</string>
     <string name="live_permission_denied">Device permissions were denied. Change permissions in Settings or try again.</string>
     <string name="live_connection_error">Could not continue the live session. Check the model, API key, and connection.</string>
+    <string name="chat_timeline_accessibility">Chat history</string>
     <string name="live_transcript_accessibility">Live transcript</string>
     <string name="live_previous_transcript">Previous session transcript</string>
     <string name="live_user_line">You: %1$s</string>
