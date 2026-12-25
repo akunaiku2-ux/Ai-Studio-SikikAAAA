@@ -48,6 +48,14 @@ jobs:
             sed '/./!d; s/^/::error title=Android SDK::/' "$RUNNER_TEMP/ui-sdk.log"
             exit 1
           fi
+      # Gradle configures :app even for UI-only tasks. Supply no credentials;
+      # the APK workflow still validates the actual clean-checkout configuration.
+      - name: Provide UI-only app defaults when absent
+        run: |
+          if [[ ! -e .env.example ]]; then
+            printf '# Empty UI CI fixture; not an application credential.\n' > .env.example
+            echo '::warning::Missing app defaults; using an empty fixture for UI-only checks (see #434).'
+          fi
       - name: Test and lint UI modules
         run: |
           if ! ./gradlew --no-daemon --console=plain :designsystem:testDebugUnitTest :ui:testDebugUnitTest :designsystem:lintDebug :ui:lintDebug > "$RUNNER_TEMP/ui-gradle.log" 2>&1; then
