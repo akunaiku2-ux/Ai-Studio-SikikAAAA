@@ -1434,8 +1434,7 @@ fn validate_chunk_alignment(chunks: &[FfiStudioChunk], baselines: &[Value]) -> C
         .map(|chunk| (chunk_baseline(chunk), text_only_fallback_baseline(chunk)))
         .collect();
     let matches = |idx: usize| {
-        current[idx].0 == baselines[idx]
-            || current[idx].1.as_ref() == Some(&baselines[idx])
+        current[idx].0 == baselines[idx] || current[idx].1.as_ref() == Some(&baselines[idx])
     };
     if current.len() < baselines.len()
         || (current.len() > baselines.len() && !(0..baselines.len()).all(matches))
@@ -1737,8 +1736,7 @@ mod tests {
                 thought_signature: None,
             }],
         });
-        let output: Value =
-            serde_json::from_str(&serialize_prompt_json(&prompt).unwrap()).unwrap();
+        let output: Value = serde_json::from_str(&serialize_prompt_json(&prompt).unwrap()).unwrap();
         assert_eq!(output["chunkedPrompt"]["chunks"][0]["future"], "keep");
         assert_eq!(output["chunkedPrompt"]["chunks"][1]["text"], "response");
 
