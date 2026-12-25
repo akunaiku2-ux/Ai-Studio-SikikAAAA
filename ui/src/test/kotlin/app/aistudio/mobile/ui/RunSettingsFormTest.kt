@@ -232,7 +232,8 @@ class RunSettingsFormTest {
 
         // State tersimpan versi lama berhenti sebelum useInteractions dan
         // responseEdited: restore jatuh kembali ke sesi untuk keduanya.
-        val fromLegacy = saver.restore(saved.dropLast(2))!!
+        @Suppress("UNCHECKED_CAST")
+        val fromLegacy = saver.restore((saved as List<Any>).dropLast(2))!!
         assertEquals(session.useInteractionsApi, fromLegacy.useInteractions)
         assertFalse(fromLegacy.responseEdited)
     }
