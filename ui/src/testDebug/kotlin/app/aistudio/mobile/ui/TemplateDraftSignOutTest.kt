@@ -190,6 +190,32 @@ class TemplateDraftSignOutTest {
         assertNotNull(existing.acquireWriteLease(account))
     }
 
+    @Test fun finishSignOutWithoutBeginFailsClosedAndLeavesGateUsable() {
+        val store = TemplateDraftStore(context)
+        val account = "finish-without-begin"
+        val failure = runCatching { store.finishSignOut(account, signedOut = true) }.exceptionOrNull()
+        assertTrue(failure is IllegalStateException)
+        val lease = requireNotNull(store.acquireWriteLease(account))
+        assertEquals(DraftWriteResult.SAVED, store.save(account, "x", 1, draft, lease = lease))
+        assertEquals(draft, store.load(account, "x", 1))
+    }
+
+    @Test fun overlappingSignOutsKeepGateClosedUntilSecondFinish() {
+        val store = TemplateDraftStore(context)
+        val account = "overlapping-sign-outs"
+        val oldLease = requireNotNull(store.acquireWriteLease(account))
+        assertEquals(DraftWriteResult.SAVED, store.save(account, "x", 1, draft, lease = oldLease))
+        store.beginSignOut(account)
+        store.beginSignOut(account)
+        assertTrue(store.finishSignOut(account, signedOut = true))
+        assertNull(store.load(account, "x", 1))
+        assertEquals(DraftWriteResult.REVOKED, store.save(account, "x", 1, draft, lease = oldLease))
+        assertNull(store.acquireWriteLease(account))
+        assertTrue(store.finishSignOut(account, signedOut = false))
+        val newLease = requireNotNull(store.acquireWriteLease(account))
+        assertEquals(DraftWriteResult.SAVED, store.save(account, "x", 1, draft, lease = newLease))
+    }
+
     @Test fun refreshRejectsOldSessionButAllowsFailedSignOutAndNewSession() {
         val store = TemplateDraftStore(context)
         val account = "refresh-boundary"
