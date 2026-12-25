@@ -330,7 +330,10 @@ internal fun TemplateEditor(
     // Tulis terdebounce saat mengetik (menutup process-death di tengah edit)…
     LaunchedEffect(templateId, ownerAccount, draftWriteRetry) {
         if (store == null || ownerAccount == null) return@LaunchedEffect
-        snapshotFlow { Pair(draftEdited || ready.restored || draftWriteRetry > 0, arrayOf(title, category, system, prompt)) }.collectLatest { (shouldWrite, values) ->
+        // Retry is an effect key, not a snapshotFlow dependency. Otherwise the
+        // old collector can start a write just as its replacement is launched.
+        val forceRetry = draftWriteRetry > 0
+        snapshotFlow { Pair(draftEdited || ready.restored || forceRetry, arrayOf(title, category, system, prompt)) }.collectLatest { (shouldWrite, values) ->
             if (!shouldWrite || discardDraftOnDispose.value) return@collectLatest
             val stamp = store.newWriteStamp()
             delay(250)
