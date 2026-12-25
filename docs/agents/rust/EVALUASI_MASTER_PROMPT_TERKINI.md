@@ -21,6 +21,28 @@ perangkat nyata, juga bukan bukti bahwa seluruh persyaratan master prompt
 terpenuhi. CI `main` untuk commit itu harus diperiksa terpisah. Pemetaan
 semua subklausul dan dua audit bersih pada baseline ini masih belum selesai.
 
+## Unduhan Veo dan bukti lanjutan
+
+PR [#439](https://github.com/akunaiku2-ux/Ai-Studio-SikikAAAA/pull/439),
+`main` `8c71390`, memvalidasi URL unduhan video awal dan redirect: menolak
+HTTPS-to-HTTP, skema selain HTTP(S), dan userinfo; redirect otomatis same-origin
+juga berhenti bila URL memiliki userinfo. CDN HTTPS lintas origin tetap diizinkan,
+dan header API key tetap hanya untuk origin API. Konfigurasi HTTP khusus tetap
+didukung. Ini **bukan** validasi allowlist origin atau perlindungan menyeluruh
+terhadap tujuan tak tepercaya; URL CDN sebenarnya belum diuji dengan layanan.
+Tes unit dan mock termasuk redirect same-origin dengan kredensial lulus pada CI
+PR [Rust #51761482456](https://github.com/akunaiku2-ux/Ai-Studio-SikikAAAA/actions/runs/51761482456),
+APK lulus pada [#51761482476](https://github.com/akunaiku2-ux/Ai-Studio-SikikAAAA/actions/runs/51761482476),
+dan emulator smoke dilewati. Run awal #51758434336 lulus 174 tes/3 ignored,
+tetapi gagal format; patch format diterapkan sebelum CI hijau.
+
+Setelah pemulihan bridge, [Rust main #51758037749](https://github.com/akunaiku2-ux/Ai-Studio-SikikAAAA/actions/runs/51758037749)
+pada `bb1dfc7` lulus dengan 172 tes/3 ignored serta build ARM64 dan tes bridge;
+Android main commit itu dibatalkan, bukan lulus. Android main `4adb65e`
+[#51761429805](https://github.com/akunaiku2-ux/Ai-Studio-SikikAAAA/actions/runs/51761429805)
+gagal di unit test semua modul, penyebab belum diketahui karena log tidak dapat
+diunduh; rerun job gagal telah diminta. CI main `8c71390` masih harus diperiksa.
+
 ## Cakupan dan keterbatasan
 
 Lampiran pengguna identik dengan `MASTER_PROMPT_1_AGEN_RUST.md` di direktori ini: SHA-256 `c8ea7ac8e3d5da3d1d8a078b5fd30dc3cace519125837536b2f1aa9914abf513`. Baseline kode yang diperiksa mencakup `origin/main` `77504449b6d20f94e8407855045c0ff3871df6b7` dan pekerjaan sesi sampai PR #229. Dokumen lama `AUDIT_MASTER_PROMPT_KODE.md`, `STATUS.md`, dan `FINAL_REPORT.md` terutama menggambarkan keadaan sampai PR #186; bukan bukti otomatis bagi perubahan berikutnya.
