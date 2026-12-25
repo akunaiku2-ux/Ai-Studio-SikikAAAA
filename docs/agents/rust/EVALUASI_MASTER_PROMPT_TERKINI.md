@@ -48,7 +48,8 @@ diunduh; rerun job gagal telah diminta. CI main `8c71390` masih harus diperiksa.
 Rujukan terperinci: [riset C.3](AUDIT_RISET_C3.md),
 [Gemini C.4.1](AUDIT_GEMINI_C4_1.md), [Drive C.4.2](AUDIT_DRIVE_C4_2.md),
 [Markdown C.4.3](AUDIT_MARKDOWN_C4_3.md), serta
-[vault/bridge C.4.4–C.4.5](AUDIT_VAULT_BRIDGE_C4_4_C4_5.md). Dokumen-dokumen ini
+[vault/bridge C.4.4–C.4.5](AUDIT_VAULT_BRIDGE_C4_4_C4_5.md), dan
+[pengujian C.5](AUDIT_PENGUJIAN_C5.md). Dokumen-dokumen ini
 mencatat bukti dan celah, bukan dua audit bersih atau pernyataan DoD terpenuhi.
 
 [#453](https://github.com/akunaiku2-ux/Ai-Studio-SikikAAAA/pull/453)
