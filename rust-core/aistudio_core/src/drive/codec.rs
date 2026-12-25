@@ -1630,7 +1630,10 @@ mod tests {
         assert!(!parsed.extra_json.contains("typed text content"));
         assert!(parsed.extra_json.len() < 512);
         let output: Value = serde_json::from_str(&serialize_prompt_json(&parsed).unwrap()).unwrap();
-        assert_eq!(output["chunkedPrompt"]["chunks"], raw["chunkedPrompt"]["chunks"]);
+        assert_eq!(
+            output["chunkedPrompt"]["chunks"],
+            raw["chunkedPrompt"]["chunks"]
+        );
     }
 
     #[test]
