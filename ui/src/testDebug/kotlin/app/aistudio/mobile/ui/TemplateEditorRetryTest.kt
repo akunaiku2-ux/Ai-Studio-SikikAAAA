@@ -65,9 +65,15 @@ class TemplateEditorRetryTest {
         // tombol retry di area scroll Dialog harness ini (probe #365).
         compose.onNode(hasText(text(R.string.templates_draft_retry)) and hasClickAction())
             .performSemanticsAction(SemanticsActions.OnClick)
-        compose.waitUntil(60_000) {
-            successes.get() > 0 && compose.onAllNodesWithText(text(R.string.templates_draft_write_failure))
-                .fetchSemanticsNodes().isEmpty()
+        try {
+            compose.waitUntil(60_000) {
+                successes.get() > 0 && compose.onAllNodesWithText(text(R.string.templates_draft_write_failure))
+                    .fetchSemanticsNodes().isEmpty()
+            }
+        } catch (failure: AssertionError) {
+            val warnings = compose.onAllNodesWithText(text(R.string.templates_draft_write_failure)).fetchSemanticsNodes().size
+            val retries = compose.onAllNodesWithText(text(R.string.templates_draft_retry)).fetchSemanticsNodes().size
+            throw AssertionError("Retry stalled: failures=${failures.get()}, successes=${successes.get()}, warnings=$warnings, retries=$retries", failure)
         }
         assertTrue(failures.get() > 0)
         assertEquals("Retry content", store.load("retry-injected", "x", 0)?.title)
