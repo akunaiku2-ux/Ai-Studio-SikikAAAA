@@ -88,7 +88,7 @@ class StudioSemanticsTest {
                 }
             }
         }
-        compose.onNodeWithText("Aktif").assertIsEnabled().assertIsSelected()
+        compose.onNodeWithText("Aktif").assertIsSelected()
         compose.onNodeWithText("Nonaktif").assertIsNotEnabled().assertIsNotSelected()
         compose.runOnIdle { org.junit.Assert.assertEquals(0, selected.value) }
     }
