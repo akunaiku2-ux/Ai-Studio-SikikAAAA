@@ -154,6 +154,39 @@ class FakeChatRepositoryTest {
         }
     }
 
+    @Test fun stopMarksAllOverlappingStreamsInTheSameSession() = runBlocking {
+        withTimeout(10_000) {
+            val fake = FakeChatRepository(MutableStateFlow<String?>("first"), CatalogScenario.NORMAL)
+            val session = fake.createSession("demo")
+            val entered = List(2) { CompletableDeferred<Unit>() }
+            val release = CompletableDeferred<Unit>()
+            val captured = List(2) { CopyOnWriteArrayList<ChatUiEvent>() }
+            val jobs = (0..1).map { index -> async(Dispatchers.Default) {
+                fake.send(session.id, "turn $index", emptyList()).collect { event ->
+                    captured[index].add(event)
+                    if (event is ChatUiEvent.Message && event.message.role == "model" && !entered[index].isCompleted) {
+                        entered[index].complete(Unit)
+                        release.await()
+                    }
+                }
+            } }
+            try {
+                entered.forEach { it.await() }
+                fake.stop(session.id)
+                release.complete(Unit)
+                jobs.awaitAll()
+                captured.forEach { events ->
+                    val result = events.filterIsInstance<ChatUiEvent.Message>().map { it.message }.last { it.role == "model" }
+                    assertEquals("Ini respons demo.", result.parts.filterIsInstance<Part.Text>().joinToString("") { it.text })
+                    assertFalse(result.isStreaming)
+                }
+            } finally {
+                release.complete(Unit)
+                jobs.forEach { it.cancel() }
+            }
+        }
+    }
+
     @Test fun concurrentSessionCreationGeneratesUniqueIds() = runBlocking {
         val fake = FakeChatRepository(MutableStateFlow<String?>("first"), CatalogScenario.NORMAL)
         val sessions = (1..200).map { async(Dispatchers.Default) { fake.createSession("demo") } }.awaitAll()
