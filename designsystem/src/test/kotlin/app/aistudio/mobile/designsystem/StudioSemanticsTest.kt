@@ -19,6 +19,7 @@ import androidx.compose.ui.test.assert
 import androidx.compose.ui.test.assertIsNotSelected
 import androidx.compose.ui.test.assertIsNotEnabled
 import androidx.compose.ui.test.assertIsSelected
+import androidx.compose.ui.test.assertTextEquals
 import androidx.compose.ui.test.junit4.createComposeRule
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
@@ -106,6 +107,47 @@ class StudioSemanticsTest {
             .assertWidthIsAtLeast(48.dp).assertHeightIsAtLeast(48.dp).performClick()
         compose.runOnIdle { org.junit.Assert.assertEquals(1, clicks); enabled.value = false }
         action.assertIsNotEnabled()
+    }
+
+    @Test fun tabularTextDisplaysTextVerbatim() {
+        compose.setContent {
+            AiStudioTheme(dynamicColor = false, reduceAnimations = true) {
+                Column {
+                    TabularText("1.234.567")
+                    TabularText("Total 42")
+                }
+            }
+        }
+        compose.onNodeWithText("1.234.567").assertTextEquals("1.234.567")
+        compose.onNodeWithText("Total 42").assertTextEquals("Total 42")
+    }
+
+    @Test fun symIconSetHasExpectedNamesAndViewport() {
+        val expected = listOf(
+            Sym.Menu to "Menu", Sym.Tune to "Tune", Sym.Check to "Check", Sym.Add to "Add",
+            Sym.Chat to "Chat", Sym.Live to "Live", Sym.Media to "Media",
+            Sym.Templates to "Templates", Sym.Code to "Code",
+        )
+        expected.forEach { (icon, name) ->
+            org.junit.Assert.assertEquals(name, icon.name)
+            org.junit.Assert.assertEquals(24.dp, icon.defaultWidth)
+            org.junit.Assert.assertEquals(24.dp, icon.defaultHeight)
+        }
+        org.junit.Assert.assertEquals(9, expected.size)
+    }
+
+    @Test fun everySymIconRendersThroughTonalCircleIcon() {
+        val icons = listOf(
+            Sym.Menu, Sym.Tune, Sym.Check, Sym.Add, Sym.Chat, Sym.Live, Sym.Media, Sym.Templates, Sym.Code,
+        )
+        compose.setContent {
+            AiStudioTheme(dynamicColor = false, reduceAnimations = true) {
+                Column {
+                    icons.forEach { icon -> TonalCircleIcon(icon, icon.name, onClick = {}) }
+                }
+            }
+        }
+        icons.forEach { icon -> compose.onNodeWithContentDescription(icon.name).assertExists() }
     }
 
     @Test fun reducedMotionKeepsDeterminateAndIndeterminateProgressAccessible() {
