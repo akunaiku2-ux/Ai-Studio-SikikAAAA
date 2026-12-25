@@ -37,6 +37,16 @@ class PromptJsonReaderTest {
         assertEquals("abcd", readPromptJson(provider(), 4))
         assertThrows(JsonSizeLimit::class.java) { readPromptJson(provider(), 3) }
     }
+    @Test fun zeroLengthProviderAtImmediateEndReturnsEmpty() {
+        // Provider yang read(buffer) selalu 0 dan read() langsung -1:
+        // jalur fallback berakhir tanpa satu byte pun dibaca.
+        val provider = object : InputStream() {
+            override fun read(b: ByteArray, off: Int, len: Int) = 0
+            override fun read() = -1
+        }
+        assertEquals("", readPromptJson(provider, 4))
+    }
+
     @Test fun cancellationAfterProviderReadStopsBeforeDecoding() {
         var cancelled = false
         val provider = object : InputStream() {
