@@ -24,10 +24,11 @@ internal class FakeChatRepository(
     private fun ensureOwnerGeneration(owner: String, expected: Long) {
         if (generation(owner) != expected) throw CancellationException("Demo account signed out")
     }
-    private val running = mutableSetOf<Pair<String, String>>()
-    private val stopped = mutableSetOf<Pair<String, String>>()
-    private var sequence = 0
-    private fun nextId() = "demo-${++sequence}"
+    private class DemoStream(var stopped: Boolean = false)
+    private val streamLock = Any()
+    private val streams = mutableMapOf<Pair<String, String>, MutableSet<DemoStream>>()
+    private val sequence = java.util.concurrent.atomic.AtomicLong()
+    private fun nextOrdinal(): Long = sequence.incrementAndGet()
     private fun owner() = accountId.value ?: throw CoreError.Unauthorized("No demo account")
     private fun state(owner: String) = stores.value[owner] ?: AccountChats()
     private fun update(owner: String, transform: (AccountChats) -> AccountChats) {
@@ -37,9 +38,10 @@ internal class FakeChatRepository(
     /** Atomic, account-scoped storage for the catalog's deliberately text-only JSON subset. */
     internal fun importDemoPrompt(prompt: CatalogTextPrompt): ChatSession {
         val owner = owner()
-        val id = nextId()
+        val ordinal = nextOrdinal()
+        val id = "demo-$ordinal"
         val session = ChatSession(id, prompt.title.ifBlank { "Tanpa judul" }, prompt.model ?: "demo-chat",
-            prompt.systemInstruction, RunSettings(), ToolsConfig(), sequence.toLong(), null)
+            prompt.systemInstruction, RunSettings(), ToolsConfig(), ordinal, null)
         val messages = prompt.chunks.map { (role, text) -> message(id, role, listOf(Part.Text(text))) }
         update(owner) { store -> store.copy(sessions = listOf(session) + store.sessions,
             messages = store.messages + (id to messages)) }
@@ -80,8 +82,9 @@ internal class FakeChatRepository(
 
     override suspend fun createSession(model: String): ChatSession {
         val owner = owner()
-        val id = nextId()
-        return ChatSession(id, "Percakapan $sequence", model, null, RunSettings(), ToolsConfig(), sequence.toLong(), null)
+        val ordinal = nextOrdinal()
+        val id = "demo-$ordinal"
+        return ChatSession(id, "Percakapan $ordinal", model, null, RunSettings(), ToolsConfig(), ordinal, null)
             .also { session -> update(owner) { it.copy(sessions = listOf(session) + it.sessions) } }
     }
 
@@ -156,8 +159,10 @@ internal class FakeChatRepository(
         if (state(owner).sessions.none { it.id == id }) throw CoreError.BadRequest("Unknown demo session")
     }
 
-    private fun message(session: String, role: String, parts: List<Part>) =
-        ChatMessage(nextId(), session, role, parts, null, emptyList(), sequence.toLong())
+    private fun message(session: String, role: String, parts: List<Part>): ChatMessage {
+        val ordinal = nextOrdinal()
+        return ChatMessage("demo-$ordinal", session, role, parts, null, emptyList(), ordinal)
+    }
 
     private fun persist(owner: String, message: ChatMessage) = update(owner) { store ->
         val old = store.messages[message.sessionId].orEmpty()
@@ -168,14 +173,14 @@ internal class FakeChatRepository(
     private fun response(owner: String, generation: Long, initial: ChatMessage) = flow {
         ensureOwnerGeneration(owner, generation)
         val key = owner to initial.sessionId
-        running.add(key)
-        stopped.remove(key)
+        val stream = DemoStream()
+        synchronized(streamLock) { streams.getOrPut(key) { mutableSetOf() }.add(stream) }
         var latest = initial.copy(parts = emptyList(), isStreaming = true)
         try {
             for (chunk in listOf("Ini respons demo.", " Tidak ada permintaan jaringan.", " Silakan coba lagi.")) {
                 delay(if (scenario == CatalogScenario.SLOW) 1100 else 180)
                 ensureOwnerGeneration(owner, generation)
-                if (key in stopped) break
+                if (synchronized(streamLock) { stream.stopped }) break
                 val text = latest.parts.filterIsInstance<Part.Text>().joinToString("") { it.text } + chunk
                 latest = latest.copy(parts = listOf(Part.Text(text)))
                 emit(ChatUiEvent.Message(latest))
@@ -190,14 +195,18 @@ internal class FakeChatRepository(
             if (generation(owner) == generation && latest.parts.isNotEmpty() && state(owner).sessions.any { it.id == initial.sessionId }) {
                 persist(owner, latest.copy(isStreaming = false))
             }
-            running.remove(key)
-            stopped.remove(key)
+            synchronized(streamLock) {
+                streams[key]?.let { running ->
+                    running.remove(stream)
+                    if (running.isEmpty()) streams.remove(key)
+                }
+            }
         }
     }
 
     override suspend fun stop(sessionId: String) {
         val key = owner() to sessionId
-        if (key in running) stopped += key
+        synchronized(streamLock) { streams[key]?.forEach { it.stopped = true } }
     }
     override suspend fun countTokens(sessionId: String, draft: String): TokenCount =
         TokenCount(draft.splitToSequence(Regex("\\s+")).count { it.isNotBlank() })
