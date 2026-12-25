@@ -1,5 +1,17 @@
 # Evaluasi menyeluruh persyaratan master prompt — Agen 3/UI
 
+## Pembaruan inkremental hingga #460
+
+Pembanding bagian ini `6c98ae2770d8c66fd10692cd6a18de9544742d0d`; ini **bukan audit penuh baru** atau salah satu dari dua audit bersih. Bagian di bawah mempertahankan status historis sesuai tanggalnya.
+
+- #451 membatasi cleanup draf setelah penyimpanan pada identitas editor dan mencabut penulisan tertunda editor tersebut di dalam satu proses; tes race dan [UI 51767489802](https://github.com/akunaiku2-ux/Ai-Studio-SikikAAAA/actions/runs/51767489802), [Android 51767489604](https://github.com/akunaiku2-ux/Ai-Studio-SikikAAAA/actions/runs/51767489604) lulus. Editor masih berbagi satu slot draf dan bisa saling menimpa sebelum cleanup; pemulihan/purge dan multiproses masih terbuka (#421).
+- #454/#457 memberi pengulangan CI opt-in dan diagnostik timeout media. [51771143461](https://github.com/akunaiku2-ux/Ai-Studio-SikikAAAA/actions/runs/51771143461) mereproduksi tombol di luar viewport sebelum klik, bukan bukti pasti sebab. #459 menyediakan ruang preview gambar tetap 320 dp, diuji secara Compose terhadap perubahan ukuran konten. Dua dispatch masing-masing sepuluh pengulangan lulus ([51772023828](https://github.com/akunaiku2-ux/Ai-Studio-SikikAAAA/actions/runs/51772023828), [51772837311](https://github.com/akunaiku2-ux/Ai-Studio-SikikAAAA/actions/runs/51772837311)), tetapi satu run sepuluh kali juga pernah lulus sebelum perubahan. Akar timeout dan perilaku galeri/perangkat belum terbukti (#236).
+- #460 memperkuat tes retry draf dengan memeriksa data pada disk, dan menyediakan pengulangan CI opt-in; [51773540383](https://github.com/akunaiku2-ux/Ai-Studio-SikikAAAA/actions/runs/51773540383) lulus sepuluh pengulangan. Ini tidak menjelaskan timeout historis atau process death (#364).
+- #452/#458 menambah baseline golden komponen untuk aksen ochre dan `StudioProgress`, sesuai cakupan serta konfigurasi yang dicatat dalam `designsystem/src/test/golden/README.md`. Ini bukan golden semua layar atau bukti aksesibilitas dan performa perangkat.
+- Dispatch [51773467242](https://github.com/akunaiku2-ux/Ai-Studio-SikikAAAA/actions/runs/51773467242) pada head `e097e24` lulus build dan smoke emulator; smoke tidak menguji pemuatan gambar, klik multi-hasil, galeri atau perangkat ARM fisik.
+
+Issue #141, #176, #236, #252, #307, #335, #352, #364, #393, #401, #421, #428 dan #431 masih terbuka pada pemeriksaan ini. **DoD tetap belum terbukti**: pekerjaan referensi, navigasi/state, fake, golden menyeluruh, aksesibilitas, performa, perangkat, dan dua audit penuh bersih masih diperlukan.
+
 ## Pembaruan inkremental hingga #441
 
 Bagian ini memperbarui **sebagian** bukti pada `c626607140f04209dd057e78cbd4f93ec5567361`, bukan audit ulang seluruh kode dan bukan salah satu dari dua audit bersih. Tabel dan klaim bertanggal di bawah tetap historis. Status issue pada pemeriksaan ini: #141, #176, #236, #252, #307, #335, #352, #364, #393, #401, #421, #428 dan #431 **open**; #437 dan #434 **closed**. Status dapat berubah.

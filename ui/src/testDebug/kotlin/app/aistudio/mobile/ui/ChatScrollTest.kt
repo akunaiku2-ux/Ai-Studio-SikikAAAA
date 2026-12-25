@@ -11,6 +11,7 @@ import androidx.compose.ui.test.onAllNodesWithText
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
+import androidx.compose.ui.test.performMouseInput
 import androidx.compose.ui.test.performScrollToIndex
 import androidx.compose.ui.test.performTouchInput
 import androidx.compose.ui.test.swipeDown
@@ -71,6 +72,32 @@ class ChatScrollTest {
         compose.runOnIdle { messages.value = messages.value + line(27) }
         compose.onNodeWithText("Response 27").assertIsDisplayed()
     }
+    @Test fun mouseWheelNavigationPausesFollowingUntilJump() {
+        val base = FakeUiDependencies(CatalogScenario.NORMAL)
+        val session = runBlocking { base.chats.createSession("demo-chat") }
+        fun line(i: Int) = ChatMessage("mouse-$i", session.id, "model", listOf(Part.Text("Reply $i")),
+            null, emptyList(), i.toLong(), isStreaming = true)
+        val messages = MutableStateFlow((0..25).map(::line))
+        val deps = object : UiDependencies by base {
+            override val chats = object : ChatRepository by base.chats {
+                override fun messages(sessionId: String) = messages
+            }
+        }
+        val jump = RuntimeEnvironment.getApplication().getString(R.string.chat_jump_latest)
+        compose.setContent {
+            Box(Modifier.size(360.dp, 640.dp)) {
+                PromptsScreen(deps, session.id, onAppliedSession = {}, navigate = {}, openArtifacts = {}, openSettings = {})
+            }
+        }
+        compose.waitUntil(10_000) { compose.onAllNodesWithText("Reply 25").fetchSemanticsNodes().isNotEmpty() }
+        compose.onNodeWithTag("chat_timeline").performMouseInput { moveTo(center); scroll(-3f) }
+        compose.onNodeWithText(jump).assertIsDisplayed()
+        compose.runOnIdle { messages.value = messages.value + line(26) }
+        compose.onAllNodesWithText("Reply 26").assertCountEquals(0)
+        compose.onNodeWithText(jump).performClick()
+        compose.onNodeWithText("Reply 26").assertIsDisplayed()
+    }
+
     @Test fun accessibilityScrollToOlderMessagePausesFollowingUntilJump() {
         val base = FakeUiDependencies(CatalogScenario.NORMAL)
         val session = runBlocking { base.chats.createSession("demo-chat") }
