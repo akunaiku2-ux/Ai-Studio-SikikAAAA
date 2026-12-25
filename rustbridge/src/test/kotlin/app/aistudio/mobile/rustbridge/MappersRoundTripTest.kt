@@ -2,18 +2,27 @@ package app.aistudio.mobile.rustbridge
 
 import app.aistudio.mobile.contract.AuthContext
 import app.aistudio.mobile.contract.Content
+import app.aistudio.mobile.contract.Citation
 import app.aistudio.mobile.contract.GenerateRequest
 import app.aistudio.mobile.contract.MediaResolution
+import app.aistudio.mobile.contract.MediaRequest
 import app.aistudio.mobile.contract.Part
 import app.aistudio.mobile.contract.RunSettings
 import app.aistudio.mobile.contract.SafetySetting
 import app.aistudio.mobile.contract.StudioChunk
 import app.aistudio.mobile.contract.StudioPrompt
+import app.aistudio.mobile.contract.StreamEvent
 import app.aistudio.mobile.contract.ThinkingConfig
 import app.aistudio.mobile.contract.ThinkingLevel
 import app.aistudio.mobile.contract.ToolsConfig
+import app.aistudio.mobile.contract.UsageInfo
 import org.junit.Assert.assertEquals
 import org.junit.Test
+import uniffi.aistudio_core.FfiCitation
+import uniffi.aistudio_core.FfiMediaRequest
+import uniffi.aistudio_core.FfiStreamEvent
+import uniffi.aistudio_core.FfiUsageInfo
+import uniffi.aistudio_core.FfiVoiceSpec
 
 class MappersRoundTripTest {
     private val parts = listOf(
@@ -86,4 +95,36 @@ class MappersRoundTripTest {
         assertEquals(prompt, prompt.toFfi().toContract())
         assertEquals(RunSettings(), RunSettings().toFfi().toContract())
     }
+
+    @Test
+    fun mapsEveryStreamEventWithItsPayload() {
+        assertEquals(StreamEvent.TextDelta("text"), FfiStreamEvent.TextDelta("text").toContract())
+        assertEquals(StreamEvent.ThoughtDelta("thought"), FfiStreamEvent.ThoughtDelta("thought").toContract())
+        assertEquals(
+            StreamEvent.Grounding(listOf(Citation("title", "https://example.test", "search"))),
+            FfiStreamEvent.Grounding(listOf(FfiCitation("title", "https://example.test", "search"))).toContract(),
+        )
+        assertEquals(StreamEvent.Call("f", "{}"), FfiStreamEvent.Call("f", "{}").toContract())
+        assertEquals(StreamEvent.Usage(UsageInfo(1, 2, 3, 6)), FfiStreamEvent.Usage(FfiUsageInfo(1, 2, 3, 6)).toContract())
+        assertEquals(StreamEvent.InteractionId("id"), FfiStreamEvent.InteractionId("id").toContract())
+        assertEquals(StreamEvent.Finished("STOP"), FfiStreamEvent.Finished("STOP").toContract())
+    }
+
+    @Test
+    fun mapsAllMediaRequestVariants() {
+        assertEquals(
+            FfiMediaRequest.Image("image", "prompt", "16:9", 2),
+            MediaRequest.Image("image", "prompt", "16:9", 2).toFfi(),
+        )
+        assertEquals(
+            FfiMediaRequest.Video("video", "prompt", "1:1", "AA=="),
+            MediaRequest.Video("video", "prompt", "1:1", "AA==").toFfi(),
+        )
+        assertEquals(
+            FfiMediaRequest.Speech("speech", "hello", listOf(FfiVoiceSpec("Host", "Puck"))),
+            MediaRequest.Speech("speech", "hello", listOf("Host" to "Puck")).toFfi(),
+        )
+        assertEquals(FfiMediaRequest.Music("music", "song"), MediaRequest.Music("music", "song").toFfi())
+    }
+
 }
