@@ -3,6 +3,8 @@
     deny(clippy::unwrap_used, clippy::expect_used, clippy::panic)
 )]
 
+use std::collections::HashSet;
+
 use serde_json::{Map, Value};
 use sha2::{Digest, Sha256};
 
@@ -1410,12 +1412,12 @@ fn validate_chunk_alignment(chunks: &[FfiStudioChunk], baselines: &[Value]) -> C
             detail: "cannot change chunk structure while preserving indexed metadata".to_owned(),
         });
     }
+    let baseline_set: HashSet<&str> = baselines.iter().filter_map(Value::as_str).collect();
     for (idx, current_chunk) in current.iter().take(baselines.len()).enumerate() {
         if current_chunk != &baselines[idx]
-            && baselines
-                .iter()
-                .enumerate()
-                .any(|(other, baseline)| other != idx && current_chunk == baseline)
+            && current_chunk
+                .as_str()
+                .is_some_and(|fingerprint| baseline_set.contains(fingerprint))
         {
             return Err(CoreError::BadRequest {
                 detail: "cannot reorder chunks while preserving indexed metadata".to_owned(),
@@ -1618,6 +1620,47 @@ mod tests {
         let value: Value = serde_json::from_str(&output).unwrap();
         assert_eq!(value["chunkedPrompt"]["chunks"][0]["parts"], json!([]));
         assert_eq!(value["chunkedPrompt"]["chunks"][1]["text"], "edited");
+    }
+
+    #[test]
+    fn fingerprint_set_matches_naive_reorder_detection_with_duplicates() {
+        let chunk = |text: &str| FfiStudioChunk {
+            role: "user".to_owned(),
+            text: Some(text.to_owned()),
+            is_thought: false,
+            parts: Vec::new(),
+        };
+        let choices = [chunk("a"), chunk("b"), chunk("c")];
+        for a in 0..3 {
+            for b in 0..3 {
+                for c in 0..3 {
+                    let originals = [choices[a].clone(), choices[b].clone(), choices[c].clone()];
+                    let baselines: Vec<Value> = originals.iter().map(chunk_baseline).collect();
+                    for x in 0..3 {
+                        for y in 0..3 {
+                            for z in 0..3 {
+                                let current =
+                                    [choices[x].clone(), choices[y].clone(), choices[z].clone()];
+                                let fingerprints: Vec<Value> =
+                                    current.iter().map(chunk_baseline).collect();
+                                let naive_reject =
+                                    fingerprints.iter().enumerate().any(|(idx, value)| {
+                                        value != &baselines[idx]
+                                            && baselines
+                                                .iter()
+                                                .enumerate()
+                                                .any(|(other, old)| other != idx && value == old)
+                                    });
+                                assert_eq!(
+                                    validate_chunk_alignment(&current, &baselines).is_err(),
+                                    naive_reject
+                                );
+                            }
+                        }
+                    }
+                }
+            }
+        }
     }
 
     #[test]
