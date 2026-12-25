@@ -248,11 +248,20 @@ impl GeminiClient {
                     .filter(|m| !m.id.is_empty()),
             );
             match page.next_page_token.filter(|s| !s.is_empty()) {
-                Some(next) if seen_tokens.insert(next.clone()) => page_token = Some(next),
-                _ => break,
+                None => return Ok(all),
+                Some(next) => {
+                    if !seen_tokens.insert(next.clone()) {
+                        return Err(CoreError::Parse {
+                            detail: "models.list pagination token repeated".to_owned(),
+                        });
+                    }
+                    page_token = Some(next);
+                }
             }
         }
-        Ok(all)
+        Err(CoreError::Parse {
+            detail: "models.list exceeded pagination limit".to_owned(),
+        })
     }
 
     pub(crate) async fn post_json_with_retry(
@@ -634,7 +643,7 @@ mod tests {
     }
 
     #[tokio::test]
-    async fn stream_generate_surfaces_mid_stream_error_and_list_stops_on_repeat_token() {
+    async fn stream_generate_surfaces_mid_stream_error_and_list_rejects_repeat_token() {
         let server = MockServer::start().await;
         let client = mock_gemini(&server.uri());
         let sse = "data: {\"error\":{\"code\":429,\"status\":\"RESOURCE_EXHAUSTED\",\"message\":\"limit\"}}\n\n";
@@ -674,8 +683,43 @@ mod tests {
             })))
             .mount(&server)
             .await;
-        let models = client.list_models(&auth()).await.unwrap();
-        assert_eq!(models.len(), 2);
+        let err = client.list_models(&auth()).await.unwrap_err();
+        assert!(matches!(err, CoreError::Parse { .. }));
+        assert!(!err.to_string().contains("loop"));
+        assert_eq!(server.received_requests().await.unwrap().len(), 3);
+    }
+
+    #[tokio::test]
+    async fn list_models_requires_final_page_within_limit() {
+        use std::sync::atomic::{AtomicUsize, Ordering};
+
+        for complete_on_last_page in [false, true] {
+            let server = MockServer::start().await;
+            let client = mock_gemini(&server.uri());
+            let requests = Arc::new(AtomicUsize::new(0));
+            let seen = Arc::clone(&requests);
+            Mock::given(method("GET"))
+                .and(path("/v1beta/models"))
+                .respond_with(move |_: &wiremock::Request| {
+                    let page = seen.fetch_add(1, Ordering::SeqCst) + 1;
+                    let mut body = json!({"models": [{"name": format!("models/m{page}")}]});
+                    if !complete_on_last_page || page < 50 {
+                        body["nextPageToken"] = json!(format!("token-{page}"));
+                    }
+                    ResponseTemplate::new(200).set_body_json(body)
+                })
+                .mount(&server)
+                .await;
+            let result = client.list_models(&auth()).await;
+            assert_eq!(requests.load(Ordering::SeqCst), 50);
+            if complete_on_last_page {
+                assert_eq!(result.unwrap().len(), 50);
+            } else {
+                let err = result.unwrap_err();
+                assert!(matches!(err, CoreError::Parse { .. }));
+                assert!(!err.to_string().contains("token-"));
+            }
+        }
     }
 
     #[tokio::test]
