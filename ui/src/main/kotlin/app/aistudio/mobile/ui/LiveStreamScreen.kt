@@ -7,6 +7,8 @@ import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.camera.view.PreviewView
 import androidx.compose.foundation.layout.*
+import androidx.compose.foundation.border
+import androidx.compose.foundation.focusable
 import androidx.compose.foundation.gestures.scrollBy
 import androidx.compose.foundation.interaction.collectIsDraggedAsState
 import androidx.compose.foundation.selection.toggleable
@@ -18,6 +20,12 @@ import androidx.compose.runtime.*
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.focus.onFocusChanged
+import androidx.compose.ui.input.key.Key
+import androidx.compose.ui.input.key.KeyEventType
+import androidx.compose.ui.input.key.key
+import androidx.compose.ui.input.key.onPreviewKeyEvent
+import androidx.compose.ui.input.key.type
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.stringResource
@@ -270,6 +278,10 @@ private fun AccountLiveStreamScreen(deps: UiDependencies, onBack: () -> Unit) {
 internal fun LiveTranscriptFeed(lines: List<LiveEvent.Transcript>, modifier: Modifier = Modifier) {
     val listState = rememberLazyListState()
     var followLatest by remember { mutableStateOf(true) }
+    var keyboardFocused by remember { mutableStateOf(false) }
+    val transcriptLabel = stringResource(R.string.live_transcript_accessibility)
+    val scrollScope = rememberCoroutineScope()
+    val focusColor = MaterialTheme.colorScheme.primary
     val dragging by listState.interactionSource.collectIsDraggedAsState()
     LaunchedEffect(listState) {
         snapshotFlow { dragging to listState.canScrollForward }.collect { (isDragging, canScrollForward) ->
@@ -285,7 +297,32 @@ internal fun LiveTranscriptFeed(lines: List<LiveEvent.Transcript>, modifier: Mod
     }
     Column(modifier.fillMaxWidth()) {
         LazyColumn(Modifier.weight(1f).fillMaxWidth().testTag("live_transcript")
-            .timelineUserScroll(listState) { followLatest = it }, state = listState,
+            .timelineUserScroll(listState) { followLatest = it }
+            .then(if (keyboardFocused) Modifier.border(2.dp, focusColor) else Modifier)
+            .semantics { contentDescription = transcriptLabel }
+            .onFocusChanged { keyboardFocused = it.isFocused }
+            .onPreviewKeyEvent { event ->
+                val direction = when (event.key) {
+                    Key.PageUp -> -1
+                    Key.PageDown -> 1
+                    else -> 0
+                }
+                if (direction == 0) false else {
+                    if (event.type == KeyEventType.KeyDown) {
+                        // Pause before the asynchronous scroll so new lines cannot
+                        // race the reader's request back to the end.
+                        followLatest = false
+                        scrollScope.launch {
+                            val layout = listState.layoutInfo
+                            val page = (layout.viewportEndOffset - layout.viewportStartOffset).coerceAtLeast(1)
+                            listState.scrollBy(direction * page.toFloat())
+                            followLatest = !listState.canScrollForward
+                        }
+                    }
+                    true
+                }
+            }
+            .focusable(), state = listState,
             verticalArrangement = Arrangement.spacedBy(8.dp)) {
             items(lines) { line -> LiveTranscriptLine(line) }
         }
