@@ -98,7 +98,11 @@ class MediaMultipleResultsTest {
         compose.onNodeWithText(text(R.string.composer_hint)).performScrollTo().performTextInput("Contoh")
         compose.onNode(hasText(text(R.string.media_generate)) and hasClickAction()).performScrollTo().performClick()
         compose.waitUntil(10_000) { compose.onAllNodesWithText(text(R.string.media_save_numbered, 2)).fetchSemanticsNodes().isNotEmpty() }
-        compose.onNodeWithText(text(R.string.media_save_numbered, 2)).performScrollTo().assertIsEnabled().performClick()
+        val target = compose.onNodeWithText(text(R.string.media_save_numbered, 2))
+        target.performScrollTo().assertIsEnabled()
+        val boundsBeforeClick = target.fetchSemanticsNode().boundsInRoot
+        target.performClick()
+        val boundsAfterClick = target.fetchSemanticsNode().boundsInRoot
         fun saveButtonStates(): String = runCatching {
             (1..2).map { index ->
                 compose.onAllNodesWithText(text(R.string.media_save_numbered, index)).fetchSemanticsNodes()
@@ -110,7 +114,9 @@ class MediaMultipleResultsTest {
             compose.waitUntil(60_000) { started.isCompleted }
         } catch (timeout: ComposeTimeoutException) {
             throw AssertionError("Save did not start; started=${started.isCompleted}, " +
-                "released=${release.isCompleted}, completed=${completed.size}, buttons=${saveButtonStates()}", timeout)
+                "released=${release.isCompleted}, completed=${completed.size}, buttons=${saveButtonStates()}, " +
+                "boundsBefore=$boundsBeforeClick, boundsAfter=$boundsAfterClick, " +
+                "boundsAtTimeout=${runCatching { target.fetchSemanticsNode().boundsInRoot }.getOrNull()}", timeout)
         }
         compose.onNodeWithText(text(R.string.media_save_numbered, 1)).performScrollTo().assertIsNotEnabled()
         compose.onNodeWithText(text(R.string.media_save_numbered, 2)).performScrollTo().assertIsNotEnabled()
