@@ -251,7 +251,7 @@ private fun AccountTemplatesScreen(deps: UiDependencies, onBack: () -> Unit, ope
     }
 }
 
-private data class OpenedTemplateDraft(val data: TemplateDraftData, val lease: Long?, val restored: Boolean)
+private data class OpenedTemplateDraft(val data: TemplateDraftData, val lease: Long?, val restored: Boolean, val conflict: Boolean)
 
 @Composable
 internal fun TemplateEditor(
@@ -275,15 +275,16 @@ internal fun TemplateEditor(
         val result = withContext(Dispatchers.IO) {
             if (draftStore != null && accountId != null) {
                 draftStore.loadForEditor(accountId, templateId, baselineRevision)
-            } else Result.success(null)
+            } else Result.success(TemplateDraftRead(null))
         }
         coroutineContext.ensureActive()
         result.fold(
-            onSuccess = { persisted ->
+            onSuccess = { read ->
+                val persisted = read.data
                 opened = OpenedTemplateDraft(persisted ?: TemplateDraftData(
                     title = template?.title.orEmpty(), category = template?.category.orEmpty(),
                     system = template?.systemInstruction.orEmpty(), prompt = template?.userPrompt.orEmpty(),
-                ), lease, restored = persisted != null)
+                ), lease, restored = persisted != null, conflict = read.conflict)
             },
             onFailure = { draftReadFailed = true },
         )
@@ -324,12 +325,12 @@ internal fun TemplateEditor(
         mutableStateOf(lease)
     }
     var draftLease by draftLeaseState
-    var draftWriteError by remember(templateId, accountId) { mutableStateOf<DraftWriteResult?>(null) }
+    var draftWriteError by remember(templateId, accountId) { mutableStateOf<DraftWriteResult?>(if (ready.conflict) DraftWriteResult.CONFLICT else null) }
     var draftWriteRetry by remember(templateId, accountId) { mutableIntStateOf(0) }
     // Tulis terdebounce saat mengetik (menutup process-death di tengah edit)…
     LaunchedEffect(templateId, ownerAccount, draftWriteRetry) {
         if (store == null || ownerAccount == null) return@LaunchedEffect
-        snapshotFlow { Pair(draftEdited || ready.restored, arrayOf(title, category, system, prompt)) }.collectLatest { (shouldWrite, values) ->
+        snapshotFlow { Pair(draftEdited || ready.restored || draftWriteRetry > 0, arrayOf(title, category, system, prompt)) }.collectLatest { (shouldWrite, values) ->
             if (!shouldWrite || discardDraftOnDispose.value) return@collectLatest
             val stamp = store.newWriteStamp()
             delay(250)

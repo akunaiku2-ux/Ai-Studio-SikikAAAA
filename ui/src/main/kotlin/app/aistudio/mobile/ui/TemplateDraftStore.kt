@@ -20,6 +20,8 @@ internal class TemplateDraftWriter {
     internal var revoked: Boolean = false // accessed only under TemplateDraftStore's shared lock
 }
 
+internal data class TemplateDraftRead(val data: TemplateDraftData?, val conflict: Boolean = false)
+
 internal enum class DraftWriteResult { SAVED, SUPERSEDED, TOO_LARGE, CONFLICT, REVOKED, FAILED }
 
 /**
@@ -47,10 +49,10 @@ internal class TemplateDraftStore(
     private val root: File get() = File(context.filesDir, ROOT_DIR)
 
     fun load(accountId: String, templateId: String, baselineRevision: Long): TemplateDraftData? =
-        loadForEditor(accountId, templateId, baselineRevision).getOrNull()
+        loadForEditor(accountId, templateId, baselineRevision).getOrNull()?.data
 
     /** Surface read failures to the editor, so it does not silently start empty. */
-    fun loadForEditor(accountId: String, templateId: String, baselineRevision: Long): Result<TemplateDraftData?> =
+    fun loadForEditor(accountId: String, templateId: String, baselineRevision: Long): Result<TemplateDraftRead> =
         runCatching {
             beforeLoad()
             synchronized(lock) {
@@ -58,7 +60,7 @@ internal class TemplateDraftStore(
                 recoverAtomicBackup(current)
                 guardOrphanAtomicWrite(current)
                 val file = if (current.isFile) current else migrateLegacyDraft(accountId, templateId, current)
-                    ?: return@runCatching null
+                    ?: return@runCatching TemplateDraftRead(null)
                 if (file.length() > MAX_DRAFT_BYTES) throw java.io.IOException("Draft exceeds size limit")
                 val json = JSONObject(file.readText())
                 val matches = json.optInt("v") == 1 &&
@@ -67,13 +69,13 @@ internal class TemplateDraftStore(
                     json.has("revision") && json.optLong("revision") == baselineRevision
                 // A mismatched or stale file is not shown, but is retained: silently
                 // deleting a user's unsaved text is not an acceptable conflict policy.
-                if (!matches) return@runCatching null
-                TemplateDraftData(
+                if (!matches) return@runCatching TemplateDraftRead(null, conflict = true)
+                TemplateDraftRead(TemplateDraftData(
                     title = json.optString("title"),
                     category = json.optString("category"),
                     system = json.optString("system"),
                     prompt = json.optString("prompt"),
-                )
+                ))
             }
         }.onFailure { if (it is kotlinx.coroutines.CancellationException) throw it }
 
