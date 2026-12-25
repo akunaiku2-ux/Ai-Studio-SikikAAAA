@@ -22,6 +22,7 @@ const ENV_CHUNKED_PROMPT: &str = "_chunkedPrompt";
 const ENV_RAW_CHUNKED_PROMPT: &str = "_rawChunkedPrompt";
 const ENV_CHUNKS: &str = "_chunks";
 const ENV_RAW_CHUNKS: &str = "_rawChunks";
+const ENV_CHUNK_BASELINES: &str = "_chunkBaselines";
 
 /// Defensively parses a Google AI Studio prompt JSON export (current `chunkedPrompt.chunks`
 /// or legacy `contents`/`prompts`/`messages`/bare-array variants) while capturing all unknown
@@ -37,6 +38,7 @@ pub fn parse_prompt_json(json: &str) -> CoreResult<FfiStudioPrompt> {
             let mut env = Map::new();
             insert_chunk_extras(&mut env, chunk_extras);
             insert_raw_chunks(&mut env, raw_chunks);
+            insert_chunk_baselines(&mut env, &chunks);
             Ok(FfiStudioPrompt {
                 title: String::new(),
                 system_instruction: None,
@@ -139,6 +141,7 @@ pub fn parse_prompt_json(json: &str) -> CoreResult<FfiStudioPrompt> {
             }
             insert_chunk_extras(&mut env, chunk_extras);
             insert_raw_chunks(&mut env, raw_chunks);
+            insert_chunk_baselines(&mut env, &chunks);
 
             if !obj.is_empty() {
                 env.insert(ENV_TOP.to_owned(), Value::Object(obj));
@@ -239,6 +242,9 @@ pub fn serialize_prompt_json(prompt: &FfiStudioPrompt) -> CoreResult<String> {
         Some(Value::Array(arr)) => arr,
         _ => Vec::new(),
     };
+    if let Some(Value::Array(baselines)) = env.remove(ENV_CHUNK_BASELINES) {
+        validate_chunk_alignment(&prompt.chunks, &baselines)?;
+    }
     let mut out_chunks = Vec::with_capacity(prompt.chunks.len());
     for (idx, chunk) in prompt.chunks.iter().enumerate() {
         let raw = raw_chunks
@@ -1376,6 +1382,45 @@ fn insert_chunk_extras(env: &mut Map<String, Value>, chunk_extras: Vec<Value>) {
     }
 }
 
+// Preserve typed identities alongside index-based unknown metadata. This can
+// detect common structural edits, but identical chunks and moves combined with
+// edits remain ambiguous without stable IDs in the shared contract.
+fn insert_chunk_baselines(env: &mut Map<String, Value>, chunks: &[FfiStudioChunk]) {
+    if env.contains_key(ENV_CHUNKS) || env.contains_key(ENV_RAW_CHUNKS) {
+        env.insert(
+            ENV_CHUNK_BASELINES.to_owned(),
+            Value::Array(chunks.iter().map(chunk_baseline).collect()),
+        );
+    }
+}
+
+fn chunk_baseline(chunk: &FfiStudioChunk) -> Value {
+    Value::Object(serialize_chunk(chunk, Map::new()))
+}
+
+fn validate_chunk_alignment(chunks: &[FfiStudioChunk], baselines: &[Value]) -> CoreResult<()> {
+    let current: Vec<Value> = chunks.iter().map(chunk_baseline).collect();
+    if current.len() < baselines.len()
+        || (current.len() > baselines.len() && current[..baselines.len()] != *baselines)
+    {
+        return Err(CoreError::BadRequest {
+            detail: "cannot change chunk structure while preserving indexed metadata".to_owned(),
+        });
+    }
+    for (idx, current_chunk) in current.iter().take(baselines.len()).enumerate() {
+        if current_chunk != &baselines[idx]
+            && baselines.iter().enumerate().any(|(other, baseline)| {
+                other != idx && current_chunk == baseline
+            })
+        {
+            return Err(CoreError::BadRequest {
+                detail: "cannot reorder chunks while preserving indexed metadata".to_owned(),
+            });
+        }
+    }
+    Ok(())
+}
+
 fn encode_envelope(env: Map<String, Value>) -> String {
     if env.is_empty() {
         "{}".to_owned()
@@ -1569,6 +1614,36 @@ mod tests {
         let value: Value = serde_json::from_str(&output).unwrap();
         assert_eq!(value["chunkedPrompt"]["chunks"][0]["parts"], json!([]));
         assert_eq!(value["chunkedPrompt"]["chunks"][1]["text"], "edited");
+    }
+
+    #[test]
+    fn indexed_chunk_metadata_rejects_detectable_reordering_or_shift() {
+        let input = json!({"chunkedPrompt": {"chunks": [
+            {"role": "user", "text": "first", "future": "metadata-one"},
+            {"role": "model", "text": "second", "future": "metadata-two"}
+        ]}});
+        let parsed = parse_prompt_json(&input.to_string()).unwrap();
+        let mut reordered = parsed.clone();
+        reordered.chunks.swap(0, 1);
+        assert!(matches!(serialize_prompt_json(&reordered), Err(CoreError::BadRequest { .. })));
+        let mut removed = parsed.clone();
+        removed.chunks.remove(0);
+        assert!(matches!(serialize_prompt_json(&removed), Err(CoreError::BadRequest { .. })));
+        let mut inserted = parsed.clone();
+        inserted.chunks.insert(0, FfiStudioChunk {
+            role: "user".to_owned(), text: Some("new".to_owned()),
+            is_thought: false, parts: Vec::new(),
+        });
+        assert!(matches!(serialize_prompt_json(&inserted), Err(CoreError::BadRequest { .. })));
+        let mut appended = parsed.clone();
+        appended.chunks.push(FfiStudioChunk {
+            role: "user".to_owned(), text: Some("new".to_owned()),
+            is_thought: false, parts: Vec::new(),
+        });
+        let output: Value = serde_json::from_str(&serialize_prompt_json(&appended).unwrap()).unwrap();
+        assert_eq!(output["chunkedPrompt"]["chunks"][0]["future"], "metadata-one");
+        assert_eq!(output["chunkedPrompt"]["chunks"][1]["future"], "metadata-two");
+        assert!(output.get("_chunkBaselines").is_none());
     }
 
     #[test]
