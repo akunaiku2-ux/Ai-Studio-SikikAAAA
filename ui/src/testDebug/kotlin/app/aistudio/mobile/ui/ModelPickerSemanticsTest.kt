@@ -52,6 +52,27 @@ class ModelPickerSemanticsTest {
         compose.onNodeWithText("Live Only").assertIsNotEnabled()
     }
 
+    @Test fun emptyFilterResultShowsNoMatchingMessage() {
+        compose.setContent {
+            AiStudioTheme(dynamicColor = false, reduceAnimations = true) {
+                ModelPicker(listOf(first), onDismiss = {}, onSelectChatModel = {})
+            }
+        }
+        compose.onNodeWithText(text(R.string.model_filter_fast)).performClick()
+        compose.onNodeWithText(text(R.string.no_matching_models)).assertExists()
+        compose.onNodeWithText("Chat A").assertDoesNotExist()
+    }
+
+    @Test fun mediaRowInChatModeCarriesMediaNote() {
+        compose.setContent {
+            AiStudioTheme(dynamicColor = false, reduceAnimations = true) {
+                ModelPicker(listOf(first, live), onDismiss = {}, onSelectChatModel = {})
+            }
+        }
+        compose.onNodeWithText("Live Only").assertIsNotEnabled()
+        compose.onNodeWithText(text(R.string.media_model_note)).assertExists()
+    }
+
     @Test fun livePickerCanSelectLiveOnlyModel() {
         var selected: String? = null
         compose.setContent {
