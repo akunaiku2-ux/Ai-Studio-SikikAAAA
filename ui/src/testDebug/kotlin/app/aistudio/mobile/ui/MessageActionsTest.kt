@@ -96,6 +96,6 @@ class MessageActionsTest {
         compose.onNode(
             hasText(text(R.string.close_view)) and hasClickAction() and hasAnyAncestor(isDialog()),
         ).performClick()
-        compose.onNodeWithText(text(R.string.token_breakdown, 10, 20, 5, 35)).assertDoesNotExist()
+        compose.onNodeWithText(context.getString(R.string.token_breakdown, 10, 20, 5, 35)).assertDoesNotExist()
     }
 }
