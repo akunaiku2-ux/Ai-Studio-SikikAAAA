@@ -27,6 +27,22 @@ Ini adalah **inventaris keberadaan jalur**, bukan bukti bahwa semua field, kasus
 | `decrypt` | `decrypt` | `crypto.rs`, tes fungsional round-trip dan data rusak; pemetaan diuji fake bridge. Bukan bukti pengujian Keystore pada perangkat. |
 | `sha256Hex` | `sha256_hex` | `crypto.rs` tes vektor fungsi dan pemetaan fake bridge; tidak menguji lingkungan perangkat fisik. |
 
+## Pembaruan setelah penggantian bridge
+
+Commit `5c104ed` sempat mengganti factory dengan gateway JVM sehingga inventaris
+native di bawah tidak membuktikan APK pada commit tersebut. #435 memulihkan
+factory, bridge, wiring dan tes native secara selektif. #472 menambah tes JVM
+`MappersRoundTripTest` untuk field `GenerateRequest`, `AuthContext`, semua
+varian `Part`, `RunSettings`, dan round-trip `StudioPrompt.extraJson`; #475
+menambah semua varian `StreamEvent` dan `MediaRequest` dengan payload. CI PR
+[#51780687734](https://github.com/akunaiku2-ux/Ai-Studio-SikikAAAA/actions/runs/51780687734)
+dan [#51782608304](https://github.com/akunaiku2-ux/Ai-Studio-SikikAAAA/actions/runs/51782608304)
+lulus job Rust serta Android/rustbridge. APK PR #475
+[#51782608359](https://github.com/akunaiku2-ux/Ai-Studio-SikikAAAA/actions/runs/51782608359)
+lulus, emulator smoke dilewati. Hasil fake mapper tidak membuktikan perilaku
+native ARM64 pada perangkat atau semua jalur layanan. CI `main` untuk `43202b2`
+perlu dipantau tersendiri.
+
 ## Pemeriksaan yang dijalankan dan batasnya
 
 - Ekstraksi regex nama `fun` di dalam `interface CoreGateway` dan override di `RustCoreGateway.kt`: 20 nama, tidak ada nama kontrak yang hilang; override tambahan adalah metode `LiveChannel` dan `MarkdownStream` terbenam. Pemeriksaan nama bukan pemeriksaan tipe atau uji runtime.
