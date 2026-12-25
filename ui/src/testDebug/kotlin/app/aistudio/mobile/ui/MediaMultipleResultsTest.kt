@@ -99,10 +99,19 @@ class MediaMultipleResultsTest {
         compose.onNode(hasText(text(R.string.media_generate)) and hasClickAction()).performScrollTo().performClick()
         compose.waitUntil(10_000) { compose.onAllNodesWithText(text(R.string.media_save_numbered, 2)).fetchSemanticsNodes().isNotEmpty() }
         val target = compose.onNodeWithText(text(R.string.media_save_numbered, 2))
+        fun geometry(): String = runCatching {
+            val node = target.fetchSemanticsNode()
+            val scroll = compose.onAllNodes(SemanticsMatcher.keyIsDefined(SemanticsProperties.VerticalScrollAxisRange))
+                .fetchSemanticsNodes().map {
+                    val axis = it.config[SemanticsProperties.VerticalScrollAxisRange]
+                    "${axis.value()}/${axis.maxValue()} bounds=${it.boundsInRoot}"
+                }
+            "target=${node.boundsInRoot} size=${node.layoutInfo.coordinates.size} scroll=$scroll"
+        }.getOrElse { "unavailable: ${it.javaClass.simpleName}" }
         target.performScrollTo().assertIsEnabled()
-        val boundsBeforeClick = target.fetchSemanticsNode().boundsInRoot
+        val geometryBeforeClick = geometry()
         target.performClick()
-        val boundsAfterClick = target.fetchSemanticsNode().boundsInRoot
+        val geometryAfterClick = geometry()
         fun saveButtonStates(): String = runCatching {
             (1..2).map { index ->
                 compose.onAllNodesWithText(text(R.string.media_save_numbered, index)).fetchSemanticsNodes()
@@ -115,8 +124,8 @@ class MediaMultipleResultsTest {
         } catch (timeout: ComposeTimeoutException) {
             throw AssertionError("Save did not start; started=${started.isCompleted}, " +
                 "released=${release.isCompleted}, completed=${completed.size}, buttons=${saveButtonStates()}, " +
-                "boundsBefore=$boundsBeforeClick, boundsAfter=$boundsAfterClick, " +
-                "boundsAtTimeout=${runCatching { target.fetchSemanticsNode().boundsInRoot }.getOrNull()}", timeout)
+                "before=[$geometryBeforeClick], after=[$geometryAfterClick], " +
+                "atTimeout=[${geometry()}]", timeout)
         }
         compose.onNodeWithText(text(R.string.media_save_numbered, 1)).performScrollTo().assertIsNotEnabled()
         compose.onNodeWithText(text(R.string.media_save_numbered, 2)).performScrollTo().assertIsNotEnabled()
