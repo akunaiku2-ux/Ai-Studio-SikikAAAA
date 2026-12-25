@@ -187,9 +187,10 @@ private fun AccountTemplatesScreen(deps: UiDependencies, onBack: () -> Unit, ope
         val draftBaselineRevision = editorSnapshotValue?.revision ?: 0L
         // Shared with the dispose callback, which must not resurrect a saved draft.
         val discardDraftOnDispose = remember { mutableStateOf(false) }
+        val draftWriter = remember(account?.id, draftKey) { TemplateDraftWriter() }
         TemplateEditor(editorTemplate, busy, failed, loading, loadFailed, missing, changed || editorConflict,
             draftStore = draftStore, accountId = account?.id, templateId = draftKey,
-            baselineRevision = draftBaselineRevision, discardDraftOnDispose = discardDraftOnDispose,
+            baselineRevision = draftBaselineRevision, discardDraftOnDispose = discardDraftOnDispose, draftWriter = draftWriter,
             onRetry = { loadTemplates() }, onClose = { editor = null }) { updated ->
             val current = templates.firstOrNull { it.id == editId }
             val unchanged = if (editorSnapshotValue?.isLightBaseline() == true) {
@@ -203,7 +204,7 @@ private fun AccountTemplatesScreen(deps: UiDependencies, onBack: () -> Unit, ope
                         is TemplateSaveResult.Saved -> {
                             discardDraftOnDispose.value = true
                             val owner = account?.id
-                            if (owner != null) withContext(NonCancellable + Dispatchers.IO) { draftStore.delete(owner, draftKey, draftBaselineRevision) }
+                            if (owner != null) withContext(NonCancellable + Dispatchers.IO) { draftStore.finishSavedEditor(owner, draftKey, draftBaselineRevision, draftWriter) }
                             editor = null
                         }
                         TemplateSaveResult.Conflict -> editorConflict = true
@@ -256,7 +257,7 @@ private data class OpenedTemplateDraft(val data: TemplateDraftData, val lease: L
 internal fun TemplateEditor(
     template: PromptTemplate?, busy: Boolean, failed: Boolean, loading: Boolean, loadFailed: Boolean, missing: Boolean, changed: Boolean,
     draftStore: TemplateDraftStore? = null, accountId: String? = null, templateId: String = "new",
-    baselineRevision: Long = 0L, discardDraftOnDispose: State<Boolean>,
+    baselineRevision: Long = 0L, discardDraftOnDispose: State<Boolean>, draftWriter: TemplateDraftWriter? = null,
     onRetry: () -> Unit, onClose: () -> Unit, onSave: (PromptTemplate) -> Unit,
 ) {
     // Read and validate potentially large drafts away from the main thread.
@@ -333,7 +334,7 @@ internal fun TemplateEditor(
                 store.save(
                     ownerAccount, templateId, baselineRevision,
                     TemplateDraftData(values[0], values[1], values[2], values[3]),
-                    writeStamp = stamp, lease = draftLeaseState.value,
+                    writeStamp = stamp, lease = draftLeaseState.value, writer = draftWriter,
                 )
             }
             if (result != DraftWriteResult.SUPERSEDED) {
@@ -353,7 +354,7 @@ internal fun TemplateEditor(
                     store.save(
                         ownerAccount, templateId, baselineRevision,
                         TemplateDraftData(title, category, system, prompt),
-                        writeStamp = store.newWriteStamp(), lease = draftLeaseState.value,
+                        writeStamp = store.newWriteStamp(), lease = draftLeaseState.value, writer = draftWriter,
                     )
                 }
             }

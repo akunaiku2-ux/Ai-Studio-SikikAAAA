@@ -14,6 +14,12 @@ internal data class TemplateDraftData(
     val prompt: String,
 )
 
+/** Identity and in-process revocation for one editor's asynchronous writes. */
+internal class TemplateDraftWriter {
+    internal val id: String = java.util.UUID.randomUUID().toString()
+    internal var revoked: Boolean = false // accessed only under TemplateDraftStore's shared lock
+}
+
 internal enum class DraftWriteResult { SAVED, SUPERSEDED, TOO_LARGE, CONFLICT, REVOKED, FAILED }
 
 /**
@@ -78,13 +84,14 @@ internal class TemplateDraftStore(
         draft: TemplateDraftData,
         writeStamp: Long = -1L,
         lease: Long? = acquireWriteLease(accountId),
+        writer: TemplateDraftWriter? = null,
     ): DraftWriteResult = synchronized(lock) {
         try {
             val validLease = synchronized(gateLock) {
                 val gate = accountGate(accountId)
                 lease != null && gate.signOuts == 0 && lease == gate.generation
             }
-            if (!validLease) return@synchronized DraftWriteResult.REVOKED
+            if (!validLease || writer?.revoked == true) return@synchronized DraftWriteResult.REVOKED
             val file = draftFile(accountId, templateId)
             val stamp = if (writeStamp < 0) nextStampLocked() else writeStamp
             // Stamp eksplisit dari panggilan lama ikut menaikkan sequencer
@@ -111,6 +118,7 @@ internal class TemplateDraftStore(
                 .put("category", draft.category)
                 .put("system", draft.system)
                 .put("prompt", draft.prompt)
+            if (writer != null) json.put("writer", writer.id)
             val bytes = json.toString().toByteArray(Charsets.UTF_8)
             if (bytes.size.toLong() > MAX_DRAFT_BYTES) return@synchronized DraftWriteResult.TOO_LARGE
             val dir = accountDir(accountId)
@@ -139,6 +147,25 @@ internal class TemplateDraftStore(
                 }
                 deleteMatchingLegacyDraft(accountId, templateId, baselineRevision)
             }
+        }
+    }
+
+    /** Revoke this editor's pending writes and remove only its own persisted snapshot.
+     * Other editors (including those with the same revision) and legacy files are retained.
+     * The shared lock makes the ownership check and deletion atomic within this process.
+     */
+    fun finishSavedEditor(accountId: String, templateId: String, baselineRevision: Long, writer: TemplateDraftWriter) {
+        synchronized(lock) {
+            writer.revoked = true
+            runCatching {
+                val file = draftFile(accountId, templateId)
+                recoverAtomicBackup(file)
+                guardOrphanAtomicWrite(file)
+                if (file.isFile && draftMatches(file, accountId, templateId, baselineRevision) &&
+                    JSONObject(file.readText()).optString("writer") == writer.id) {
+                    AtomicFile(file).delete()
+                }
+            }.onFailure { if (it is kotlinx.coroutines.CancellationException) throw it }
         }
     }
 
