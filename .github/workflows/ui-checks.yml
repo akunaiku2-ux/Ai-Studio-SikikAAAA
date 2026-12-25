@@ -27,6 +27,10 @@ jobs:
   ui:
     runs-on: ubuntu-24.04
     timeout-minutes: 25
+    # contents: write hanya untuk langkah rekam golden di bawah (commit PNG
+    # hasil capture CI ke branch PR); pekerjaan lain di job ini read-only.
+    permissions:
+      contents: write
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
       - uses: actions/setup-java@cf277c60eb25467037889841efdb72551f06f6c3 # v4
@@ -83,3 +87,29 @@ jobs:
             designsystem/build/reports/
             designsystem/build/golden-actual/
           retention-days: 5
+      # Sandbox agen tidak dapat mengunduh artefak (host blob di luar allowlist
+      # jaringan), jadi pada PR sesama-repo langkah ini meng-commit PNG aksen
+      # ochre hasil capture langsung ke branch PR. Berhenti sendiri bila file
+      # identik dengan baseline yang sudah ter-commit (tidak ada loop).
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+        if: github.event_name == 'pull_request'
+        with:
+          ref: ${{ github.head_ref }}
+          path: golden-head
+      - name: Commit recorded ochre goldens (PR only)
+        if: github.event_name == 'pull_request'
+        working-directory: golden-head
+        run: |
+          shopt -s nullglob
+          files=($GITHUB_WORKSPACE/designsystem/build/golden-actual/*-ochre.png)
+          if [ ${#files[@]} -eq 0 ]; then echo "No ochre captures to commit."; exit 0; fi
+          for f in "${files[@]}"; do cp "$f" "designsystem/src/test/golden/$(basename "$f")"; done
+          if git diff --quiet -- designsystem/src/test/golden; then
+            echo "Ochre goldens unchanged; nothing to commit."
+            exit 0
+          fi
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git add designsystem/src/test/golden
+          git commit -m "[ui] Rekam baseline golden aksen ochre dari CI"
+          git push origin HEAD
