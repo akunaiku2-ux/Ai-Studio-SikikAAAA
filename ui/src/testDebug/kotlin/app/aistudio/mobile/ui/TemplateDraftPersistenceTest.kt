@@ -235,6 +235,10 @@ class TemplateDraftPersistenceTest {
             compose.onAllNodesWithText(text(R.string.templates_name)).fetchSemanticsNodes().isEmpty()
         }
         compose.onNodeWithText(text(R.string.templates_new)).performClick()
+        // Draft loading is asynchronous; reopening can show the loading dialog first.
+        compose.waitUntil(10_000) {
+            compose.onAllNodesWithText(text(R.string.templates_name)).fetchSemanticsNodes().isNotEmpty()
+        }
         compose.onNodeWithText(text(R.string.templates_name)).assertTextContains("", substring = false)
         compose.onNodeWithText(text(R.string.composer_hint)).assertTextContains("", substring = false)
     }
