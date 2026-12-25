@@ -49,4 +49,37 @@ class ModalSheetDismissTest {
         compose.onNodeWithText("Complete").performClick()
         compose.waitUntil(timeoutMillis = 10_000) { dismissed }
     }
+
+    @Test fun userSwipeDismissesSheetWhenDismissible() {
+        var open by mutableStateOf(true)
+        var dismissed = false
+        compose.setContent {
+            AiStudioTheme(dynamicColor = false) {
+                if (open) AiModalSheet(onDismiss = { dismissed = true; open = false }) {
+                    Box(Modifier.fillMaxWidth().height(200.dp).testTag("sheet_body")) {
+                        Text("Sheet")
+                    }
+                }
+            }
+        }
+        compose.onNodeWithTag("sheet_body").assertIsDisplayed().performTouchInput { swipeDown() }
+        compose.waitUntil(timeoutMillis = 10_000) { dismissed }
+    }
+
+    @Test fun programmaticCloseWithReducedMotionSkipsAnimation() {
+        var open by mutableStateOf(true)
+        var dismissed = false
+        compose.setContent {
+            AiStudioTheme(dynamicColor = false, reduceAnimations = true) {
+                if (open) AiModalSheet(onDismiss = { dismissed = true; open = false }, dismissible = false) {
+                    val close = LocalSheetClose.current
+                    Box(Modifier.fillMaxWidth().height(200.dp).testTag("sheet_body")) {
+                        TextButton(onClick = close) { Text("Complete") }
+                    }
+                }
+            }
+        }
+        compose.onNodeWithText("Complete").performClick()
+        compose.runOnIdle { org.junit.Assert.assertTrue(dismissed) }
+    }
 }
