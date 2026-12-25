@@ -39,14 +39,13 @@ internal fun Modifier.timelineUserScroll(state: LazyListState, onFollowChanged: 
         // so it does not pass through nested scrolling. Preserve its behavior
         // while recording the reader's intention before the asynchronous move.
         scrollToIndex { index ->
-            if (index < 0 || index >= state.layoutInfo.totalItemsCount) false else {
-                callback(false)
-                scope.launch {
-                    state.scrollToItem(index)
-                    callback(!state.canScrollForward)
-                }
-                true
+            require(index >= 0 && index < state.layoutInfo.totalItemsCount) { "Scroll index out of bounds: $index" }
+            callback(false)
+            scope.launch {
+                state.scrollToItem(index)
+                callback(!state.canScrollForward)
             }
+            true
         }
     }
 }
