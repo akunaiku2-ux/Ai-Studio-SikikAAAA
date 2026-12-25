@@ -128,6 +128,11 @@ class TemplateDraftPersistenceTest {
         compose.waitUntil(60_000) {
             compose.onAllNodesWithText(text(R.string.templates_draft_write_failure)).fetchSemanticsNodes().isEmpty()
         }
+        // A disappeared warning alone is not evidence that retry wrote the
+        // current draft. Verify the actual account/key/revision on disk (#364).
+        val store = TemplateDraftStore(RuntimeEnvironment.getApplication())
+        compose.waitUntil(60_000) { store.load("primary", "", 0)?.title == "Draft" }
+        assertEquals("Draft", store.load("primary", "", 0)?.title)
     }
 
     @Test fun retryReacquiresLeaseAfterFailedSignOutInvalidation() {
