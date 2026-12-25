@@ -6,22 +6,23 @@ plugins {
     alias(libs.plugins.kotlin.compose)
     alias(libs.plugins.ksp)
     alias(libs.plugins.hilt.android)
+    alias(libs.plugins.secrets)
 }
 
-// GOOGLE_WEB_CLIENT_ID (Treaty C.2.3): -PGOOGLE_WEB_CLIENT_ID > local.properties >
-// env GOOGLE_WEB_CLIENT_ID > "" (build tetap hijau; onboarding menampilkan petunjuk).
-val localProperties = Properties().apply {
-    val localPropsFile = rootProject.file("local.properties")
-    if (localPropsFile.isFile) {
-        localPropsFile.inputStream().use { load(it) }
+// Read GOOGLE_WEB_CLIENT_ID from Gradle property, .env (Secrets panel), or env var.
+// Handled explicitly so an empty value always emits "" instead of invalid Java syntax.
+val envProperties = Properties().apply {
+    val envFile = rootProject.file(".env")
+    if (envFile.isFile && envFile.canRead()) {
+        envFile.inputStream().use { load(it) }
     }
 }
 val googleWebClientId: String =
     providers.gradleProperty("GOOGLE_WEB_CLIENT_ID").orNull
-        ?: localProperties.getProperty("GOOGLE_WEB_CLIENT_ID")
+        ?: envProperties.getProperty("GOOGLE_WEB_CLIENT_ID")
         ?: System.getenv("GOOGLE_WEB_CLIENT_ID")
         ?: ""
-val googleWebClientIdEscaped = googleWebClientId.replace("\\", "\\\\").replace("\"", "\\\"")
+val googleWebClientIdEscaped = googleWebClientId.trim().removeSurrounding("\"").replace("\\", "\\\\").replace("\"", "\\\"")
 
 // Penandatanganan release opsional via keystore.properties (di-gitignore):
 // storeFile=..., storePassword=..., keyAlias=..., keyPassword=...
@@ -53,6 +54,12 @@ android {
     }
 
     signingConfigs {
+        create("debugConfig") {
+            storeFile = file("${rootDir}/debug.keystore")
+            storePassword = "android"
+            keyAlias = "androiddebugkey"
+            keyPassword = "android"
+        }
         create("release") {
             if (hasReleaseSigning) {
                 storeFile = file(keystoreProperties.getProperty("storeFile"))
@@ -65,7 +72,7 @@ android {
 
     buildTypes {
         debug {
-            // applicationId debug sengaja sama: SHA-1 debug & release didaftarkan sama-sama.
+            signingConfig = signingConfigs.getByName("debugConfig")
         }
         release {
             signingConfig = if (hasReleaseSigning) {
@@ -121,6 +128,12 @@ kotlin {
     compilerOptions {
         jvmTarget.set(JvmTarget.JVM_17)
     }
+}
+
+secrets {
+    propertiesFileName = ".env"
+    defaultPropertiesFileName = ".env.example"
+    ignoreList.add("GOOGLE_WEB_CLIENT_ID")
 }
 
 // Langkah final #29 (treaty 0005) + nilai ulang D15:
