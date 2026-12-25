@@ -40,7 +40,7 @@ class TemplateDeleteDraftRaceTest {
         val base = FakeUiDependencies(CatalogScenario.NORMAL, includeBuiltins = false)
         val account = runBlocking { requireNotNull(base.accounts.active.first()) }
         val template = PromptTemplate("race-id", "Original", "", null, "Prompt", RunSettings(), revision = 9)
-        val templates = MutableStateFlow(listOf(template))
+        val source = MutableStateFlow(listOf(template))
         val entered = CompletableDeferred<Unit>()
         val release = CompletableDeferred<Unit>()
         val store = TemplateDraftStore(context)
@@ -49,11 +49,11 @@ class TemplateDeleteDraftRaceTest {
         assertEquals(DraftWriteResult.SAVED, store.save(account.id, template.id, template.revision, old))
         val deps = object : UiDependencies by base {
             override val templates = object : TemplateRepository by base.templates {
-                override val templates = templates
+                override val templates = source
                 override suspend fun deleteIfUnchanged(expected: PromptTemplate): TemplateDeleteResult {
                     entered.complete(Unit)
                     release.await()
-                    templates.value = emptyList()
+                    source.value = emptyList()
                     return TemplateDeleteResult.Deleted
                 }
             }
