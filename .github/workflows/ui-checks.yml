@@ -7,6 +7,10 @@ on:
         description: Repeat the multi-result media tests after the normal UI suite
         type: boolean
         default: false
+      stress_draft:
+        description: Repeat the template draft storage failure and retry test
+        type: boolean
+        default: false
   push:
     branches: [main]
     paths: &ui_paths
@@ -86,16 +90,23 @@ jobs:
           cat "$RUNNER_TEMP/ui-gradle.log"
       # Diagnostic runs are explicit: normal PR checks are unchanged. Each
       # iteration starts a new Gradle test worker; stop at the first failure so
-      # the XML/HTML report remains available for diagnosis (#236).
-      - name: Repeat media result tests
-        if: github.event_name == 'workflow_dispatch' && inputs.stress_media
+      # the XML/HTML report remains available for diagnosis (#236/#364).
+      - name: Repeat selected UI tests
+        if: github.event_name == 'workflow_dispatch' && (inputs.stress_media || inputs.stress_draft)
+        env:
+          STRESS_MEDIA: ${{ inputs.stress_media }}
+          STRESS_DRAFT: ${{ inputs.stress_draft }}
         run: |
+          tests=()
+          if [[ "$STRESS_MEDIA" == "true" ]]; then tests+=("app.aistudio.mobile.ui.MediaMultipleResultsTest"); fi
+          if [[ "$STRESS_DRAFT" == "true" ]]; then tests+=("app.aistudio.mobile.ui.TemplateDraftPersistenceTest.storageFailureIsVisibleAndRetryCanRecover"); fi
+          for test in "${tests[@]}"; do
           for iteration in $(seq 1 10); do
-            echo "::group::Media repetition $iteration of 10"
+            echo "::group::$test repetition $iteration of 10"
             if ! ./gradlew --no-daemon --console=plain --no-build-cache :ui:testDebugUnitTest --rerun \
-              --tests 'app.aistudio.mobile.ui.MediaMultipleResultsTest' > "$RUNNER_TEMP/media-stress.log" 2>&1; then
-              cat "$RUNNER_TEMP/media-stress.log"
-              echo "::error title=Media repetition::Iteration $iteration failed; see test report and Gradle output"
+              --tests "$test" > "$RUNNER_TEMP/ui-stress.log" 2>&1; then
+              cat "$RUNNER_TEMP/ui-stress.log"
+              echo "::error title=UI repetition::$test iteration $iteration failed; see test report and Gradle output"
               python3 - <<'PYMEDIA'
           import os
           from pathlib import Path
@@ -107,16 +118,17 @@ jobs:
               try:
                   for test in ET.parse(report).getroot().iter("testcase"):
                       for failure in test.findall("failure") + test.findall("error"):
-                          annotate("Media test", test.get("name", "") + "\n" + failure.get("message", "") + "\n" + (failure.text or ""))
+                          annotate("UI stress test", test.get("name", "") + "\n" + failure.get("message", "") + "\n" + (failure.text or ""))
               except (ET.ParseError, OSError) as exc:
                   print(f"::warning::Cannot read test report: {exc}")
-          log = Path(os.environ["RUNNER_TEMP"]) / "media-stress.log"
-          annotate("Media Gradle", "\n".join(log.read_text(errors="replace").splitlines()[-50:]))
+          log = Path(os.environ["RUNNER_TEMP"]) / "ui-stress.log"
+          annotate("UI stress Gradle", "\n".join(log.read_text(errors="replace").splitlines()[-50:]))
           PYMEDIA
               exit 1
             fi
-            cat "$RUNNER_TEMP/media-stress.log"
+            cat "$RUNNER_TEMP/ui-stress.log"
             echo "::endgroup::"
+          done
           done
       - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
         if: always()
