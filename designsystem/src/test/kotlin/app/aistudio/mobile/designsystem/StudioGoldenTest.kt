@@ -58,6 +58,26 @@ class StudioGoldenTest {
         captureAndCompare("progress-" + palette.name.lowercase() + ".png")
     }
 
+    // Perekam baseline tonal: langkah CI menyalin PNG baru ke src/test/golden
+    // (hanya file yang belum ada); setelah ditinjau visual, diganti tes ketat.
+    private fun recordTonal(palette: StudioPalette) {
+        compose.setContent {
+            AiStudioTheme(palette = palette, dynamicColor = false, reduceAnimations = true) {
+                Surface(Modifier.width(240.dp).testTag("golden"), color = MaterialTheme.colorScheme.surface) {
+                    Column(Modifier.padding(16.dp)) {
+                        TonalCircleIcon(Sym.Add, "Add", onClick = {})
+                        TonalCircleIcon(Sym.Check, "Check", onClick = {}, enabled = false)
+                    }
+                }
+            }
+        }
+        val actualFile = File("build/golden-actual", "tonal-" + palette.name.lowercase() + ".png")
+        actualFile.parentFile.mkdirs()
+        assertTrue("Cannot clear old capture: $actualFile", !actualFile.exists() || actualFile.delete())
+        compose.onNodeWithTag("golden").captureRoboImage(actualFile.path)
+        assertTrue("Capture not written: $actualFile", actualFile.isFile)
+    }
+
     private fun captureAndCompare(name: String) {
         val expectedFile = File("src/test/golden", name)
         assertTrue("Missing committed golden: $expectedFile", expectedFile.isFile)
@@ -109,4 +129,9 @@ class StudioGoldenTest {
     @Test fun progressDark() = verifyProgress(StudioPalette.DARK)
     @Test fun progressDusk() = verifyProgress(StudioPalette.DUSK)
     @Test fun progressOled() = verifyProgress(StudioPalette.OLED)
+
+    @Test fun recordTonalLight() = recordTonal(StudioPalette.LIGHT)
+    @Test fun recordTonalDark() = recordTonal(StudioPalette.DARK)
+    @Test fun recordTonalDusk() = recordTonal(StudioPalette.DUSK)
+    @Test fun recordTonalOled() = recordTonal(StudioPalette.OLED)
 }
