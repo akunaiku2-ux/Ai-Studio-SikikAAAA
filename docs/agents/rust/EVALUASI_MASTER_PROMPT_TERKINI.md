@@ -43,6 +43,37 @@ Android main commit itu dibatalkan, bukan lulus. Android main `4adb65e`
 gagal di unit test semua modul, penyebab belum diketahui karena log tidak dapat
 diunduh; rerun job gagal telah diminta. CI main `8c71390` masih harus diperiksa.
 
+## Penelusuran lanjutan dan koreksi baseline
+
+Rujukan terperinci: [riset C.3](AUDIT_RISET_C3.md),
+[Gemini C.4.1](AUDIT_GEMINI_C4_1.md), [Drive C.4.2](AUDIT_DRIVE_C4_2.md),
+[Markdown C.4.3](AUDIT_MARKDOWN_C4_3.md), serta
+[vault/bridge C.4.4–C.4.5](AUDIT_VAULT_BRIDGE_C4_4_C4_5.md). Dokumen-dokumen ini
+mencatat bukti dan celah, bukan dua audit bersih atau pernyataan DoD terpenuhi.
+
+[#453](https://github.com/akunaiku2-ux/Ai-Studio-SikikAAAA/pull/453)
+menolak token paginasi model berulang atau lebih dari 50 halaman, bukan
+mengembalikan daftar parsial sebagai sukses; katalog sah yang melampaui batas
+kini gagal secara eksplisit. [#456](https://github.com/akunaiku2-ux/Ai-Studio-SikikAAAA/pull/456)
+menambah fingerprint internal chunk saat ada metadata terindeks serta menolak
+sebagian pergeseran terdeteksi sebelum penulisan Drive; #464 menghindari
+pencarian fingerprint kuadratik. Ini bukan identitas stabil: duplikat identik,
+perpindahan disertai edit, snapshot lama dan perubahan `extraJson` tetap
+ambigu, sementara beberapa operasi valid ditolak. Lihat batas dan CI di audit
+Drive, bukan klaim lossless universal.
+
+Koreksi penting C.4.4: `SecureStore` produksi memakai kunci non-exportable
+Android Keystore secara langsung, bukan menyerahkan byte kunci Keystore ke
+`CoreGateway.encrypt/decrypt` seperti deskripsi literal. Keputusan Platform D3
+dan tes JVM tidak membuktikan alur literal atau Keystore perangkat. Jangan
+melemahkan perlindungan dengan mengekspor kunci hanya demi kesesuaian semu.
+
+Pada `main` `7f8a366`, [Android #51777011290](https://github.com/akunaiku2-ux/Ai-Studio-SikikAAAA/actions/runs/51777011290)
+lulus; Rust [#51777011293](https://github.com/akunaiku2-ux/Ai-Studio-SikikAAAA/actions/runs/51777011293)
+mencatat 178 tes lulus/3 ignored serta fmt/clippy/TLS, tetapi job ARM64 masih
+berjalan saat dicatat. Emulator smoke dilewati. Hasil parsial ini bukan bukti
+konvergensi penuh atau perangkat nyata.
+
 ## Cakupan dan keterbatasan
 
 Lampiran pengguna identik dengan `MASTER_PROMPT_1_AGEN_RUST.md` di direktori ini: SHA-256 `c8ea7ac8e3d5da3d1d8a078b5fd30dc3cace519125837536b2f1aa9914abf513`. Baseline kode yang diperiksa mencakup `origin/main` `77504449b6d20f94e8407855045c0ff3871df6b7` dan pekerjaan sesi sampai PR #229. Dokumen lama `AUDIT_MASTER_PROMPT_KODE.md`, `STATUS.md`, dan `FINAL_REPORT.md` terutama menggambarkan keadaan sampai PR #186; bukan bukti otomatis bagi perubahan berikutnya.
