@@ -1,0 +1,23 @@
+# Penelusuran C.4.2 — Drive dan codec prompt
+
+Baseline Rust `85828fc` (#456). Penelusuran ini menghubungkan tiap subbutir ke
+implementasi dan pengujian, bukan menjamin semua skema atau pengujian terhadap
+Drive nyata. CI PR #456: [Rust #51773777826](https://github.com/akunaiku2-ux/Ai-Studio-SikikAAAA/actions/runs/51773777826)
+dan [APK #51773777885](https://github.com/akunaiku2-ux/Ai-Studio-SikikAAAA/actions/runs/51773777885)
+lulus, emulator smoke dilewati. Dua run awal gagal format dan diperbaiki;
+CI main commit tersebut masih harus dipantau.
+
+| Subbutir | Bukti yang ditemukan | Batas / pekerjaan tersisa |
+|---|---|---|
+| Cari folder, list berpaginasi, baca | `drive/mod.rs`, `drive_crud_and_pagination`, `drive_filters_prompt_mimes_preserves_patch_mime_and_fills_title`. | Mock tidak membuktikan scope akun, isi folder asli, seluruh field atau batas layanan. |
+| Create/update, rename, hapus | `drive_crud_and_pagination`, `drive_write_prompt_retries_patch_only_not_post_create`; create tidak diulang otomatis. | Kegagalan respons ambigu saat create dapat meninggalkan file yang sudah dibuat; layanan nyata belum diuji. |
+| JSON defensif dan field asing | `codec.rs` `round_trip_preserves_unknown_fields_at_every_level`, property `parse_serialize_parse_is_idempotent_and_preserves_unknown_fields`; tes fixture varian dan field asing. | Menggunakan `serde_json::Map`/envelope alih-alih pola literal `#[serde(flatten)]`; fixture/property terbatas. Tidak ada bukti bahwa semua nilai JSON dan semua perubahan dapat round-trip tanpa kehilangan. |
+| `runSettings`, thinking level/budget | Tes `preserves_unrecognized_thinking_levels_and_allows_typed_edits`, `preserves_unrecognized_thinking_budgets_and_allows_typed_edits`, `preserves_shadowed_flat_thinking_values_and_applies_nested_edits`. | `includeThoughts` default `true` tidak membedakan fallback dengan edit eksplisit yang sama; kompatibilitas format asli AI Studio belum dibuktikan. |
+| `systemInstruction` | Tes `preserves_mixed_system_part_order_and_boundaries_and_applies_edits`, `preserves_unrecognized_direct_system_text`, dan kasus nilai non-objek. | Beberapa edit tidak dapat direkonsiliasi dan ditolak; snapshot legacy tidak otomatis dimigrasi. |
+| `chunks`, `parts`, isThought/signature | Tes `preserves_chunk_part_extensions_order_and_chunk_signature`, `preserves_unknown_parts_carrying_thought_signature`, `preserves_non_object_chunks_and_converts_explicit_edits`. | Perubahan pada bagian nonkanonis bisa ditolak; metadata tersimpan menurut indeks dan tidak memiliki identitas stabil. |
+| Salah tempat metadata karena operasi struktural | #456 menambahkan fingerprint typed internal hanya bila ada metadata terindeks; `indexed_chunk_metadata_rejects_detectable_reordering_or_shift` dan `drive_write_preserves_part_extensions_and_rejects_unsafe_edits_before_io` menguji penolakan yang terdeteksi sebelum POST/PATCH. | Penghapusan, sebagian sisipan dan sebagian edit valid ditolak demi keamanan; append hanya bila prefix tidak berubah. Duplikat identik, perpindahan yang disertai edit, snapshot lama tanpa fingerprint, dan modifikasi extraJson tetap ambigu. Fingerprint bukan autentikasi dan bukan bukti lossless universal. |
+| Impor/ekspor manual | `parse_prompt_json`/`serialize_prompt_json` diekspor melalui gateway dan codec. | Integrasi UI, scope `drive.file`, serta file AI Studio asli perlu pengujian interoperabilitas nyata. |
+
+Tidak ada dasar untuk menandai C.4.2 atau dua audit berturut-turut bersih sebagai
+selesai. Catatan operasional dan keputusan terdahulu ada di
+`EVALUASI_MASTER_PROMPT_TERKINI.md` dan `BACKLOG.md`.
