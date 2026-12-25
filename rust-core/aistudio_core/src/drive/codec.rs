@@ -4,6 +4,7 @@
 )]
 
 use serde_json::{Map, Value};
+use sha2::{Digest, Sha256};
 
 use crate::error::{CoreError, CoreResult};
 use crate::types::{
@@ -1382,9 +1383,10 @@ fn insert_chunk_extras(env: &mut Map<String, Value>, chunk_extras: Vec<Value>) {
     }
 }
 
-// Preserve typed identities alongside index-based unknown metadata. This can
-// detect common structural edits, but identical chunks and moves combined with
-// edits remain ambiguous without stable IDs in the shared contract.
+// Store fingerprints of typed chunks alongside index-based unknown metadata.
+// These detect common structural edits without duplicating large text or media
+// in extraJson. Identical chunks and moves combined with edits remain ambiguous
+// without stable IDs in the shared contract; the digest is not authentication.
 fn insert_chunk_baselines(env: &mut Map<String, Value>, chunks: &[FfiStudioChunk]) {
     if env.contains_key(ENV_CHUNKS) || env.contains_key(ENV_RAW_CHUNKS) {
         env.insert(
@@ -1395,7 +1397,8 @@ fn insert_chunk_baselines(env: &mut Map<String, Value>, chunks: &[FfiStudioChunk
 }
 
 fn chunk_baseline(chunk: &FfiStudioChunk) -> Value {
-    Value::Object(serialize_chunk(chunk, Map::new()))
+    let canonical = Value::Object(serialize_chunk(chunk, Map::new())).to_string();
+    Value::String(hex::encode(Sha256::digest(canonical.as_bytes())))
 }
 
 fn validate_chunk_alignment(chunks: &[FfiStudioChunk], baselines: &[Value]) -> CoreResult<()> {
@@ -1615,6 +1618,19 @@ mod tests {
         let value: Value = serde_json::from_str(&output).unwrap();
         assert_eq!(value["chunkedPrompt"]["chunks"][0]["parts"], json!([]));
         assert_eq!(value["chunkedPrompt"]["chunks"][1]["text"], "edited");
+    }
+
+    #[test]
+    fn indexed_metadata_baseline_does_not_copy_typed_text() {
+        let large_text = "typed text content ".repeat(4096);
+        let raw = json!({"chunkedPrompt": {"chunks": [{
+            "role": "user", "text": large_text, "future": "preserve"
+        }]}});
+        let parsed = parse_prompt_json(&raw.to_string()).unwrap();
+        assert!(!parsed.extra_json.contains("typed text content"));
+        assert!(parsed.extra_json.len() < 512);
+        let output: Value = serde_json::from_str(&serialize_prompt_json(&parsed).unwrap()).unwrap();
+        assert_eq!(output["chunkedPrompt"]["chunks"], raw["chunkedPrompt"]["chunks"]);
     }
 
     #[test]
