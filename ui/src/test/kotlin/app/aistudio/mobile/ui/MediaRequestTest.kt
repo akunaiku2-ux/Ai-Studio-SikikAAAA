@@ -22,6 +22,28 @@ class MediaRequestTest {
         assertNull(buildMediaRequest(MediaMode.VIDEO, "model", "prompt", "4:3", false, first, second))
     }
 
+    @Test fun blankModelOrBlankPromptIsRejectedInEveryMode() {
+        assertNull(buildMediaRequest(MediaMode.IMAGE, null, "prompt", "4:3", false, first, second))
+        assertNull(buildMediaRequest(MediaMode.IMAGE, "  ", "prompt", "4:3", false, first, second))
+        assertNull(buildMediaRequest(MediaMode.VIDEO, "model", "   ", "16:9", false, first, second))
+        assertNull(buildMediaRequest(MediaMode.MUSIC, "model", "", "1:1", false, first, second))
+    }
+
+    @Test fun musicModeBuildsTrimmedMusicRequest() {
+        assertEquals(MediaRequest.Music("model", "prompt"),
+            buildMediaRequest(MediaMode.MUSIC, "model", " prompt ", "16:9", false, first, second))
+    }
+
+    @Test fun speechSingleSpeakerUsesEmptyFirstSpeakerName() {
+        assertEquals(MediaRequest.Speech("m", "text", listOf("" to "Kore")),
+            buildMediaRequest(MediaMode.SPEECH, "m", "text", "1:1", false, first, second))
+    }
+
+    @Test fun speechMultiSpeakerRejectsBlankOrIdenticalVoices() {
+        assertNull(buildMediaRequest(MediaMode.SPEECH, "m", "text", "1:1", true, "  " to "Kore", second))
+        assertNull(buildMediaRequest(MediaMode.SPEECH, "m", "text", "1:1", true, first, "A" to "Puck"))
+    }
+
     @Test fun speechRequiresDistinctSpeakerNamesOnlyInMultiSpeakerMode() {
         assertNull(buildMediaRequest(MediaMode.SPEECH, "m", "text", "1:1", true, first, " a " to "Puck"))
         assertEquals(MediaRequest.Speech("m", "text", listOf(first, second)),
