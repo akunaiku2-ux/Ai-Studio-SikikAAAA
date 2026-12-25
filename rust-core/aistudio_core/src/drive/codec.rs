@@ -1623,6 +1623,40 @@ mod tests {
     }
 
     #[test]
+    fn fingerprint_set_matches_naive_reorder_detection_with_duplicates() {
+        let chunk = |text: &str| FfiStudioChunk {
+            role: "user".to_owned(),
+            text: Some(text.to_owned()),
+            is_thought: false,
+            parts: Vec::new(),
+        };
+        let choices = [chunk("a"), chunk("b"), chunk("c")];
+        for a in 0..3 {
+            for b in 0..3 {
+                for c in 0..3 {
+                    let originals = [choices[a].clone(), choices[b].clone(), choices[c].clone()];
+                    let baselines: Vec<Value> = originals.iter().map(chunk_baseline).collect();
+                    for x in 0..3 {
+                        for y in 0..3 {
+                            for z in 0..3 {
+                                let current = [choices[x].clone(), choices[y].clone(), choices[z].clone()];
+                                let fingerprints: Vec<Value> = current.iter().map(chunk_baseline).collect();
+                                let naive_reject = fingerprints.iter().enumerate().any(|(idx, value)| {
+                                    value != &baselines[idx]
+                                        && baselines.iter().enumerate().any(|(other, old)| {
+                                            other != idx && value == old
+                                        })
+                                });
+                                assert_eq!(validate_chunk_alignment(&current, &baselines).is_err(), naive_reject);
+                            }
+                        }
+                    }
+                }
+            }
+        }
+    }
+
+    #[test]
     fn indexed_metadata_baseline_does_not_copy_typed_text() {
         let large_text = "typed text content ".repeat(4096);
         let raw = json!({"chunkedPrompt": {"chunks": [{
