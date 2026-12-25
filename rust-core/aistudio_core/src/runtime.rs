@@ -159,7 +159,11 @@ pub fn build_http_client(cfg: &RuntimeConfig) -> CoreResult<reqwest::Client> {
                 && prev.host_str() == next.host_str()
                 && prev.port_or_known_default() == next.port_or_known_default();
             let is_self_loop = next == prev && attempt.status() != reqwest::StatusCode::SEE_OTHER;
-            if !same_origin || is_self_loop {
+            if !same_origin
+                || is_self_loop
+                || !next.username().is_empty()
+                || next.password().is_some()
+            {
                 return attempt.stop();
             }
         }
