@@ -64,4 +64,49 @@ class ChatTimelineTest {
         assertEquals(listOf(next), state.visible)
     }
 
+    private fun msg(id: String, text: String, streaming: Boolean = true) = ChatMessage(
+        id = id, sessionId = "session", role = "model", parts = listOf(Part.Text(text)),
+        usage = null, citations = emptyList(), createdAtMillis = 1, isStreaming = streaming,
+    )
+
+    @Test fun visibleKeepsHistoryOrderWithPendingReplacementInPlace() {
+        val a = msg("a", "A"); val b = msg("b", "B"); val c = msg("c", "C")
+        val bNewer = msg("b", "B-maple")
+        val state = ChatTimeline(history = listOf(a, b))
+            .apply(ChatUiEvent.Message(c))
+            .apply(ChatUiEvent.Message(bNewer))
+        // Kunci duplikat mempertahankan posisi aslinya: b tetap di tengah,
+        // tetapi dengan isi pending yang lebih baru; c menyusul di akhir.
+        assertEquals(listOf(a, bNewer, c), state.visible)
+        assertEquals(listOf(c, bNewer), state.pending)
+    }
+
+    @Test fun finishEndsStreamingForEveryPendingMessage() {
+        val state = ChatTimeline(history = listOf(msg("a", "A", streaming = false)))
+            .apply(ChatUiEvent.Message(msg("b", "B")))
+            .apply(ChatUiEvent.Message(msg("c", "C")))
+            .finish()
+        assertTrue(state.visible.all { !it.isStreaming })
+        assertEquals(listOf("A", "B", "C"), state.visible.map { (it.parts.single() as Part.Text).text })
+    }
+
+    @Test fun failureWithAlreadyCommittedPartialPrunesOverlayButKeepsError() {
+        val final = msg("m", "Complete", streaming = false)
+        val partial = msg("m", "Complete", streaming = true)
+        val error = CoreError.Network("offline")
+        val state = ChatTimeline(history = listOf(final))
+            .apply(ChatUiEvent.Failure(error, partial))
+        assertTrue(state.pending.isEmpty())
+        assertEquals(listOf(final), state.visible)
+        assertSame(error, state.error)
+    }
+
+    @Test fun streamingErrorSurvivesLaterMessageUntilTimelineReplaced() {
+        val error = CoreError.Timeout()
+        val failed = ChatTimeline().apply(ChatUiEvent.Failure(error, null))
+        val after = failed.apply(ChatUiEvent.Message(msg("m", "baru")))
+        assertSame(error, after.error)
+        assertEquals(listOf("baru"), after.visible.map { (it.parts.single() as Part.Text).text })
+    }
+
 }
