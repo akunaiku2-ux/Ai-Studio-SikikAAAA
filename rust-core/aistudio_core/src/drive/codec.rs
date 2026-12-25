@@ -1807,8 +1807,7 @@ mod tests {
             is_thought: false,
             parts: Vec::new(),
         });
-        let output: Value =
-            serde_json::from_str(&serialize_prompt_json(&prompt).unwrap()).unwrap();
+        let output: Value = serde_json::from_str(&serialize_prompt_json(&prompt).unwrap()).unwrap();
         assert_eq!(output["chunkedPrompt"]["chunks"][0]["future"], "keep");
         assert_eq!(output["chunkedPrompt"]["chunks"][1]["future"], "other");
 
