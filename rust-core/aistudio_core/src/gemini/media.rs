@@ -1147,7 +1147,9 @@ mod tests {
         );
         let local = url::Url::parse("http://localhost/api").unwrap();
         assert_eq!(
-            resolve_video_download_url(&local, "/video").unwrap().as_str(),
+            resolve_video_download_url(&local, "/video")
+                .unwrap()
+                .as_str(),
             "http://localhost/video"
         );
     }
