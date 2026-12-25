@@ -1409,9 +1409,10 @@ fn validate_chunk_alignment(chunks: &[FfiStudioChunk], baselines: &[Value]) -> C
     }
     for (idx, current_chunk) in current.iter().take(baselines.len()).enumerate() {
         if current_chunk != &baselines[idx]
-            && baselines.iter().enumerate().any(|(other, baseline)| {
-                other != idx && current_chunk == baseline
-            })
+            && baselines
+                .iter()
+                .enumerate()
+                .any(|(other, baseline)| other != idx && current_chunk == baseline)
         {
             return Err(CoreError::BadRequest {
                 detail: "cannot reorder chunks while preserving indexed metadata".to_owned(),
@@ -1625,24 +1626,47 @@ mod tests {
         let parsed = parse_prompt_json(&input.to_string()).unwrap();
         let mut reordered = parsed.clone();
         reordered.chunks.swap(0, 1);
-        assert!(matches!(serialize_prompt_json(&reordered), Err(CoreError::BadRequest { .. })));
+        assert!(matches!(
+            serialize_prompt_json(&reordered),
+            Err(CoreError::BadRequest { .. })
+        ));
         let mut removed = parsed.clone();
         removed.chunks.remove(0);
-        assert!(matches!(serialize_prompt_json(&removed), Err(CoreError::BadRequest { .. })));
+        assert!(matches!(
+            serialize_prompt_json(&removed),
+            Err(CoreError::BadRequest { .. })
+        ));
         let mut inserted = parsed.clone();
-        inserted.chunks.insert(0, FfiStudioChunk {
-            role: "user".to_owned(), text: Some("new".to_owned()),
-            is_thought: false, parts: Vec::new(),
-        });
-        assert!(matches!(serialize_prompt_json(&inserted), Err(CoreError::BadRequest { .. })));
+        inserted.chunks.insert(
+            0,
+            FfiStudioChunk {
+                role: "user".to_owned(),
+                text: Some("new".to_owned()),
+                is_thought: false,
+                parts: Vec::new(),
+            },
+        );
+        assert!(matches!(
+            serialize_prompt_json(&inserted),
+            Err(CoreError::BadRequest { .. })
+        ));
         let mut appended = parsed.clone();
         appended.chunks.push(FfiStudioChunk {
-            role: "user".to_owned(), text: Some("new".to_owned()),
-            is_thought: false, parts: Vec::new(),
+            role: "user".to_owned(),
+            text: Some("new".to_owned()),
+            is_thought: false,
+            parts: Vec::new(),
         });
-        let output: Value = serde_json::from_str(&serialize_prompt_json(&appended).unwrap()).unwrap();
-        assert_eq!(output["chunkedPrompt"]["chunks"][0]["future"], "metadata-one");
-        assert_eq!(output["chunkedPrompt"]["chunks"][1]["future"], "metadata-two");
+        let output: Value =
+            serde_json::from_str(&serialize_prompt_json(&appended).unwrap()).unwrap();
+        assert_eq!(
+            output["chunkedPrompt"]["chunks"][0]["future"],
+            "metadata-one"
+        );
+        assert_eq!(
+            output["chunkedPrompt"]["chunks"][1]["future"],
+            "metadata-two"
+        );
         assert!(output.get("_chunkBaselines").is_none());
     }
 
