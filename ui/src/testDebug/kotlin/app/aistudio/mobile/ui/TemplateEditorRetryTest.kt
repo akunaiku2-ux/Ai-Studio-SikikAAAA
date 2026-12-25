@@ -70,7 +70,7 @@ class TemplateEditorRetryTest {
                 successes.get() > 0 && compose.onAllNodesWithText(text(R.string.templates_draft_write_failure))
                     .fetchSemanticsNodes().isEmpty()
             }
-        } catch (failure: AssertionError) {
+        } catch (failure: Throwable) {
             val warnings = compose.onAllNodesWithText(text(R.string.templates_draft_write_failure)).fetchSemanticsNodes().size
             val retries = compose.onAllNodesWithText(text(R.string.templates_draft_retry)).fetchSemanticsNodes().size
             throw AssertionError("Retry stalled: failures=${failures.get()}, successes=${successes.get()}, warnings=$warnings, retries=$retries", failure)
