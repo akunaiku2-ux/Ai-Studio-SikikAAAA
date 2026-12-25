@@ -6,6 +6,7 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.semantics.SemanticsActions
 import androidx.compose.ui.test.assertCountEquals
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.junit4.createComposeRule
@@ -13,6 +14,8 @@ import androidx.compose.ui.test.onAllNodesWithText
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
+import androidx.compose.ui.test.performScrollToIndex
+import androidx.compose.ui.test.performSemanticsAction
 import androidx.compose.ui.test.performTouchInput
 import androidx.compose.ui.test.swipeDown
 import androidx.compose.ui.unit.dp
@@ -52,4 +55,40 @@ class LiveTranscriptFeedTest {
         compose.runOnIdle { lines = lines + line(27) }
         compose.onNodeWithText(text(27)).assertIsDisplayed()
     }
+    @Test fun accessibilityScrollToOlderLinePausesFollowingUntilJump() {
+        val app = RuntimeEnvironment.getApplication()
+        fun text(i: Int) = app.getString(R.string.live_model_line, "Line $i")
+        fun line(i: Int) = LiveEvent.Transcript("Line $i", fromUser = false)
+        var lines by mutableStateOf((0..25).map(::line))
+        compose.setContent { Box(Modifier.size(320.dp, 240.dp)) { LiveTranscriptFeed(lines) } }
+        compose.onNodeWithText(text(25)).assertIsDisplayed()
+        compose.onNodeWithTag("live_transcript").performScrollToIndex(2)
+        compose.onNodeWithText(text(2)).assertIsDisplayed()
+        val jump = app.getString(R.string.chat_jump_latest)
+        compose.onNodeWithText(jump).assertIsDisplayed()
+        compose.runOnIdle { lines = lines + line(26) }
+        compose.onNodeWithText(text(2)).assertIsDisplayed()
+        compose.onAllNodesWithText(text(26)).assertCountEquals(0)
+        compose.onNodeWithText(jump).performClick()
+        compose.onNodeWithText(text(26)).assertIsDisplayed()
+    }
+
+    @Test fun accessibilityScrollByPausesFollowingAndAllowsResume() {
+        val app = RuntimeEnvironment.getApplication()
+        fun text(i: Int) = app.getString(R.string.live_model_line, "Line $i")
+        fun line(i: Int) = LiveEvent.Transcript("Line $i", fromUser = false)
+        var lines by mutableStateOf((0..25).map(::line))
+        compose.setContent { Box(Modifier.size(320.dp, 240.dp)) { LiveTranscriptFeed(lines) } }
+        compose.onNodeWithText(text(25)).assertIsDisplayed()
+        compose.onNodeWithTag("live_transcript").performSemanticsAction(SemanticsActions.ScrollBy) {
+            check(it(0f, -160f))
+        }
+        val jump = app.getString(R.string.chat_jump_latest)
+        compose.onNodeWithText(jump).assertIsDisplayed()
+        compose.runOnIdle { lines = lines + line(26) }
+        compose.onAllNodesWithText(text(26)).assertCountEquals(0)
+        compose.onNodeWithText(jump).performClick()
+        compose.onNodeWithText(text(26)).assertIsDisplayed()
+    }
+
 }

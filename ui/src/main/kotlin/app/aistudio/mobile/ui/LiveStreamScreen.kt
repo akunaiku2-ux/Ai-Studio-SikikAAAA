@@ -284,7 +284,8 @@ internal fun LiveTranscriptFeed(lines: List<LiveEvent.Transcript>, modifier: Mod
         }
     }
     Column(modifier.fillMaxWidth()) {
-        LazyColumn(Modifier.weight(1f).fillMaxWidth().testTag("live_transcript"), state = listState,
+        LazyColumn(Modifier.weight(1f).fillMaxWidth().testTag("live_transcript")
+            .timelineUserScroll(listState) { followLatest = it }, state = listState,
             verticalArrangement = Arrangement.spacedBy(8.dp)) {
             items(lines) { line -> LiveTranscriptLine(line) }
         }
