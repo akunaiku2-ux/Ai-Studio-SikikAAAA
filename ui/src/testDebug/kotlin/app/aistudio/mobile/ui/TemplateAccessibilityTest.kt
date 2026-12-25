@@ -8,6 +8,8 @@ import androidx.compose.ui.test.SemanticsMatcher
 import androidx.compose.ui.test.assert
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.onNodeWithContentDescription
+import androidx.compose.ui.test.hasAnyAncestor
+import androidx.compose.ui.test.isDialog
 import androidx.compose.ui.test.hasClickAction
 import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.junit4.createComposeRule
@@ -63,5 +65,8 @@ class TemplateAccessibilityTest {
         action(R.string.templates_edit).performScrollTo().assertIsDisplayed()
         action(R.string.attachment_remove).performScrollTo().assertIsDisplayed().performClick()
         compose.onNode(hasText(text(R.string.templates_confirm_delete))).assertIsDisplayed()
+        compose.onNode(hasText(text(R.string.templates_delete_draft_retained))).performScrollTo().assertIsDisplayed()
+        compose.onNode(hasText(text(R.string.attachment_remove)) and hasClickAction() and hasAnyAncestor(isDialog()))
+            .assertIsDisplayed()
     }
 }

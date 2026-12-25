@@ -291,4 +291,5 @@
     <string name="catalog_components_progress_unknown">Progres belum diketahui</string>
     <string name="catalog_components_code">Contoh kode</string>
     <string name="draft_cleanup_warning">Sebagian draf templat lokal mungkin masih tersimpan karena pembersihan setelah keluar gagal. Pemberitahuan ini tidak bertahan jika aplikasi berhenti.</string>
+    <string name="templates_delete_draft_retained">Draf lokal yang belum disimpan tidak dihapus saat templat dihapus dan mungkin tetap tersimpan di perangkat. Draf ini tidak dapat dibuka dari templat yang sudah dihapus.</string>
 </resources>
