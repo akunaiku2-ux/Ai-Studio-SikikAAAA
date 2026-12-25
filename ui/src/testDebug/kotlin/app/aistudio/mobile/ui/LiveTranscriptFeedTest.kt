@@ -10,6 +10,8 @@ import androidx.compose.ui.input.key.Key
 import androidx.compose.ui.semantics.SemanticsActions
 import androidx.compose.ui.test.assertCountEquals
 import androidx.compose.ui.test.assertIsDisplayed
+import androidx.compose.ui.test.assertIsFocused
+import androidx.compose.ui.test.assertContentDescriptionEquals
 import androidx.compose.ui.test.junit4.createComposeRule
 import androidx.compose.ui.test.onAllNodesWithText
 import androidx.compose.ui.test.onNodeWithTag
@@ -108,6 +110,29 @@ class LiveTranscriptFeedTest {
         compose.onAllNodesWithText(text(26)).assertCountEquals(0)
         compose.onNodeWithText(jump).performClick()
         compose.onNodeWithText(text(26)).assertIsDisplayed()
+    }
+
+    @Test fun keyboardPagingToLatestResumesFollowing() {
+        val app = RuntimeEnvironment.getApplication()
+        fun text(i: Int) = app.getString(R.string.live_model_line, "Line $i")
+        fun line(i: Int) = LiveEvent.Transcript("Line $i", fromUser = false)
+        var lines by mutableStateOf((0..25).map(::line))
+        compose.setContent { Box(Modifier.size(320.dp, 240.dp)) { LiveTranscriptFeed(lines) } }
+        val feed = compose.onNodeWithTag("live_transcript")
+        feed.assertContentDescriptionEquals(app.getString(R.string.live_transcript_accessibility))
+        feed.performSemanticsAction(SemanticsActions.RequestFocus).assertIsFocused()
+        feed.performKeyInput { keyDown(Key.PageUp); keyUp(Key.PageUp) }
+        val jump = app.getString(R.string.chat_jump_latest)
+        compose.onNodeWithText(jump).assertIsDisplayed()
+        compose.runOnIdle { lines = lines + line(26) }
+        repeat(3) {
+            feed.performKeyInput { keyDown(Key.PageDown); keyUp(Key.PageDown) }
+            compose.waitForIdle()
+        }
+        compose.onNodeWithText(text(26)).assertIsDisplayed()
+        compose.onNodeWithText(jump).assertDoesNotExist()
+        compose.runOnIdle { lines = lines + line(27) }
+        compose.onNodeWithText(text(27)).assertIsDisplayed()
     }
 
     @Test fun accessibilityScrollByPausesFollowingAndAllowsResume() {
