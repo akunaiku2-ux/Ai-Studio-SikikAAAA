@@ -16,3 +16,22 @@ bukan audit keamanan menyeluruh, pengujian perangkat atau dua audit bersih.
 
 Perbedaan alur Keystore versus persyaratan literal serta seluruh batas di atas
 harus masuk penilaian DoD; jangan menandai selesai berdasarkan tes mock.
+
+## Pembaruan emulator dan implementasi JVM
+
+[#514](https://github.com/akunaiku2-ux/Ai-Studio-SikikAAAA/pull/514) menambah
+instrumentasi `SecureStore` produksi dengan nilai sintetis: round-trip, kunci
+AndroidKeyStore dengan `encoded == null`, dan penolakan penyalinan ciphertext
+ke akun maupun field lain. [Emulator #51983659628](https://github.com/akunaiku2-ux/Ai-Studio-SikikAAAA/actions/runs/51983659628)
+sukses dengan guard XML; [CI PR #51983662296](https://github.com/akunaiku2-ux/Ai-Studio-SikikAAAA/actions/runs/51983662296)
+lulus dan melewati emulator otomatis. Ini bukti pada emulator, bukan perangkat
+fisik, hardware-backed attestation, atau pemenuhan literal pengiriman byte
+kunci ke Rust. Keputusan arsitektur C.4.4 tetap terbuka.
+
+[#515](https://github.com/akunaiku2-ux/Ai-Studio-SikikAAAA/pull/515) menghapus
+empat file implementasi JVM internal yang tidak dipanggil oleh factory setelah
+#435; alasan dan konsekuensi di DECISIONS D-062. Ini memperbarui baris historis
+di atas tentang implementasi JVM yang masih ada. [Rust PR #51984468037](https://github.com/akunaiku2-ux/Ai-Studio-SikikAAAA/actions/runs/51984468037)
+lulus dengan 182 tes/3 ignored, fmt/clippy/TLS, build ARM64 dan tes bridge;
+[Android PR #51984468064](https://github.com/akunaiku2-ux/Ai-Studio-SikikAAAA/actions/runs/51984468064)
+lulus, emulator PR dilewati. Tidak ada fallback JVM aktif yang dihapus.
