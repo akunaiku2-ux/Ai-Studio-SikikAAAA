@@ -1,5 +1,22 @@
 # Status — Agen 1 (Rust)
 
+## Status bukti lanjutan — belum DoD
+
+PR #482, #485 dan #496 memperbaiki subset representasi ulang chunk text-only,
+thought-only dan teks kosong saat Platform menyimpan pesan sebelum append;
+ini bukan solusi identitas chunk stabil atau bukti lossless universal. #502
+menambah tes fake mapper payload Live/upload/media. Lihat audit Drive dan
+inventaris gateway. Pada `main` `0dbc7fd`, [Rust #51923877763](https://github.com/akunaiku2-ux/Ai-Studio-SikikAAAA/actions/runs/51923877763)
+dan [Android #51923877770](https://github.com/akunaiku2-ux/Ai-Studio-SikikAAAA/actions/runs/51923877770)
+sukses; emulator smoke dilewati. CI `main` untuk #502 masih perlu diperiksa.
+
+Pemetaan [B.1–B.4/B.8](AUDIT_TREATY_B1_B4_B8.md),
+[B.5–B.6](AUDIT_KONTRAK_B5_B6.md), [C.5](AUDIT_PENGUJIAN_C5.md) dan
+[C.7–C.9](AUDIT_DOD_C7_C9.md) kini tersedia dengan batas masing-masing.
+Matriks semua subbutir, dua audit penuh bersih, keputusan Keystore/Flow,
+kompleksitas Markdown, identitas metadata Drive, serta verifikasi nyata dan
+konvergensi final masih terbuka. Issue #176 tetap terbuka.
+
 > **Pembaruan audit:** Status “selesai” di bawah adalah klaim historis pada baseline PR #186, bukan status saat ini. Evaluasi menemukan perbedaan semantik pembatalan, kasus kinerja Markdown yang belum memenuhi batas yang diminta, risiko retry lain, dan dua putaran audit bersih pascaperubahan belum dibuktikan. Lihat [evaluasi terkini](EVALUASI_MASTER_PROMPT_TERKINI.md) dan backlog terbuka. PR #235 (`9ef5654`) dan #240 (`7afbe42`) menonaktifkan retry pembuatan Interactions/media dan generasi teks/stream; keduanya lulus 5/5 checks PR, build APK #240 lulus pada percobaan ulang; CI release `main` serta verifikasi nyata belum disimpulkan. PR #247 mengoptimalkan pemindaian newline (bukan seluruh parse/snapshot), dan PR #248 menguji pembatalan kolektor melalui fake bridge; keduanya lulus 5/5 checks PR. PR #251 menyembunyikan URL galat transport tanpa mengubah origin unggah; #257 mempercepat hanya paragraf awal ASCII sederhana, keduanya lulus 5/5 checks PR. PR #266/#269 memperluas jalur paragraf sederhana ke Unicode dan tanda baca terbatas; #270 meredaksi URL dalam pesan galat server. Risiko tujuan URL unggah dan worst-case Markdown masih terbuka. Issue #176 tetap terbuka.
 
 **Status historis (bukan status kini)**: **SELESAI** (seluruh T-01 s.d. T-19, DoD C.8, konvergensi akhir B.8.10, siklus-20 ADR-036 PR `#170`/`#173`, serta tindak lanjut Issue `#176` ADR-037 Amandemen `0003` PR `#184`/`#186` terpenuhi). Seluruh wilayah RUST telah digabungkan ke `main` (**54 PR *merged*** `#3`–`#186` sebelum PR docs closeout ini; baseline CI release terbaru `4b681b2` / PR `#186`, `2026-12-18T18:53:27Z`):
