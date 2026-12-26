@@ -99,7 +99,10 @@ jobs:
         run: |
           tests=()
           if [[ "$STRESS_MEDIA" == "true" ]]; then tests+=("app.aistudio.mobile.ui.MediaMultipleResultsTest"); fi
-          if [[ "$STRESS_DRAFT" == "true" ]]; then tests+=("app.aistudio.mobile.ui.TemplateDraftPersistenceTest.storageFailureIsVisibleAndRetryCanRecover"); fi
+          if [[ "$STRESS_DRAFT" == "true" ]]; then
+            tests+=("app.aistudio.mobile.ui.TemplateDraftPersistenceTest.storageFailureIsVisibleAndRetryCanRecover")
+            tests+=("app.aistudio.mobile.ui.TemplateEditorRetryTest.retryPersistsCurrentTextAfterInjectedWriteFailure")
+          fi
           for test in "${tests[@]}"; do
           for iteration in $(seq 1 10); do
             echo "::group::$test repetition $iteration of 10"
