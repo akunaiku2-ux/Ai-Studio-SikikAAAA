@@ -45,7 +45,8 @@ diunduh; rerun job gagal telah diminta. CI main `8c71390` masih harus diperiksa.
 
 ## Penelusuran lanjutan dan koreksi baseline
 
-Rujukan terperinci: [riset C.3](AUDIT_RISET_C3.md),
+Rujukan terperinci: [Treaty B.1–B.4/B.8](AUDIT_TREATY_B1_B4_B8.md),
+[riset C.3](AUDIT_RISET_C3.md),
 [Gemini C.4.1](AUDIT_GEMINI_C4_1.md), [Drive C.4.2](AUDIT_DRIVE_C4_2.md),
 [Markdown C.4.3](AUDIT_MARKDOWN_C4_3.md), serta
 [vault/bridge C.4.4–C.4.5](AUDIT_VAULT_BRIDGE_C4_4_C4_5.md), dan
