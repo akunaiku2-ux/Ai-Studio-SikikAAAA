@@ -4,6 +4,11 @@
 
 ## Tindak lanjut audit terkini (terbuka)
 
+- [ ] Uji alur nyata codec ↔ Room/Platform ↔ Drive dengan varian metadata terindeks; #482/#485/#496 hanya menangani fallback text-only/ thought-only/teks kosong tertentu, belum mengatasi part beragam, pergeseran dengan edit atau identitas chunk stabil. Lihat `AUDIT_DRIVE_C4_2.md`.
+- [ ] Susun laporan akhir berdasarkan baseline final dan buktikan seluruh subbutir, termasuk penyimpangan proses B.6 pada #41/#295 yang dicatat di `AUDIT_KONTRAK_B5_B6.md`.
+- [x] Petakan bukti C.5, C.7–C.9 dan sebagian Treaty B.1–B.6/B.8 tanpa mengklaim audit final (#479/#493–#495).
+- [x] Uji payload fake mapper LiveConfig/LiveEvent/UploadEvent/MediaEvent (#502); ini bukan verifikasi native di perangkat.
+
 - [ ] Audit setiap subbutir master prompt dengan bukti primer dan dua putaran audit bersih setelah perbaikan.
 - [ ] Selaraskan persyaratan C.4.4 tentang kunci Keystore yang disuplai ke Rust dengan `SecureStore` produksi yang memakai kunci Keystore langsung dan tidak memanggil `CoreGateway.encrypt/decrypt`; jangan mengekspor kunci non-exportable. Lihat `AUDIT_VAULT_BRIDGE_C4_4_C4_5.md`.
 - [ ] Tentukan nasib implementasi JVM yang dipertahankan setelah #435 tetapi tidak dipakai factory produksi: kode tidak aktif bertentangan dengan B.8.7, sedangkan menghapusnya tanpa mempertimbangkan tujuan build tanpa toolchain akan membuang pekerjaan pemilik. Jangan mengklaim fallback JVM aktif.
