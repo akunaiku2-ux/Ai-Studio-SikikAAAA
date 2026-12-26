@@ -1404,7 +1404,7 @@ fn chunk_baseline(chunk: &FfiStudioChunk) -> Value {
 }
 
 // Platform may materialize a text-only chunk as one identical text part when
-// storing it as a message. Thought-only messages reconstruct with null text.
+// storing it as a message. Thought-only and empty messages reconstruct with null text.
 // Accept these exact representations as equivalent for
 // alignment only; never ignore a signature, thought mismatch, or extra part.
 // Existing baseline hashes remain readable without migrating stored extraJson.
@@ -1436,6 +1436,19 @@ fn text_only_fallback_baseline(chunk: &FfiStudioChunk) -> Option<Value> {
             role: chunk.role.clone(),
             text: Some(text.clone()),
             is_thought: true,
+            parts: Vec::new(),
+        })),
+        (
+            None,
+            [FfiPart::Text {
+                text,
+                is_thought: false,
+                thought_signature: None,
+            }],
+        ) if !chunk.is_thought && text.is_empty() => Some(chunk_baseline(&FfiStudioChunk {
+            role: chunk.role.clone(),
+            text: Some(String::new()),
+            is_thought: false,
             parts: Vec::new(),
         })),
         _ => None,
@@ -1819,6 +1832,54 @@ mod tests {
             *thought_signature = Some("signature".to_owned());
         }
         assert!(serialize_prompt_json(&signed).is_err());
+        let mut reordered = prompt;
+        reordered.chunks.swap(0, 1);
+        assert!(serialize_prompt_json(&reordered).is_err());
+    }
+
+    #[test]
+    fn platform_empty_text_fallback_allows_append_without_moving_metadata() {
+        let input = json!({"chunkedPrompt": {"chunks": [
+            {"role": "user", "text": "", "future": "keep"},
+            {"role": "model", "text": "other", "future": "other-meta"}
+        ]}});
+        let mut prompt = parse_prompt_json(&input.to_string()).unwrap();
+        prompt.chunks[0].text = None;
+        prompt.chunks[0].parts.push(FfiPart::Text {
+            text: String::new(),
+            is_thought: false,
+            thought_signature: None,
+        });
+        prompt.chunks.push(FfiStudioChunk {
+            role: "user".to_owned(),
+            text: Some("new".to_owned()),
+            is_thought: false,
+            parts: Vec::new(),
+        });
+        let output: Value = serde_json::from_str(&serialize_prompt_json(&prompt).unwrap()).unwrap();
+        assert_eq!(output["chunkedPrompt"]["chunks"][0]["future"], "keep");
+        assert_eq!(output["chunkedPrompt"]["chunks"][1]["future"], "other-meta");
+        let mut changed = prompt.clone();
+        changed.chunks[0].parts[0] = FfiPart::Text {
+            text: "not empty".to_owned(),
+            is_thought: false,
+            thought_signature: None,
+        };
+        assert!(serialize_prompt_json(&changed).is_err());
+        let mut signed = prompt.clone();
+        signed.chunks[0].parts[0] = FfiPart::Text {
+            text: String::new(),
+            is_thought: false,
+            thought_signature: Some("signature".to_owned()),
+        };
+        assert!(serialize_prompt_json(&signed).is_err());
+        let mut extra_part = prompt.clone();
+        extra_part.chunks[0].parts.push(FfiPart::Text {
+            text: String::new(),
+            is_thought: false,
+            thought_signature: None,
+        });
+        assert!(serialize_prompt_json(&extra_part).is_err());
         let mut reordered = prompt;
         reordered.chunks.swap(0, 1);
         assert!(serialize_prompt_json(&reordered).is_err());
