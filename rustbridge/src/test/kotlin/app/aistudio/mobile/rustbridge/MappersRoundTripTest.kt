@@ -2,8 +2,12 @@ package app.aistudio.mobile.rustbridge
 
 import app.aistudio.mobile.contract.AuthContext
 import app.aistudio.mobile.contract.Content
+import app.aistudio.mobile.contract.CoreError
 import app.aistudio.mobile.contract.Citation
 import app.aistudio.mobile.contract.GenerateRequest
+import app.aistudio.mobile.contract.LiveConfig
+import app.aistudio.mobile.contract.LiveEvent
+import app.aistudio.mobile.contract.MediaEvent
 import app.aistudio.mobile.contract.MediaResolution
 import app.aistudio.mobile.contract.MediaRequest
 import app.aistudio.mobile.contract.Part
@@ -16,12 +20,18 @@ import app.aistudio.mobile.contract.ThinkingConfig
 import app.aistudio.mobile.contract.ThinkingLevel
 import app.aistudio.mobile.contract.ToolsConfig
 import app.aistudio.mobile.contract.UsageInfo
+import app.aistudio.mobile.contract.UploadEvent
+import org.junit.Assert.assertArrayEquals
 import org.junit.Assert.assertEquals
 import org.junit.Test
+import uniffi.aistudio_core.CoreException
 import uniffi.aistudio_core.FfiCitation
+import uniffi.aistudio_core.FfiLiveEvent
+import uniffi.aistudio_core.FfiMediaEvent
 import uniffi.aistudio_core.FfiMediaRequest
 import uniffi.aistudio_core.FfiStreamEvent
 import uniffi.aistudio_core.FfiUsageInfo
+import uniffi.aistudio_core.FfiUploadEvent
 import uniffi.aistudio_core.FfiVoiceSpec
 
 class MappersRoundTripTest {
@@ -125,6 +135,52 @@ class MappersRoundTripTest {
             MediaRequest.Speech("speech", "hello", listOf("Host" to "Puck")).toFfi(),
         )
         assertEquals(FfiMediaRequest.Music("music", "song"), MediaRequest.Music("music", "song").toFfi())
+    }
+
+
+    @Test
+    fun liveConfigAndEventsPreservePayloads() {
+        val config = LiveConfig(
+            model = "models/live",
+            voiceName = "Aoede",
+            responseAudio = false,
+            systemInstruction = "system",
+            affectiveDialog = true,
+            proactiveAudio = true,
+            withVideo = true,
+            manualActivityDetection = true,
+        )
+        val native = config.toFfi()
+        assertEquals(config.model, native.model)
+        assertEquals(config.voiceName, native.voiceName)
+        assertEquals(config.responseAudio, native.responseAudio)
+        assertEquals(config.systemInstruction, native.systemInstruction)
+        assertEquals(config.affectiveDialog, native.affectiveDialog)
+        assertEquals(config.proactiveAudio, native.proactiveAudio)
+        assertEquals(config.withVideo, native.withVideo)
+        assertEquals(config.manualActivityDetection, native.manualActivityDetection)
+        val pcm = byteArrayOf(0, 1, -1, 42)
+        assertArrayEquals(pcm, (FfiLiveEvent.AudioChunk(pcm).toContract() as LiveEvent.AudioChunk).pcm24k)
+        assertEquals(LiveEvent.Transcript("hello", true), FfiLiveEvent.Transcript("hello", true).toContract())
+        assertEquals(LiveEvent.Transcript("reply", false), FfiLiveEvent.Transcript("reply", false).toContract())
+        assertEquals(LiveEvent.Interrupted, FfiLiveEvent.Interrupted.toContract())
+        assertEquals(LiveEvent.TurnComplete, FfiLiveEvent.TurnComplete.toContract())
+        val failed = FfiLiveEvent.Failed(CoreException.Cancelled("partial")).toContract() as LiveEvent.Failed
+        assertEquals("partial", (failed.error as CoreError.Cancelled).partialText)
+    }
+
+    @Test
+    fun uploadAndMediaEventsPreserveBytesAndProgress() {
+        assertEquals(UploadEvent.Progress(5L, 9L), FfiUploadEvent.Progress(5L, 9L).toContract())
+        assertEquals(
+            UploadEvent.Done("uri", "image/png", "files/1"),
+            FfiUploadEvent.Done("uri", "image/png", "files/1").toContract(),
+        )
+        assertEquals(MediaEvent.Progress(null), FfiMediaEvent.Progress(null).toContract())
+        assertEquals(MediaEvent.Progress(0.5f), FfiMediaEvent.Progress(0.5f).toContract())
+        val result = FfiMediaEvent.Result("audio/wav", byteArrayOf(4, 3, 2)).toContract() as MediaEvent.Result
+        assertEquals("audio/wav", result.mimeType)
+        assertArrayEquals(byteArrayOf(4, 3, 2), result.bytes)
     }
 
 }
