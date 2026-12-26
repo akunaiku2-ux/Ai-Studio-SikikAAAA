@@ -8,6 +8,8 @@ import app.aistudio.mobile.contract.GenerateRequest
 import app.aistudio.mobile.contract.LiveConfig
 import app.aistudio.mobile.contract.LiveEvent
 import app.aistudio.mobile.contract.MediaEvent
+import app.aistudio.mobile.contract.MdBlock
+import app.aistudio.mobile.contract.MdInline
 import app.aistudio.mobile.contract.MediaResolution
 import app.aistudio.mobile.contract.MediaRequest
 import app.aistudio.mobile.contract.Part
@@ -28,6 +30,11 @@ import uniffi.aistudio_core.CoreException
 import uniffi.aistudio_core.FfiCitation
 import uniffi.aistudio_core.FfiLiveEvent
 import uniffi.aistudio_core.FfiMediaEvent
+import uniffi.aistudio_core.FfiMdBlock
+import uniffi.aistudio_core.FfiMdBlockList
+import uniffi.aistudio_core.FfiMdInline
+import uniffi.aistudio_core.FfiMdInlineList
+import uniffi.aistudio_core.FfiMdTableRow
 import uniffi.aistudio_core.FfiMediaRequest
 import uniffi.aistudio_core.FfiStreamEvent
 import uniffi.aistudio_core.FfiUsageInfo
@@ -181,6 +188,38 @@ class MappersRoundTripTest {
         val result = FfiMediaEvent.Result("audio/wav", byteArrayOf(4, 3, 2)).toContract() as MediaEvent.Result
         assertEquals("audio/wav", result.mimeType)
         assertArrayEquals(byteArrayOf(4, 3, 2), result.bytes)
+    }
+
+
+    @Test
+    fun markdownMappingPreservesNestedBlocksAndInlinePayloads() {
+        val nativeInline = listOf(
+            FfiMdInline.Text("text"),
+            FfiMdInline.Bold(listOf(FfiMdInline.Italic(listOf(FfiMdInline.Text("nested"))))),
+            FfiMdInline.Link("https://example.test", listOf(FfiMdInline.Code("code"))),
+        )
+        val contractInline = listOf(
+            MdInline.Text("text"),
+            MdInline.Bold(listOf(MdInline.Italic(listOf(MdInline.Text("nested"))))),
+            MdInline.Link("https://example.test", listOf(MdInline.Code("code"))),
+        )
+        assertEquals(MdBlock.Heading(3, contractInline), FfiMdBlock.Heading(3, nativeInline).toContract())
+        assertEquals(MdBlock.Paragraph(contractInline), FfiMdBlock.Paragraph(nativeInline).toContract())
+        assertEquals(MdBlock.CodeBlock("rust", "fn main() {}", false), FfiMdBlock.CodeBlock("rust", "fn main() {}", false).toContract())
+        assertEquals(MdBlock.Quote(listOf(MdBlock.Rule)), FfiMdBlock.Quote(listOf(FfiMdBlock.Rule)).toContract())
+        assertEquals(
+            MdBlock.ListBlock(true, listOf(listOf(MdBlock.Paragraph(contractInline)))),
+            FfiMdBlock.ListBlock(true, listOf(FfiMdBlockList(listOf(FfiMdBlock.Paragraph(nativeInline))))).toContract(),
+        )
+        assertEquals(
+            MdBlock.Table(listOf(contractInline), listOf(listOf(listOf(MdInline.Text("cell"))))),
+            FfiMdBlock.Table(
+                listOf(FfiMdInlineList(nativeInline)),
+                listOf(FfiMdTableRow(listOf(FfiMdInlineList(listOf(FfiMdInline.Text("cell")))))),
+            ).toContract(),
+        )
+        assertEquals(MdBlock.MathBlock("x^2"), FfiMdBlock.MathBlock("x^2").toContract())
+        assertEquals(MdBlock.Rule, FfiMdBlock.Rule.toContract())
     }
 
 }
