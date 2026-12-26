@@ -1866,6 +1866,20 @@ mod tests {
             thought_signature: None,
         };
         assert!(serialize_prompt_json(&changed).is_err());
+        let mut signed = prompt.clone();
+        signed.chunks[0].parts[0] = FfiPart::Text {
+            text: String::new(),
+            is_thought: false,
+            thought_signature: Some("signature".to_owned()),
+        };
+        assert!(serialize_prompt_json(&signed).is_err());
+        let mut extra_part = prompt.clone();
+        extra_part.chunks[0].parts.push(FfiPart::Text {
+            text: String::new(),
+            is_thought: false,
+            thought_signature: None,
+        });
+        assert!(serialize_prompt_json(&extra_part).is_err());
         let mut reordered = prompt;
         reordered.chunks.swap(0, 1);
         assert!(serialize_prompt_json(&reordered).is_err());
