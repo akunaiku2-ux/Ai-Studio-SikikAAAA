@@ -310,13 +310,13 @@ class ChatScrollTest {
                 items(5) { Text("Bounded $it") }
             }
         }
-        // TalkBack memanggil closure ScrollToIndex dari semantics config yang
-        // sama; guard bounds pada modifier harus menolak index tak valid.
-        val scrollToIndex = compose.onNodeWithTag("bounded_timeline").fetchSemanticsNode()
-            .config[SemanticsActions.ScrollToIndex]
-        assertThrows(IllegalArgumentException::class.java) { scrollToIndex(999) }
-        assertThrows(IllegalArgumentException::class.java) { scrollToIndex(-1) }
-        assertEquals(true, scrollToIndex(0))
+        // Jalur yang sama dengan TalkBack: aksi ScrollToIndex pada node
+        // timeline; guard bounds pada modifier harus menolak index tak valid.
+        val feed = compose.onNodeWithTag("bounded_timeline")
+        assertThrows(IllegalArgumentException::class.java) { feed.performScrollToIndex(999) }
+        assertThrows(IllegalArgumentException::class.java) { feed.performScrollToIndex(-1) }
+        feed.performScrollToIndex(0)
+        compose.onNodeWithText("Bounded 0").assertIsDisplayed()
     }
 
 }
