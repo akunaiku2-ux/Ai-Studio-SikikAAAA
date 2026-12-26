@@ -396,6 +396,53 @@ class PlatformRepositoriesTest {
     }
 
     @Test
+    fun drivePaginationRejectsRepeatedTokensWithoutImportingOrPushing() = runBlocking {
+        seedActiveAccount()
+        val deps = deps()
+        val local = deps.chats.createSession("fake-fast")
+        val prompt = StudioPrompt("Remote", null, RunSettings(), "fake-fast", emptyList(), "{}")
+        val remote = fake.seedDriveFile("remote.json", prompt, "2026-01-01T00:00:00Z")
+        fake.driveListOverride = { listOf(remote) to "repeated" }
+
+        deps.library.sync()
+
+        assertTrue(deps.library.syncState.first().startsWith("error:"))
+        assertEquals(2, fake.driveListCalls)
+        assertEquals(listOf(local.id), db.sessionDao().listForAccount("acc-1").map { it.id })
+        assertEquals(listOf(remote.id), fake.driveFiles().map { it.id })
+    }
+
+    @Test
+    fun drivePaginationRejectsAnUnfinishedFiftiethPage() = runBlocking {
+        seedActiveAccount()
+        val deps = deps()
+        val local = deps.chats.createSession("fake-fast")
+        fake.driveListOverride = { token -> emptyList<app.aistudio.mobile.contract.DriveFileMeta>() to ((token?.toInt() ?: 0) + 1).toString() }
+
+        deps.library.sync()
+
+        assertTrue(deps.library.syncState.first().startsWith("error:"))
+        assertEquals(50, fake.driveListCalls)
+        assertEquals(listOf(local.id), db.sessionDao().listForAccount("acc-1").map { it.id })
+        assertTrue(fake.driveFiles().isEmpty())
+    }
+
+    @Test
+    fun drivePaginationAcceptsCompleteFiftiethPage() = runBlocking {
+        seedActiveAccount()
+        val deps = deps()
+        fake.driveListOverride = { token ->
+            val page = (token?.toInt() ?: 0) + 1
+            emptyList<app.aistudio.mobile.contract.DriveFileMeta>() to if (page == 50) null else page.toString()
+        }
+
+        deps.library.sync()
+
+        assertEquals("idle", deps.library.syncState.first())
+        assertEquals(50, fake.driveListCalls)
+    }
+
+    @Test
     fun librarySync_importPushConflictAndExtraJson() = runBlocking {
         seedActiveAccount()
         val remotePrompt = StudioPrompt(

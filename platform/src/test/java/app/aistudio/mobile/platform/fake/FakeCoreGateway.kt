@@ -106,6 +106,7 @@ class FakeCoreGateway : CoreGateway {
     /** Hitungan panggilan Drive (asersi tes mode drive.file tidak memanggil remote). */
     var driveFindFolderCalls = 0
     var driveListCalls = 0
+    var driveListOverride: ((String?) -> Pair<List<DriveFileMeta>, String?>)? = null
     var requireDriveToken: Boolean = true
 
     fun driveFiles(): List<DriveFileMeta> = driveEntries.values.map { it.meta }
@@ -270,6 +271,7 @@ class FakeCoreGateway : CoreGateway {
     ): Pair<List<DriveFileMeta>, String?> {
         driveListCalls++
         requireDriveToken(auth)
+        driveListOverride?.let { return it(pageToken) }
         val all = driveEntries.values.map { it.meta }.sortedBy { it.name }
         val start = pageToken?.toIntOrNull() ?: 0
         val pageSize = 2
