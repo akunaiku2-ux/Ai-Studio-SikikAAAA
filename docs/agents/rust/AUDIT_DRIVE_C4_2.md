@@ -56,3 +56,9 @@ ditolak pada tes. Ini mempertahankan fingerprint lama dan metadata yang
 terindeks untuk fixture tersebut, bukan identitas stabil atau jaminan semua
 varian. Run awal #51918706294 mencatat 181 lulus/3 ignored tetapi gagal format;
 patch format diterapkan dan CI ulang masih perlu diverifikasi.
+CI PR setelah sinkronisasi berikutnya #51922499951 gagal di job Android bridge
+karena plugin Compose Kotlin 2.2.20 tidak dapat di-resolve dari repositori
+Gradle; penyebab jaringan/repositori yang lebih spesifik belum terbukti. Job
+format/clippy/test lulus. Upaya rerun job gagal melalui API dibatasi rate limit;
+penambahan uji kasus signature/part ekstra memicu CI baru. Jangan menghitung
+run gagal ini sebagai hijau.
