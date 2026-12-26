@@ -43,6 +43,17 @@ lulus, emulator smoke dilewati. Hasil fake mapper tidak membuktikan perilaku
 native ARM64 pada perangkat atau semua jalur layanan. CI `main` untuk `43202b2`
 perlu dipantau tersendiri.
 
+## Pemetaan payload lanjutan (#502)
+
+[#502](https://github.com/akunaiku2-ux/Ai-Studio-SikikAAAA/pull/502)
+menambah tes fake untuk seluruh field `LiveConfig` dan payload event Live,
+upload serta media, termasuk byte array dan galat terklasifikasi. Rust main
+[#51925561788](https://github.com/akunaiku2-ux/Ai-Studio-SikikAAAA/actions/runs/51925561788)
+pada `324d38d` lulus 6 tes mapper dan 16 tes gateway; Android main
+[#51925561782](https://github.com/akunaiku2-ux/Ai-Studio-SikikAAAA/actions/runs/51925561782)
+juga lulus. Emulator smoke dilewati. Tes JVM dengan binding fake bukan
+pembuktian native pada perangkat atau layanan; #176 tetap terbuka.
+
 ## Pemeriksaan yang dijalankan dan batasnya
 
 - Ekstraksi regex nama `fun` di dalam `interface CoreGateway` dan override di `RustCoreGateway.kt`: 20 nama, tidak ada nama kontrak yang hilang; override tambahan adalah metode `LiveChannel` dan `MarkdownStream` terbenam. Pemeriksaan nama bukan pemeriksaan tipe atau uji runtime.

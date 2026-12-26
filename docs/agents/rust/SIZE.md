@@ -2,6 +2,22 @@
 
 Pengukuran diambil langsung dari GitHub Actions (`ubuntu-latest`) menggunakan toolchain `rustc 1.100.1 (20ddd0171 2026-11-25)` dan Android NDK `27.3.13750724` (API level 28, ABI tunggal `arm64-v8a`).
 
+## Pengukuran main setelah mapper Live (#502)
+
+Pada `324d38d`, [Rust #51925561788](https://github.com/akunaiku2-ux/Ai-Studio-SikikAAAA/actions/runs/51925561788)
+dan [Android #51925561782](https://github.com/akunaiku2-ux/Ai-Studio-SikikAAAA/actions/runs/51925561782)
+keduanya sukses. Rust mencatat **181 lulus/3 ignored**, fmt/clippy/TLS, build
+release ARM64 dan tes JVM bridge: 6 tes mapper + 16 tes gateway, tanpa gagal.
+Anotasi `RustCoreMetrics` mencatat `.so` **4.218.776 byte**, ELF64 AArch64,
+empat LOAD `0x4000` dan NEEDED libdl/libm/libc; rustc 1.101.0, NDK 27.3.13750724.
+Anotasi `RustbridgeReleaseAar` mencatat AAR **2.620.421 byte** dengan
+`jni/arm64-v8a/libaistudio_core.so` dan `proguard.txt`. Metadata artefak
+GitHub mencatat ZIP `.so` **2.059.914 byte** dan ZIP artefak APK release
+**5.708.764 byte**; yang terakhir **bukan** ukuran APK tidak terkompresi.
+Pengunduhan artefak APK gagal EOF, sehingga ukuran file APK individual belum
+terverifikasi. Emulator dan smoke layanan nyata dilewati; angka ini bukan
+baseline final atau pengujian pada perangkat fisik.
+
 ## Pengukuran main setelah fallback thought-only (#485)
 
 [Rust Core CI #51917635027](https://github.com/akunaiku2-ux/Ai-Studio-SikikAAAA/actions/runs/51917635027)
