@@ -48,3 +48,11 @@ kasus signature berbeda dan pemindahan tetap ditolak pada tes. Ini juga hanya
 menangani representasi khusus Platform, bukan identitas stabil atau bukti
 integrasi native/Room/Drive. Run awal #51788055146 mencatat 180 lulus/3 ignored
 tetapi gagal format; patch format diterapkan, CI ulang masih perlu diperiksa.
+
+PR #496 menangani bentuk serupa untuk text kosong non-thought: Platform
+menyimpan `Part.Text("")` lalu merekonstruksi `text = null`. Alignment menerima
+hanya part kosong tanpa signature; kasus part berisi teks atau berpindah tetap
+ditolak pada tes. Ini mempertahankan fingerprint lama dan metadata yang
+terindeks untuk fixture tersebut, bukan identitas stabil atau jaminan semua
+varian. Run awal #51918706294 mencatat 181 lulus/3 ignored tetapi gagal format;
+patch format diterapkan dan CI ulang masih perlu diverifikasi.
