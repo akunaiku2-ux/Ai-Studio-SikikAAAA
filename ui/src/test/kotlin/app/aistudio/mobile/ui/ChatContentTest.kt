@@ -30,4 +30,17 @@ class ChatContentTest {
         val code = "val returnValue = \"class\" // return\nfun example() = true"
         assertEquals(listOf("val", "fun", "true"), codeKeywordSpans(code).map { code.substring(it) })
     }
+
+    @Test fun highlighterHandlesEscapedQuotesAndHashComments() {
+        val code = "val s = \"a\\\" class\" # return\nfun"
+        assertEquals(listOf("val", "fun"), codeKeywordSpans(code).map { code.substring(it) })
+    }
+
+    @Test fun highlighterSkipsBlocksOverTheSizeGuard() {
+        val atLimit = "val " + " ".repeat(48_000 - 4)
+        assertEquals(48_000, atLimit.length)
+        assertEquals(listOf("val"), codeKeywordSpans(atLimit).map { atLimit.substring(it) })
+        val overLimit = atLimit + " "
+        assertEquals(emptyList<IntRange>(), codeKeywordSpans(overLimit))
+    }
 }
