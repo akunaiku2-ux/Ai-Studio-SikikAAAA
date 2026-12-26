@@ -1,5 +1,16 @@
 # Evaluasi menyeluruh persyaratan master prompt — Agen 3/UI
 
+## Pembaruan inkremental hingga #483
+
+Pembanding bagian ini `e3898813d8e4dafac257fe18481f1363b353a492`. Ini adalah pembaruan bukti terpilih, **bukan audit penuh baru** dan bukan salah satu dari dua audit bersih. Catatan lama tetap historis.
+
+- **Navigasi riwayat:** #466 menambah tes roda mouse sintetis, #467/#473 menambah navigasi Page Up/Down di Live dan Chat, dan #477 menambah rotary vertikal pada timeline berfokus. Untuk #477, [UI 51784115218](https://github.com/akunaiku2-ux/Ai-Studio-SikikAAAA/actions/runs/51784115218) dan [Android 51784115308](https://github.com/akunaiku2-ux/Ai-Studio-SikikAAAA/actions/runs/51784115308) lulus; input rotary, batas, batch dan fokus anak diuji secara sintetis. Ini tidak membuktikan keyboard/mouse/rotary fisik, TalkBack, kontras atau interaksi perangkat (#428).
+- **Draf:** #483 mencegah autosave/flush baseline dari editor baru yang tidak mengubah isi dan tidak memulihkan draf; konflik revisi yang terdeteksi saat load tetap ditampilkan. [UI 51917861971](https://github.com/akunaiku2-ux/Ai-Studio-SikikAAAA/actions/runs/51917861971), [Android 51917861974](https://github.com/akunaiku2-ux/Ai-Studio-SikikAAAA/actions/runs/51917861974) dan [stress draf 51918354077](https://github.com/akunaiku2-ux/Ai-Studio-SikikAAAA/actions/runs/51918354077) lulus pada head `ba33c29`. Slot bersama tetap dapat ditimpa editor yang mengedit, memulihkan draf, atau melakukan retry eksplisit; UX pemulihan, multiproses, process death dan penghapusan aman masih terbuka (#421/#252/#352/#393/#401).
+- **Retry dalam harness:** diagnostik [51917314183](https://github.com/akunaiku2-ux/Ai-Studio-SikikAAAA/actions/runs/51917314183) menunjukkan klik retry diterima dan collector baru dimulai, tetapi delay debounce belum selesai selama penantian wall-clock. Tes kini memajukan Compose clock secara eksplisit dan tetap memeriksa isi draf pada store. Ini menjelaskan observasi spesifik tersebut, bukan seluruh timeout historis atau jaminan perangkat (#364).
+- **Golden tambahan:** main juga menerima baseline `TonalCircleIcon` empat tema melalui #484. Golden komponen Robolectric ini bukan golden seluruh layar, verifikasi dynamic color atau audit kontras/perangkat.
+
+Pada pemeriksaan ini #141, #176, #236, #252, #307, #335, #352, #364, #393, #401, #421, #428 dan #431 tetap terbuka. **DoD belum terbukti:** referensi, navigasi/state, fake, seluruh layar/golden, aksesibilitas, performa, pengujian perangkat dan dua audit penuh bersih masih membutuhkan bukti.
+
 ## Pembaruan inkremental hingga #460
 
 Pembanding bagian ini `6c98ae2770d8c66fd10692cd6a18de9544742d0d`; ini **bukan audit penuh baru** atau salah satu dari dua audit bersih. Bagian di bawah mempertahankan status historis sesuai tanggalnya.
