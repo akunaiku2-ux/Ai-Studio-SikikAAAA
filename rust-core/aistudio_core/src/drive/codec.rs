@@ -1911,8 +1911,7 @@ mod tests {
             is_thought: false,
             parts: Vec::new(),
         });
-        let result: Value =
-            serde_json::from_str(&serialize_prompt_json(&prompt).unwrap()).unwrap();
+        let result: Value = serde_json::from_str(&serialize_prompt_json(&prompt).unwrap()).unwrap();
         let chunks = result["chunkedPrompt"]["chunks"].as_array().unwrap();
         assert_eq!(chunks.len(), 4);
         assert_eq!(chunks[0]["future"], "one");
