@@ -72,3 +72,27 @@ codec Rust dengan append dan metadata terindeks: run pertama #51928861914
 mencatat 182 lulus/3 ignored tetapi gagal format; patch diterapkan dan CI ulang
 harus diperiksa. Kedua tes ini **terpisah**, bukan pengujian runtime native
 bersama Room, bukan Drive nyata, dan tidak membuktikan seluruh skema.
+
+## Pembaruan: pengujian bersama Room dan native, paginasi Platform
+
+CI ulang #509 lulus pada [Rust #51929233565](https://github.com/akunaiku2-ux/Ai-Studio-SikikAAAA/actions/runs/51929233565)
+dan [Android #51929233640](https://github.com/akunaiku2-ux/Ai-Studio-SikikAAAA/actions/runs/51929233640).
+[#510](https://github.com/akunaiku2-ux/Ai-Studio-SikikAAAA/pull/510) menambah tes codec
+melalui UniFFI dan pemeriksaan XML hasil instrumentasi. [#511](https://github.com/akunaiku2-ux/Ai-Studio-SikikAAAA/pull/511)
+menambah tes **bersama** pada repository produksi, Room in-memory dan codec
+native: impor tiga chunk text-only/thought-only/kosong, tambah pesan di Room,
+ekspor dan periksa metadata. [Run emulator #51982056976](https://github.com/akunaiku2-ux/Ai-Studio-SikikAAAA/actions/runs/51982056976)
+sukses; guard XML mewajibkan tes tersebut dan tes launch/codec lain berhasil.
+Ini emulator x86_64 dengan translasi native ARM64, bukan perangkat fisik,
+bukan Drive nyata, bukan pengujian semua varian metadata atau UI chat. Koreksi:
+pernyataan sebelumnya bahwa tidak ada uji bersama Room/native hanya berlaku
+sebelum #511.
+
+Pada Platform, [#512](https://github.com/akunaiku2-ux/Ai-Studio-SikikAAAA/pull/512)
+memperbaiki sinkronisasi yang sebelumnya berhenti diam-diam setelah 50 halaman:
+token berulang atau halaman ke-50 yang masih memiliki token menghasilkan error
+sebelum impor atau push. Tepat 50 halaman lengkap diterima. Penghapusan yang
+sudah antre tetap diproses **sebelum** pengambilan daftar dan tidak di-rollback
+jika daftar gagal; katalog sah lebih dari 50 halaman ditolak. Tes memakai fake,
+[Android PR #51982858105](https://github.com/akunaiku2-ux/Ai-Studio-SikikAAAA/actions/runs/51982858105)
+lulus; emulator PR dilewati. Belum ada verifikasi Drive nyata.
