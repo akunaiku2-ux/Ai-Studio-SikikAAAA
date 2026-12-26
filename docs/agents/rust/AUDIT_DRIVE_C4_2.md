@@ -41,3 +41,10 @@ CI awal #51785489574 mencatat 179 lulus/3 ignored tetapi gagal format; format
 diperbaiki, dan CI PR #51785904963 serta APK #51785904947 lulus pada head
 `5bac3be`. Emulator dilewati. Setelah sinkronisasi dengan main, CI harus
 diverifikasi ulang sebelum merge.
+
+PR #485 memperluas kecocokan alignment untuk satu part thought tanpa signature
+ketika `text = null`, dengan membandingkannya ke baseline `text` semula;
+kasus signature berbeda dan pemindahan tetap ditolak pada tes. Ini juga hanya
+menangani representasi khusus Platform, bukan identitas stabil atau bukti
+integrasi native/Room/Drive. Run awal #51788055146 mencatat 180 lulus/3 ignored
+tetapi gagal format; patch format diterapkan, CI ulang masih perlu diperiksa.
