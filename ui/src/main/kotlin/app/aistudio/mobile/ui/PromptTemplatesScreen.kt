@@ -258,6 +258,7 @@ internal fun TemplateEditor(
     template: PromptTemplate?, busy: Boolean, failed: Boolean, loading: Boolean, loadFailed: Boolean, missing: Boolean, changed: Boolean,
     draftStore: TemplateDraftStore? = null, accountId: String? = null, templateId: String = "new",
     baselineRevision: Long = 0L, discardDraftOnDispose: State<Boolean>, draftWriter: TemplateDraftWriter? = null,
+    onDraftRetryObserved: () -> Unit = {}, onDraftWriteObserved: (DraftWriteResult) -> Unit = {},
     onRetry: () -> Unit, onClose: () -> Unit, onSave: (PromptTemplate) -> Unit,
 ) {
     // Read and validate potentially large drafts away from the main thread.
@@ -342,6 +343,7 @@ internal fun TemplateEditor(
                     writeStamp = stamp, lease = draftLeaseState.value, writer = draftWriter,
                 )
             }
+            onDraftWriteObserved(result)
             if (result != DraftWriteResult.SUPERSEDED) {
                 draftWriteError = result.takeUnless { it == DraftWriteResult.SAVED }
             }
@@ -387,6 +389,7 @@ internal fun TemplateEditor(
                         if (store != null && ownerAccount != null) {
                             draftLease = store.refreshWriteLease(ownerAccount, draftLease) ?: draftLease
                         }
+                        onDraftRetryObserved()
                         draftWriteRetry++
                     }) { Text(stringResource(R.string.templates_draft_retry)) }
                 }
