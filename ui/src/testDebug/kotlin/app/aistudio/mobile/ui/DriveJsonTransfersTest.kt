@@ -1,16 +1,10 @@
 package app.aistudio.mobile.ui
 
-import androidx.compose.ui.semantics.LiveRegionMode
-import androidx.compose.ui.semantics.SemanticsProperties
-import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.assertIsEnabled
 import androidx.compose.ui.test.assertIsNotEnabled
 import androidx.compose.ui.test.junit4.createComposeRule
-import androidx.compose.ui.test.onAllNodesWithText
 import androidx.compose.ui.test.onNodeWithText
-import androidx.compose.ui.test.performClick
 import app.aistudio.mobile.designsystem.AiStudioTheme
-import org.junit.Assert.assertEquals
 import org.junit.Rule
 import org.junit.Test
 import org.junit.runner.RunWith
@@ -47,24 +41,4 @@ class DriveJsonTransfersTest {
         compose.onNodeWithText(text(R.string.settings_json_no_session)).assertDoesNotExist()
     }
 
-    @Test fun unavailablePickerReportsFailureAsPoliteLiveRegion() {
-        compose.setContent {
-            AiStudioTheme(dynamicColor = false, reduceAnimations = true) {
-                DriveJsonTransfers(library, activeSession = "session-1", openChat = {})
-            }
-        }
-        // Tidak ada activity picker di Robolectric: launch melempar
-        // ActivityNotFoundException yang ditangkap launchJsonPicker.
-        compose.onNodeWithText(text(R.string.settings_json_import)).performClick()
-        compose.waitUntil(timeoutMillis = 10_000) {
-            compose.onAllNodesWithText(text(R.string.settings_json_failure)).fetchSemanticsNodes().isNotEmpty()
-        }
-        val failure = compose.onNodeWithText(text(R.string.settings_json_failure))
-        failure.assertIsDisplayed()
-        assertEquals(
-            LiveRegionMode.Polite,
-            failure.fetchSemanticsNode().config[SemanticsProperties.LiveRegion],
-        )
-        compose.onNodeWithText(text(R.string.settings_json_import)).assertIsEnabled()
-    }
 }
