@@ -2,6 +2,8 @@
 
 Ini adalah **pembaruan parsial historis**; pembaruan sesudah baseline ini ada di [STATUS.md](STATUS.md) dan [FINAL_REPORT.md](FINAL_REPORT.md). Ini bukan audit penuh dan bukan salah satu dari dua putaran bersih yang disyaratkan master prompt. Baseline `main` `1a94e89ef9c1d301983e807645a56b93e3a80ebb`; laporan lama tetap berguna sebagai bukti historis, tetapi temuan dan status isunya tidak otomatis berlaku untuk baseline ini. Jumlah sumber yang dihitung: 32 file Kotlin produksi UI/design system dan 78 file tes Kotlin UI/design system. Hitungan bukan ukuran cakupan.
 
+*Catatan pembaruan 26 Desember 2026:* inventaris golden tidak lagi hanya `SegmentedGroup` — kini 17 PNG (default 4, ochre 5, `StudioProgress` 4, `TonalCircleIcon` 4) dan audit fungsi murni putaran kedua selesai bersih; lihat "Status terkini" di [STATUS.md](STATUS.md). Baris C.8–C.12 di bawah yang menyebut golden empat tema adalah keadaan baseline lama.
+
 ## Perubahan yang menutup sebagian temuan lama
 
 - Templat: Platform #181 dan #192 menangani override/tombstone per akun dan atomisitas yang sebelumnya dilaporkan di #147/#182; fake dan uji UI diselaraskan pada #183. Ini bukan bukti pengujian perangkat.
