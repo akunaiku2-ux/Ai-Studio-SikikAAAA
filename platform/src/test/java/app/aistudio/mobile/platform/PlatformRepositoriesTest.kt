@@ -442,6 +442,39 @@ class PlatformRepositoriesTest {
         assertEquals("idle", deps.library.syncState.first())
     }
 
+    @Test
+    fun libraryImportReconstructsTextOnlyChunksAndKeepsExtraJson() = runBlocking {
+        seedActiveAccount()
+        val prompt = StudioPrompt(
+            title = "Bentuk chunk",
+            systemInstruction = null,
+            settings = RunSettings(),
+            model = "fake-fast",
+            chunks = listOf(
+                StudioChunk("user", "hello", false, emptyList()),
+                StudioChunk("model", "thinking", true, emptyList()),
+                StudioChunk("user", "", false, emptyList()),
+            ),
+            extraJson = """{"_chunks":[{"future":true}]}""",
+        )
+        fake.seedDriveFile("Bentuk.json", prompt, "2026-01-01T00:00:00Z")
+        val deps = deps()
+        deps.library.sync()
+        assertEquals("idle", deps.library.syncState.first())
+        val session = db.sessionDao().listForAccount("acc-1").single { it.title == prompt.title }
+        deps.library.exportJson(session.id)
+        val exported = requireNotNull(fake.lastSerializedPrompt)
+        assertEquals(prompt.extraJson, exported.extraJson)
+        assertEquals(
+            listOf(
+                StudioChunk("user", "hello", false, listOf(Part.Text("hello"))),
+                StudioChunk("model", null, true, listOf(Part.Text("thinking", isThought = true))),
+                StudioChunk("user", null, false, listOf(Part.Text(""))),
+            ),
+            exported.chunks,
+        )
+    }
+
     // Issue #97: exportJson terisolasi per akun aktif — sesi akun lain (atau
     // tanpa akun aktif) tidak boleh tereksport walau ID-nya diketahui.
     @Test
