@@ -91,6 +91,31 @@ class TemplateEditorAsyncLoadTest {
             release.countDown()
         }
     }
+    @Test fun untouchedFreshEditorDoesNotOverwriteAnotherEditorsDraftOnClose() {
+        val store = TemplateDraftStore(context)
+        val visible = mutableStateOf(true)
+        val discard = mutableStateOf(false)
+        val other = TemplateDraftData("Other editor", "", "", "unsaved")
+        compose.setContent {
+            if (visible.value) TemplateEditor(template = null, busy = false, failed = false, loading = false,
+                loadFailed = false, missing = false, changed = false, draftStore = store,
+                accountId = "fresh-reader", templateId = "x", baselineRevision = 1,
+                discardDraftOnDispose = discard, draftWriter = TemplateDraftWriter(), onRetry = {},
+                onClose = { visible.value = false }, onSave = {})
+        }
+        compose.waitUntil(10_000) {
+            compose.onAllNodesWithText(text(R.string.templates_name)).fetchSemanticsNodes().isNotEmpty()
+        }
+        // Advance the debounce after the initial load: no baseline write is warranted.
+        compose.mainClock.advanceTimeBy(500)
+        compose.waitForIdle()
+        assertEquals(null, store.load("fresh-reader", "x", 1))
+        assertEquals(DraftWriteResult.SAVED, store.save("fresh-reader", "x", 1, other, writer = TemplateDraftWriter()))
+        compose.onNodeWithText(text(R.string.close_view)).performClick()
+        compose.waitForIdle()
+        assertEquals(other, store.load("fresh-reader", "x", 1))
+    }
+
     @Test fun signOutBeforeDelayedLoadCannotGiveOldEditorANewLease() {
         val entered = CountDownLatch(1)
         val release = CountDownLatch(1)
