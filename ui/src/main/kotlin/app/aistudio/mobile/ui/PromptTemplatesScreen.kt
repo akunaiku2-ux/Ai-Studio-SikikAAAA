@@ -251,7 +251,7 @@ private fun AccountTemplatesScreen(deps: UiDependencies, onBack: () -> Unit, ope
     }
 }
 
-private data class OpenedTemplateDraft(val data: TemplateDraftData, val lease: Long?)
+private data class OpenedTemplateDraft(val data: TemplateDraftData, val lease: Long?, val restored: Boolean, val conflict: Boolean)
 
 @Composable
 internal fun TemplateEditor(
@@ -275,15 +275,16 @@ internal fun TemplateEditor(
         val result = withContext(Dispatchers.IO) {
             if (draftStore != null && accountId != null) {
                 draftStore.loadForEditor(accountId, templateId, baselineRevision)
-            } else Result.success(null)
+            } else Result.success(TemplateDraftRead(null))
         }
         coroutineContext.ensureActive()
         result.fold(
-            onSuccess = { persisted ->
+            onSuccess = { read ->
+                val persisted = read.data
                 opened = OpenedTemplateDraft(persisted ?: TemplateDraftData(
                     title = template?.title.orEmpty(), category = template?.category.orEmpty(),
                     system = template?.systemInstruction.orEmpty(), prompt = template?.userPrompt.orEmpty(),
-                ), lease)
+                ), lease, restored = persisted != null, conflict = read.conflict)
             },
             onFailure = { draftReadFailed = true },
         )
@@ -310,6 +311,10 @@ internal fun TemplateEditor(
     var category by remember(templateId, accountId) { mutableStateOf(initialDraft.category) }
     var system by remember(templateId, accountId) { mutableStateOf(initialDraft.system) }
     var prompt by remember(templateId, accountId) { mutableStateOf(initialDraft.prompt) }
+    // A fresh, untouched editor has no unsaved work to persist. Writing its
+    // baseline can overwrite another editor's draft at the same revision.
+    // Restored drafts retain the existing adoption/cleanup behavior for now.
+    var draftEdited by remember(templateId, accountId) { mutableStateOf(false) }
     val store = draftStore
     val ownerAccount = accountId
     // Lease was captured before the asynchronous load, not when saving.
@@ -320,13 +325,13 @@ internal fun TemplateEditor(
         mutableStateOf(lease)
     }
     var draftLease by draftLeaseState
-    var draftWriteError by remember(templateId, accountId) { mutableStateOf<DraftWriteResult?>(null) }
+    var draftWriteError by remember(templateId, accountId) { mutableStateOf<DraftWriteResult?>(if (ready.conflict) DraftWriteResult.CONFLICT else null) }
     var draftWriteRetry by remember(templateId, accountId) { mutableIntStateOf(0) }
     // Tulis terdebounce saat mengetik (menutup process-death di tengah edit)…
     LaunchedEffect(templateId, ownerAccount, draftWriteRetry) {
         if (store == null || ownerAccount == null) return@LaunchedEffect
         snapshotFlow { arrayOf(title, category, system, prompt) }.collectLatest { values ->
-            if (discardDraftOnDispose.value) return@collectLatest
+            if ((!draftEdited && !ready.restored && draftWriteRetry == 0) || discardDraftOnDispose.value) return@collectLatest
             val stamp = store.newWriteStamp()
             delay(250)
             if (discardDraftOnDispose.value) return@collectLatest
@@ -349,7 +354,7 @@ internal fun TemplateEditor(
     // pemeriksaan revisi saat pemulihan.
     DisposableEffect(templateId, ownerAccount) {
         onDispose {
-            if (store != null && ownerAccount != null && !discardDraftOnDispose.value) {
+            if (store != null && ownerAccount != null && (draftEdited || ready.restored) && !discardDraftOnDispose.value) {
                 runCatching {
                     store.save(
                         ownerAccount, templateId, baselineRevision,
@@ -364,10 +369,10 @@ internal fun TemplateEditor(
         title = { Text(stringResource(if (template == null) R.string.templates_new else R.string.templates_edit)) },
         text = {
             Column(Modifier.verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                OutlinedTextField(title, { title = it }, enabled = !busy, label = { Text(stringResource(R.string.templates_name)) }, singleLine = true)
-                OutlinedTextField(category, { category = it }, enabled = !busy, label = { Text(stringResource(R.string.templates_category)) }, singleLine = true)
-                OutlinedTextField(system, { system = it }, enabled = !busy, label = { Text(stringResource(R.string.run_system_instruction)) }, maxLines = 4)
-                OutlinedTextField(prompt, { prompt = it }, enabled = !busy, label = { Text(stringResource(R.string.composer_hint)) }, maxLines = 5)
+                OutlinedTextField(title, { if (title != it) { title = it; draftEdited = true } }, enabled = !busy, label = { Text(stringResource(R.string.templates_name)) }, singleLine = true)
+                OutlinedTextField(category, { if (category != it) { category = it; draftEdited = true } }, enabled = !busy, label = { Text(stringResource(R.string.templates_category)) }, singleLine = true)
+                OutlinedTextField(system, { if (system != it) { system = it; draftEdited = true } }, enabled = !busy, label = { Text(stringResource(R.string.run_system_instruction)) }, maxLines = 4)
+                OutlinedTextField(prompt, { if (prompt != it) { prompt = it; draftEdited = true } }, enabled = !busy, label = { Text(stringResource(R.string.composer_hint)) }, maxLines = 5)
                 draftWriteError?.let { issue ->
                     val message = when (issue) {
                         DraftWriteResult.TOO_LARGE -> R.string.templates_draft_too_large

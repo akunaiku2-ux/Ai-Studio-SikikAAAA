@@ -4,6 +4,7 @@ import androidx.compose.ui.test.junit4.createComposeRule
 import androidx.compose.ui.test.onAllNodesWithText
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
+import androidx.compose.ui.test.performTextInput
 import app.aistudio.mobile.contract.PromptTemplate
 import app.aistudio.mobile.contract.RunSettings
 import app.aistudio.mobile.contract.TemplateRepository
@@ -54,6 +55,7 @@ class TemplateSaveDraftRaceTest {
         try {
             compose.onNodeWithText(text(R.string.templates_edit)).performClick()
             compose.waitUntil(10_000) { compose.onAllNodesWithText(text(R.string.templates_name)).fetchSemanticsNodes().isNotEmpty() }
+            compose.onNodeWithText(text(R.string.templates_name)).performTextInput(" edited")
             compose.waitUntil(10_000) { store.load(account.id, template.id, template.revision) != null }
             compose.onNodeWithText(text(R.string.run_save)).performClick()
             compose.waitUntil(10_000) { entered.isCompleted }
