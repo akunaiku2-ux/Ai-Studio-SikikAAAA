@@ -119,13 +119,17 @@ class LibraryRepositoryImpl(
         // (2) Tarik semua halaman remote.
         val remoteFiles = mutableListOf<app.aistudio.mobile.contract.DriveFileMeta>()
         var pageToken: String? = null
+        val seenTokens = mutableSetOf<String>()
         var pages = 0
         do {
             val (page, next) = core.driveList(auth, folderId, pageToken)
             remoteFiles.addAll(page)
-            pageToken = next
             pages++
-        } while (pageToken != null && pages < 50)
+            if (next != null && (!seenTokens.add(next) || pages >= 50)) {
+                throw CoreError.Parse("Daftar Drive tidak lengkap: token berulang atau batas 50 halaman tercapai.")
+            }
+            pageToken = next
+        } while (pageToken != null)
 
         for (file in remoteFiles) {
             val local = db.sessionDao().getByDriveFileId(accountId, file.id)
