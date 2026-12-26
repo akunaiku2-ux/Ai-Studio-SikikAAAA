@@ -62,3 +62,13 @@ Gradle; penyebab jaringan/repositori yang lebih spesifik belum terbukti. Job
 format/clippy/test lulus. Upaya rerun job gagal melalui API dibatasi rate limit;
 penambahan uji kasus signature/part ekstra memicu CI baru. Jangan menghitung
 run gagal ini sebagai hijau.
+
+[#508](https://github.com/akunaiku2-ux/Ai-Studio-SikikAAAA/pull/508) menguji
+repository Platform/Room dengan fake gateway untuk bentuk ekspor text-only,
+thought-only dan teks kosong, termasuk `extraJson`; Android PR
+[#51928255519](https://github.com/akunaiku2-ux/Ai-Studio-SikikAAAA/actions/runs/51928255519)
+lulus, emulator dilewati. #509 menguji tiga bentuk yang sama bersamaan pada
+codec Rust dengan append dan metadata terindeks: run pertama #51928861914
+mencatat 182 lulus/3 ignored tetapi gagal format; patch diterapkan dan CI ulang
+harus diperiksa. Kedua tes ini **terpisah**, bukan pengujian runtime native
+bersama Room, bukan Drive nyata, dan tidak membuktikan seluruh skema.

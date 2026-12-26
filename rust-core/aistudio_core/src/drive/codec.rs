@@ -1886,6 +1886,41 @@ mod tests {
     }
 
     #[test]
+    fn reconstructed_text_thought_and_empty_chunks_keep_metadata_on_append() {
+        // Matches the three exported chunk shapes exercised by the Platform
+        // library repository fake in its text-only import regression test.
+        let input = json!({"chunkedPrompt": {"chunks": [
+            {"role": "user", "text": "hello", "future": "one"},
+            {"role": "model", "text": "thinking", "isThought": true, "future": "two"},
+            {"role": "user", "text": "", "future": "three"}
+        ]}});
+        let mut prompt = parse_prompt_json(&input.to_string()).unwrap();
+        for (idx, text, thought) in [(0, "hello", false), (1, "thinking", true), (2, "", false)] {
+            prompt.chunks[idx].parts.push(FfiPart::Text {
+                text: text.to_owned(),
+                is_thought: thought,
+                thought_signature: None,
+            });
+            if thought || text.is_empty() {
+                prompt.chunks[idx].text = None;
+            }
+        }
+        prompt.chunks.push(FfiStudioChunk {
+            role: "model".to_owned(),
+            text: Some("reply".to_owned()),
+            is_thought: false,
+            parts: Vec::new(),
+        });
+        let result: Value = serde_json::from_str(&serialize_prompt_json(&prompt).unwrap()).unwrap();
+        let chunks = result["chunkedPrompt"]["chunks"].as_array().unwrap();
+        assert_eq!(chunks.len(), 4);
+        assert_eq!(chunks[0]["future"], "one");
+        assert_eq!(chunks[1]["future"], "two");
+        assert_eq!(chunks[2]["future"], "three");
+        assert_eq!(chunks[3]["text"], "reply");
+    }
+
+    #[test]
     fn indexed_chunk_metadata_rejects_detectable_reordering_or_shift() {
         let input = json!({"chunkedPrompt": {"chunks": [
             {"role": "user", "text": "first", "future": "metadata-one"},
