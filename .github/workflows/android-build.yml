@@ -689,18 +689,32 @@ jobs:
           grep -E "^e: " emulator-evidence/connected-test.log | tail -n 20 | while IFS= read -r line; do echo "::error::compile: $line"; done || true
           grep -A3 "What went wrong:" emulator-evidence/connected-test.log | grep -v "^--$" | head -n 8 | while IFS= read -r line; do echo "::error::gradle: $line"; done || true
           python3 - <<'PYEOF'
-          import glob, xml.etree.ElementTree as ET
+          import glob, sys, xml.etree.ElementTree as ET
+          expected = {
+              ("app.aistudio.mobile.MainActivitySmokeTest", "mainActivity_launchesAndResumes"),
+              ("app.aistudio.mobile.NativePromptCodecTest", "reconstructedTextChunksKeepTheirMetadataWhenAppending"),
+          }
+          passed = set()
           for f in glob.glob("app/build/outputs/androidTest-results/**/*.xml", recursive=True):
               try:
                   root = ET.parse(f).getroot()
-              except Exception:
+              except (ET.ParseError, OSError):
                   continue
               for tc in root.iter("testcase"):
-                  for ch in list(tc):
-                      if ch.tag in ("failure", "error"):
-                          msg = (ch.get("message") or "")[:280].replace("\n", " ")
-                          print("::error::androidTest %s.%s: %s" % (tc.get("classname"), tc.get("name"), msg))
+                  key = (tc.get("classname"), tc.get("name"))
+                  problems = [ch for ch in tc if ch.tag in ("failure", "error", "skipped")]
+                  if not problems:
+                      passed.add(key)
+                  for ch in problems:
+                      msg = (ch.get("message") or ch.tag)[:280].replace("\n", " ")
+                      print("::error::androidTest %s.%s: %s" % (*key, msg))
+          for cls, name in sorted(expected & passed):
+              print("::notice::androidTest passed: %s.%s" % (cls, name))
+          for cls, name in sorted(expected - passed):
+              print("::error::androidTest missing or not passed: %s.%s" % (cls, name))
+          sys.exit(1 if expected - passed else 0)
           PYEOF
+          xml_exit=$?
           {
             echo "### Emulator smoke manual (x86_64+native-bridge, API 35, google_apis, ubuntu-kvm)"
             echo "- sys.boot_completed: $boot"
@@ -709,6 +723,7 @@ jobs:
             grep -E "TotalTime|WaitTime" emulator-evidence/cold-start.txt || true
           } >> "$GITHUB_STEP_SUMMARY"
           if [ -z "$pid" ]; then echo "::error::Proses aplikasi tidak hidup setelah am start"; exit 1; fi
+          if [ "$xml_exit" -ne 0 ]; then exit "$xml_exit"; fi
           exit $test_exit
 
       - name: Upload emulator evidence
