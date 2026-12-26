@@ -2,6 +2,19 @@
 
 Pengukuran diambil langsung dari GitHub Actions (`ubuntu-latest`) menggunakan toolchain `rustc 1.100.1 (20ddd0171 2026-11-25)` dan Android NDK `27.3.13750724` (API level 28, ABI tunggal `arm64-v8a`).
 
+## Pengukuran main setelah fallback thought-only (#485)
+
+[Rust Core CI #51917635027](https://github.com/akunaiku2-ux/Ai-Studio-SikikAAAA/actions/runs/51917635027)
+pada `8aa639b` sukses: **180 tes lulus/3 ignored**, fmt/clippy/TLS,
+release ARM64 dan tes JVM bridge. Anotasi `RustCoreMetrics`: `.so`
+**4.218.712 byte**, ELF64 AArch64, empat LOAD `0x4000`, NEEDED `libdl.so`,
+`libm.so`, `libc.so`; rustc 1.101.0, NDK 27.3.13750724 menurut runner.
+Metadata GitHub mencatat ZIP release **2.059.929 byte**. Dibanding run
+`43202b2` dengan rustc/NDK sama, `.so` naik 1.160 byte dan ZIP naik 728 byte;
+bukan benchmark performa. [Android #51917634945](https://github.com/akunaiku2-ux/Ai-Studio-SikikAAAA/actions/runs/51917634945)
+dibatalkan. Tes layanan/live eksplisit dilewati; ukuran AAR/APK dan perangkat
+fisik belum diverifikasi pada commit ini. Ini bukan pengukuran final.
+
 ## Pengukuran main setelah tes mapper (#475)
 
 Pada `43202b2bb1542cd3b619d0ccc720488fe4e51e3c`,

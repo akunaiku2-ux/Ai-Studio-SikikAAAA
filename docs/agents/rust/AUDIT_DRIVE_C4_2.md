@@ -21,3 +21,30 @@ CI main commit tersebut masih harus dipantau.
 Tidak ada dasar untuk menandai C.4.2 atau dua audit berturut-turut bersih sebagai
 selesai. Catatan operasional dan keputusan terdahulu ada di
 `EVALUASI_MASTER_PROMPT_TERKINI.md` dan `BACKLOG.md`.
+
+## Tindak lanjut: bentuk teks Platform dan metadata terindeks (#482)
+
+Saat impor chunk `text` tanpa `parts`, `LibraryRepositoryImpl` membuat satu
+`Part.Text`; ekspor menyusun kembali `text` dan `parts`. Fingerprint #456 yang
+mencatat bentuk semula sebelumnya menolak append pesan walaupun isi teks lama
+tidak berubah. Tes Rust mereproduksi transformasi tersebut; tes repository
+Platform yang ada memakai fake codec sehingga bukan bukti end-to-end native.
+
+PR #482 mengizinkan kecocokan alternatif **hanya untuk alignment** ketika
+satu part teks sama persis dengan `text` dan `isThought`, tanpa signature;
+hash baseline lama tidak dimigrasi. Isi/thought/signature berbeda dan urutan
+terdeteksi tetap ditolak pada tes. Normalisasi dapat menghasilkan bentuk JSON
+berbeda, dan kombinasi duplikat, perubahan bersama pemindahan, snapshot lama,
+serta integrasi Room/Drive nyata masih belum terbukti. Kasus thought-only yang
+Platform ekspor dengan `text = null` tidak dicakup pengecualian ini.
+CI awal #51785489574 mencatat 179 lulus/3 ignored tetapi gagal format; format
+diperbaiki, dan CI PR #51785904963 serta APK #51785904947 lulus pada head
+`5bac3be`. Emulator dilewati. Setelah sinkronisasi dengan main, CI harus
+diverifikasi ulang sebelum merge.
+
+PR #485 memperluas kecocokan alignment untuk satu part thought tanpa signature
+ketika `text = null`, dengan membandingkannya ke baseline `text` semula;
+kasus signature berbeda dan pemindahan tetap ditolak pada tes. Ini juga hanya
+menangani representasi khusus Platform, bukan identitas stabil atau bukti
+integrasi native/Room/Drive. Run awal #51788055146 mencatat 180 lulus/3 ignored
+tetapi gagal format; patch format diterapkan, CI ulang masih perlu diperiksa.
