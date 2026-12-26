@@ -40,6 +40,7 @@ import app.aistudio.mobile.contract.UiDependencies
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.runBlocking
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertThrows
 import org.junit.Assert.assertTrue
 import org.junit.Rule
 import org.junit.Test
@@ -268,6 +269,54 @@ class ChatScrollTest {
         compose.onAllNodesWithText("Reply 26").assertCountEquals(0)
         compose.onNodeWithText(jump).performClick()
         compose.onNodeWithText("Reply 26").assertIsDisplayed()
+    }
+
+    @Test fun pageKeysWithoutFocusDoNotScrollTimeline() {
+        var followChanged = false
+        compose.setContent {
+            val state = rememberLazyListState()
+            LazyColumn(Modifier.size(320.dp, 240.dp).testTag("unfocused_timeline")
+                .timelineKeyboardNavigation(state, "Timeline") { followChanged = true }, state = state) {
+                items(30) { Text("Unfocused $it") }
+            }
+        }
+        val feed = compose.onNodeWithTag("unfocused_timeline")
+        feed.performKeyInput { keyDown(Key.PageDown); keyUp(Key.PageDown) }
+        compose.runOnIdle { assertEquals(false, followChanged) }
+        compose.onNodeWithText("Unfocused 0").assertIsDisplayed()
+    }
+
+    @Test fun rotaryWithNonFiniteDeltaIsIgnored() {
+        var followChanged = false
+        compose.setContent {
+            val state = rememberLazyListState()
+            LazyColumn(Modifier.size(320.dp, 240.dp).testTag("nan_timeline")
+                .timelineKeyboardNavigation(state, "Timeline") { followChanged = true }, state = state) {
+                items(30) { Text("Nan $it") }
+            }
+        }
+        val feed = compose.onNodeWithTag("nan_timeline")
+        feed.performSemanticsAction(SemanticsActions.RequestFocus)
+        feed.performRotaryScrollInput { rotateToScrollVertically(Float.NaN) }
+        compose.runOnIdle { assertEquals(false, followChanged) }
+        compose.onNodeWithText("Nan 0").assertIsDisplayed()
+    }
+
+    @Test fun scrollToIndexBeyondBoundsIsRejected() {
+        compose.setContent {
+            val state = rememberLazyListState()
+            LazyColumn(Modifier.size(320.dp, 240.dp).testTag("bounded_timeline")
+                .timelineUserScroll(state) {}, state = state) {
+                items(5) { Text("Bounded $it") }
+            }
+        }
+        // TalkBack memanggil closure ScrollToIndex dari semantics config yang
+        // sama; guard bounds pada modifier harus menolak index tak valid.
+        val scrollToIndex = compose.onNodeWithTag("bounded_timeline").fetchSemanticsNode()
+            .config[SemanticsActions.ScrollToIndex]
+        assertThrows(IllegalArgumentException::class.java) { scrollToIndex(999) }
+        assertThrows(IllegalArgumentException::class.java) { scrollToIndex(-1) }
+        assertEquals(true, scrollToIndex(0))
     }
 
 }
