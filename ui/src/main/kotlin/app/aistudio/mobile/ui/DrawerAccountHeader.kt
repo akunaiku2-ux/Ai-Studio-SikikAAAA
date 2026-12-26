@@ -19,14 +19,17 @@ import androidx.compose.ui.unit.dp
 import app.aistudio.mobile.contract.Account
 import coil3.compose.AsyncImage
 
+/** Only a credential-free HTTPS URL may be fetched for the avatar; every other value keeps the initial fallback. */
+internal fun validHttpsAvatarUrl(value: String?): String? = value?.let { raw ->
+    runCatching { Uri.parse(raw) }.getOrNull()?.takeIf {
+        it.scheme.equals("https", ignoreCase = true) && !it.host.isNullOrBlank() && it.userInfo == null
+    }?.toString()
+}
+
 /** The fallback remains visible while an optional HTTPS avatar is absent, loading or fails. */
 @Composable
 internal fun DrawerAccountHeader(account: Account, onClick: () -> Unit) {
-    val avatarUrl = account.avatarUrl?.let { value ->
-        runCatching { Uri.parse(value) }.getOrNull()?.takeIf {
-            it.scheme.equals("https", ignoreCase = true) && !it.host.isNullOrBlank() && it.userInfo == null
-        }?.toString()
-    }
+    val avatarUrl = validHttpsAvatarUrl(account.avatarUrl)
     TextButton(onClick = onClick, modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp).testTag("drawer_account")) {
         Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(12.dp),
             verticalAlignment = Alignment.CenterVertically) {
