@@ -38,6 +38,7 @@ class TemplateEditorRetryTest {
         val successes = AtomicInteger()
         val clicks = AtomicInteger()
         val results = java.util.concurrent.CopyOnWriteArrayList<DraftWriteResult>()
+        val trace = java.util.concurrent.CopyOnWriteArrayList<String>()
         val store = TemplateDraftStore(context, writeFile = { file, bytes ->
             if (failWrites.get()) {
                 failures.incrementAndGet()
@@ -52,7 +53,7 @@ class TemplateEditorRetryTest {
                 loadFailed = false, missing = false, changed = false, draftStore = store,
                 accountId = "retry-injected", templateId = "x", baselineRevision = 0,
                 discardDraftOnDispose = discard, onDraftRetryObserved = { clicks.incrementAndGet() },
-                onDraftWriteObserved = { results.add(it) }, onRetry = {}, onClose = {}, onSave = {})
+                onDraftWriteObserved = { results.add(it) }, onDraftTrace = { trace.add(it) }, onRetry = {}, onClose = {}, onSave = {})
         }
         compose.waitUntil(10_000) {
             compose.onAllNodesWithText(text(R.string.templates_name)).fetchSemanticsNodes().isNotEmpty()
@@ -76,7 +77,7 @@ class TemplateEditorRetryTest {
         } catch (failure: Throwable) {
             val warnings = compose.onAllNodesWithText(text(R.string.templates_draft_write_failure)).fetchSemanticsNodes().size
             val retries = compose.onAllNodesWithText(text(R.string.templates_draft_retry)).fetchSemanticsNodes().size
-            throw AssertionError("Retry stalled: failures=${failures.get()}, successes=${successes.get()}, warnings=$warnings, retries=$retries, clicks=${clicks.get()}, results=$results", failure)
+            throw AssertionError("Retry stalled: failures=${failures.get()}, successes=${successes.get()}, warnings=$warnings, retries=$retries, clicks=${clicks.get()}, results=$results, trace=$trace", failure)
         }
         assertTrue(failures.get() > 0)
         assertEquals("Retry content", store.load("retry-injected", "x", 0)?.title)

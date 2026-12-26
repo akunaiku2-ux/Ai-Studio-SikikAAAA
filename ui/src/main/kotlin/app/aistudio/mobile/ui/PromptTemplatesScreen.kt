@@ -259,6 +259,7 @@ internal fun TemplateEditor(
     draftStore: TemplateDraftStore? = null, accountId: String? = null, templateId: String = "new",
     baselineRevision: Long = 0L, discardDraftOnDispose: State<Boolean>, draftWriter: TemplateDraftWriter? = null,
     onDraftRetryObserved: () -> Unit = {}, onDraftWriteObserved: (DraftWriteResult) -> Unit = {},
+    onDraftTrace: (String) -> Unit = {},
     onRetry: () -> Unit, onClose: () -> Unit, onSave: (PromptTemplate) -> Unit,
 ) {
     // Read and validate potentially large drafts away from the main thread.
@@ -330,11 +331,14 @@ internal fun TemplateEditor(
     var draftWriteRetry by remember(templateId, accountId) { mutableIntStateOf(0) }
     // Tulis terdebounce saat mengetik (menutup process-death di tengah edit)…
     LaunchedEffect(templateId, ownerAccount, draftWriteRetry) {
+        onDraftTrace("effect:$draftWriteRetry")
         if (store == null || ownerAccount == null) return@LaunchedEffect
         snapshotFlow { arrayOf(title, category, system, prompt) }.collectLatest { values ->
+            onDraftTrace("collect:$draftEdited:$draftWriteRetry")
             if ((!draftEdited && !ready.restored && draftWriteRetry == 0) || discardDraftOnDispose.value) return@collectLatest
             val stamp = store.newWriteStamp()
             delay(250)
+            onDraftTrace("delay-complete")
             if (discardDraftOnDispose.value) return@collectLatest
             val result = withContext(Dispatchers.IO) {
                 store.save(
