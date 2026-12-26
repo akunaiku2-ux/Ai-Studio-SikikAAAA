@@ -1,5 +1,19 @@
 # Status — Agen 1 (Rust)
 
+## Status terkini — belum DoD
+
+Pada baseline kode `c05c0ad` (setelah #515), [Rust main #51985465227](https://github.com/akunaiku2-ux/Ai-Studio-SikikAAAA/actions/runs/51985465227)
+dan [Android main #51985465216](https://github.com/akunaiku2-ux/Ai-Studio-SikikAAAA/actions/runs/51985465216)
+lulus; Rust mencatat 182 lulus dan 3 ignored, tes layanan Gemini/Live
+opt-in dilewati, emulator otomatis dilewati. #511 menguji impor/append/ekspor
+melalui Room dan codec native pada emulator, #512 mencegah impor/push dengan
+daftar Drive parsial, #514 menguji Keystore emulator, dan #515 menghapus
+implementasi JVM internal yang tidak terpakai. Lihat audit Drive dan vault
+untuk hasil serta batasnya. Emulator bukan perangkat fisik; tidak ada bukti
+Drive atau Gemini nyata. Audit setiap subbutir, dua audit bersih pada baseline
+akhir, kompleksitas Markdown, identitas metadata, dan ketidaksesuaian literal
+Keystore/pembatalan masih terbuka; #176 tetap terbuka.
+
 ## Status bukti lanjutan — belum DoD
 
 PR #482, #485 dan #496 memperbaiki subset representasi ulang chunk text-only,
