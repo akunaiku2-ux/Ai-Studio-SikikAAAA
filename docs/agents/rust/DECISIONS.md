@@ -501,3 +501,16 @@
 - **Konteks**: stream dapat menghasilkan delta lengkap tanpa SSE ID atau JSON event_id. Menggunakan cursor dari event terdahulu setelah putus berisiko menerima kembali delta atau side effect yang sudah diterima. Tes lama mensimulasikan resume tanpa mengulang data, sehingga tidak membuktikan keamanan replay.
 - **Keputusan**: #314 (`b4803d8`) menghapus cursor lama saat memproses event data tanpa ID sendiri; frame ber-ID berikutnya dapat menetapkan cursor baru. Tanpa cursor pada EOF bersih, status `INCOMPLETE` diberikan alih-alih resume berpotensi duplikat.
 - **Bukti dan batas**: mock memeriksa event tanpa ID/ID kosong, pemulihan ID setelahnya dan resume dari event ber-ID; CI #50591276904 lulus 138 tes/3 ignored, format/clippy/TLS, rustbridge, APK, ownership dan secret scan. Emulator smoke dilewati. Ini konservatif: server tanpa ID per event dapat kehilangan resume otomatis; belum diverifikasi pada layanan nyata.
+
+### D-062: Hapus implementasi JVM yang tidak terhubung ke factory
+
+Setelah pemulihan UniFFI #435, `RustCoreFactory` selalu membangun gateway
+native; `JvmCoreGateway` bersifat `internal`, tidak direferensikan di luar
+empat file JVM itu, dan Live-nya tidak setara. Opsi: pertahankan kode mati,
+buat fallback JVM penuh, atau hapus. Dipilih **hapus** empat file bersama-sama:
+ini menghilangkan duplikasi jalur HTTP/codec yang tidak digunakan dan tidak
+mengubah fallback yang aktif, karena fallback tersebut memang tidak ada.
+Riwayat Git mempertahankan implementasi untuk kajian kembali; pengembangan
+Platform/UI mandiri tetap memakai `CoreGateway` fake, bukan implementasi ini.
+Build aplikasi tetap memerlukan Rust/UniFFI atau artefak yang sesuai. Ini bukan
+klaim bahwa semua jalur native setara dengan implementasi JVM yang dihapus.
