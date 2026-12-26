@@ -328,7 +328,11 @@ class FakeCoreGateway : CoreGateway {
         )
     }
 
+    var lastSerializedPrompt: StudioPrompt? = null
+        private set
+
     override fun serializePromptJson(prompt: StudioPrompt): String {
+        lastSerializedPrompt = prompt
         fun esc(value: String?): String =
             if (value == null) "null" else "\"" + value
                 .replace("\\", "\\\\").replace("\"", "\\\"").replace("\n", "\\n") + "\""
