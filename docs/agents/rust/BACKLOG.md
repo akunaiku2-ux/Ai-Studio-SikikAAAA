@@ -11,7 +11,7 @@
 
 - [ ] Audit setiap subbutir master prompt dengan bukti primer dan dua putaran audit bersih setelah perbaikan.
 - [ ] Selaraskan persyaratan C.4.4 tentang kunci Keystore yang disuplai ke Rust dengan `SecureStore` produksi yang memakai kunci Keystore langsung dan tidak memanggil `CoreGateway.encrypt/decrypt`; jangan mengekspor kunci non-exportable. Lihat `AUDIT_VAULT_BRIDGE_C4_4_C4_5.md`.
-- [ ] Tentukan nasib implementasi JVM yang dipertahankan setelah #435 tetapi tidak dipakai factory produksi: kode tidak aktif bertentangan dengan B.8.7, sedangkan menghapusnya tanpa mempertimbangkan tujuan build tanpa toolchain akan membuang pekerjaan pemilik. Jangan mengklaim fallback JVM aktif.
+- [x] Tentukan nasib implementasi JVM yang tidak dipakai factory: empat file dihapus sebagai satu unit, tanpa mengubah fallback aktif (tidak ada); alasan dan keterbatasan ada di DECISIONS D-062. Build aplikasi tetap memerlukan Rust/UniFFI.
 - [ ] Tuntaskan verifikasi CI main setelah #439 dan catat pembatalan/rerun; APK PR bukan pengganti hasil main.
 - [x] Hindari pemindaian ulang newline pada baris panjang, dengan tes potongan UTF-8 dan referensi retroaktif (#247).
 - [x] Hindari parse ulang paragraf awal sederhana: ASCII (#257), Unicode (#266), dan tanda baca yang dibatasi (#269), dengan tes property tiap prefix dan fallback.
