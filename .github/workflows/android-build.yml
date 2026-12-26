@@ -693,6 +693,7 @@ jobs:
           expected = {
               ("app.aistudio.mobile.MainActivitySmokeTest", "mainActivity_launchesAndResumes"),
               ("app.aistudio.mobile.NativePromptCodecTest", "reconstructedTextChunksKeepTheirMetadataWhenAppending"),
+              ("app.aistudio.mobile.NativeRoomPromptTest", "importAppendExportPreservesIndexedMetadata"),
           }
           passed = set()
           for f in glob.glob("app/build/outputs/androidTest-results/**/*.xml", recursive=True):
