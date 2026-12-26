@@ -36,9 +36,6 @@ class TemplateEditorRetryTest {
         val failWrites = AtomicBoolean(true)
         val failures = AtomicInteger()
         val successes = AtomicInteger()
-        val clicks = AtomicInteger()
-        val results = java.util.concurrent.CopyOnWriteArrayList<DraftWriteResult>()
-        val trace = java.util.concurrent.CopyOnWriteArrayList<String>()
         val store = TemplateDraftStore(context, writeFile = { file, bytes ->
             if (failWrites.get()) {
                 failures.incrementAndGet()
@@ -52,8 +49,7 @@ class TemplateEditorRetryTest {
             TemplateEditor(template = null, busy = false, failed = false, loading = false,
                 loadFailed = false, missing = false, changed = false, draftStore = store,
                 accountId = "retry-injected", templateId = "x", baselineRevision = 0,
-                discardDraftOnDispose = discard, onDraftRetryObserved = { clicks.incrementAndGet() },
-                onDraftWriteObserved = { results.add(it) }, onDraftTrace = { trace.add(it) }, onRetry = {}, onClose = {}, onSave = {})
+                discardDraftOnDispose = discard, onRetry = {}, onClose = {}, onSave = {})
         }
         compose.waitUntil(10_000) {
             compose.onAllNodesWithText(text(R.string.templates_name)).fetchSemanticsNodes().isNotEmpty()
@@ -69,6 +65,10 @@ class TemplateEditorRetryTest {
         // tombol retry di area scroll Dialog harness ini (probe #365).
         compose.onNode(hasText(text(R.string.templates_draft_retry)) and hasClickAction())
             .performSemanticsAction(SemanticsActions.OnClick)
+        // The retry starts a 250 ms debounce on the Compose test clock. A
+        // wall-clock wait alone need not advance that clock after this click.
+        compose.waitForIdle()
+        compose.mainClock.advanceTimeBy(300)
         try {
             compose.waitUntil(60_000) {
                 successes.get() > 0 && compose.onAllNodesWithText(text(R.string.templates_draft_write_failure))
@@ -77,7 +77,7 @@ class TemplateEditorRetryTest {
         } catch (failure: Throwable) {
             val warnings = compose.onAllNodesWithText(text(R.string.templates_draft_write_failure)).fetchSemanticsNodes().size
             val retries = compose.onAllNodesWithText(text(R.string.templates_draft_retry)).fetchSemanticsNodes().size
-            throw AssertionError("Retry stalled: failures=${failures.get()}, successes=${successes.get()}, warnings=$warnings, retries=$retries, clicks=${clicks.get()}, results=$results, trace=$trace", failure)
+            throw AssertionError("Retry stalled: failures=${failures.get()}, successes=${successes.get()}, warnings=$warnings, retries=$retries", failure)
         }
         assertTrue(failures.get() > 0)
         assertEquals("Retry content", store.load("retry-injected", "x", 0)?.title)
