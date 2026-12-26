@@ -6,6 +6,7 @@ import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.assertIsEnabled
 import androidx.compose.ui.test.assertIsNotEnabled
 import androidx.compose.ui.test.junit4.createComposeRule
+import androidx.compose.ui.test.onAllNodesWithText
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
 import app.aistudio.mobile.designsystem.AiStudioTheme
@@ -55,6 +56,9 @@ class DriveJsonTransfersTest {
         // Tidak ada activity picker di Robolectric: launch melempar
         // ActivityNotFoundException yang ditangkap launchJsonPicker.
         compose.onNodeWithText(text(R.string.settings_json_import)).performClick()
+        compose.waitUntil(timeoutMillis = 10_000) {
+            compose.onAllNodesWithText(text(R.string.settings_json_failure)).fetchSemanticsNodes().isNotEmpty()
+        }
         val failure = compose.onNodeWithText(text(R.string.settings_json_failure))
         failure.assertIsDisplayed()
         assertEquals(
